@@ -250,16 +250,22 @@ HISTORY_FIELDS = {
 def fetch_history(pg, today, ctx):
     pg.goto(f"{BASE}/VisionPlex/screen/Index?__actionKey=6776", wait_until="networkidle", timeout=90000)
     url = f"{BASE}/api/MetaDataSource/2kLwnSjUa3C0DB9c5Qibkw?limit=true&sourceActionKey=6776"
-    out, seen = [], set()
+    out, seen_in = [], {}
     for beg, end in months(START, today):
         data = post_json(pg, url, ctx, f"Shipper History {beg:%Y-%m}", [
             {"PCN": 338756, "ShipDateStart": utc_midnight(beg), "ShipDateEnd": utc_midnight(end)}])["Data"]
         if data.get("RecordLimitExceeded"):
             raise RuntimeError(f"Shipper History {beg:%Y-%m}: record limit exceeded")
         for x in data["Rows"]:
-            if x["ShipperLineKey"] in seen:
-                raise RuntimeError(f"Shipper History: line {x['ShipperLineKey']} returned twice")
-            seen.add(x["ShipperLineKey"])
+            key = x["ShipperLineKey"]
+            if seen_in.get(key, beg) != beg:
+                # Plex treats ShipDateEnd as an inclusive DATE, so a month's window also returns the
+                # next month's first day, which the next window reads again (first hit 2026-12-01:
+                # 11-01 was a Sunday with nothing shipped). Same rule as Shipping Revenue.
+                continue
+            if key in seen_in:
+                raise RuntimeError(f"Shipper History {beg:%Y-%m}: line {key} returned twice in one window")
+            seen_in[key] = beg
             o = {col: x.get(k) for k, col in HISTORY_FIELDS.items()}
             t = dt.datetime.fromisoformat(x["ShipDate"].replace("Z", "+00:00"))
             o["ship_time"], o["ship_date"] = t.isoformat(), t.astimezone(DEN).date().isoformat()

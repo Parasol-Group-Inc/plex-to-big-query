@@ -20,6 +20,7 @@ A check that errors is itself a problem ("check broken"), never a silent pass.
 import argparse
 import datetime as dt
 import os
+import re
 import sys
 import traceback
 import uuid
@@ -303,9 +304,28 @@ def check_usage_monthly(c, now_mt):
                          f"part_usage_monthly failed, or the month had no production records)."]
 
 
+BACKUP_SQL_PATHS = [os.path.join(os.path.dirname(os.path.abspath(__file__)), p)
+                    for p in ("backup_snapshots.sql", os.path.join("terraform", "backup_snapshots.sql"))]
+
+
+def backup_list(sql_text):
+    """The 'Dataset.table' names in backup_snapshots.sql's src_tables array."""
+    block = sql_text[sql_text.index("src_tables"):sql_text.index("];")]
+    return re.findall(r"'([A-Za-z_]\w*\.\w+)'", block)
+
+
+def backup_list_gaps(listed, newest_ids):
+    """Listed tables ('Dataset.table') with no snapshot ('Dataset__table_YYYYMMDD') in the newest set."""
+    have = {re.sub(r"_\d{8}$", "", t) for t in newest_ids}
+    return [t for t in listed if t.replace(".", "__", 1) not in have]
+
+
 def check_backups(c, now_mt):
     """A full weekly snapshot set (20+ tables with the same _YYYYMMDD stamp, live_* backups
-    not counted) dated within the last 8 days. A hand run on another day counts too."""
+    not counted) dated within the last 8 days. A hand run on another day counts too.
+    Since 2026-12-01 also: every table listed in backup_snapshots.sql (copied into the image)
+    that still exists must be in the newest full set. A renamed table used to stop the loop,
+    and the tables after it went unbacked for two weeks while 30 of 32 passed the count."""
     rows = q(c, f"""
         SELECT REGEXP_EXTRACT(table_id, r'_(\\d{{8}})$') AS stamp, COUNT(*) AS n
         FROM `{PROJECT}.Backups.__TABLES__`
@@ -313,12 +333,35 @@ def check_backups(c, now_mt):
         GROUP BY stamp ORDER BY stamp DESC""")
     since = (now_mt.date() - dt.timedelta(days=8)).strftime("%Y%m%d")
     full = [r for r in rows if r.stamp and r.stamp >= since and r.n >= 20]
-    if full:
+    if not full:
+        last = rows[0] if rows else None
+        return [f"No full weekly backup in Backups in the last 8 days (newest set: "
+                f"{(last.stamp + ' with ' + str(last.n) + ' tables') if last else 'none'}; expect ~32). "
+                f"The scheduled query backup_snapshots_weekly failed."]
+    path = next((p for p in BACKUP_SQL_PATHS if os.path.exists(p)), None)
+    if not path:
+        return ["backup_snapshots.sql is not in the watchdog image, so the weekly backup cannot be "
+                "checked table by table (Dockerfile copies it next to watchdog.py)."]
+    with open(path) as f:
+        listed = backup_list(f.read())
+    stamp = full[0].stamp
+    ids = [r.table_id for r in q(c, f"""
+        SELECT table_id FROM `{PROJECT}.Backups.__TABLES__`
+        WHERE ENDS_WITH(table_id, CONCAT('_', @s))""", s=stamp)]
+    gone = []
+    for name in backup_list_gaps(listed, ids):
+        ds, tbl = name.split(".", 1)
+        try:
+            exists = q(c, f"SELECT COUNT(*) n FROM `{PROJECT}.{ds}.__TABLES__` WHERE table_id = @t", t=tbl)[0].n
+        except Exception:
+            exists = 0
+        if exists:
+            gone.append(name)
+    if not gone:
         return []
-    last = rows[0] if rows else None
-    return [f"No full weekly backup in Backups in the last 8 days (newest set: "
-            f"{(last.stamp + ' with ' + str(last.n) + ' tables') if last else 'none'}; expect ~32). "
-            f"The scheduled query backup_snapshots_weekly failed."]
+    return [f"The weekly backup {stamp} is missing {len(gone)} listed table(s) that exist: "
+            f"{', '.join(gone)}. The scheduled query backup_snapshots_weekly skipped them (its run "
+            f"log names why); fix terraform/backup_snapshots.sql and deploy."]
 
 
 def check_test_cascade(c, now_mt):

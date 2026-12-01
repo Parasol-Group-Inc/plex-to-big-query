@@ -481,7 +481,27 @@ live copy still reads the orphan `v2_scorecard_goals_resolved` until redeployed,
 `deploy/manual_data_app/` into the live project.** Update v2 by editing only what changed, then
 Deploy > Manage deployments > edit > New version.
 
-## Picking & staging app: moves go through Plex's screen (2026-11-20)
+## Picking tracker replaces the move app on `picking-app` (2026-12-01)
+
+`deploy/picking_tracker/` (`docs/PICKING_TRACKER.md`, OPEN_ITEMS D46), from Jennilyn's 5-screen wireframe and the
+12-01 meeting (`meetings-reference/dec-1/picking/`, second half). **The app never moves anything:** pickers
+move in Plex on the handheld (Plex stamps who and when). Managers make a pick from a job number and assign it;
+the tablet lists each picker's picks with containers suggested; "Recently picked" says what went to which line
+for which job.
+- **Plex reads are REST API GETs only, live:** jobs (all ~5,700 in 1 s; the job-number filter is ignored),
+  `/scheduling/v1/jobs/{id}/operations`, `/engineering/v1/boms?partId=`, `/mdm/v1/employees` (position: there
+  is no "Warehouse Technician"; pickers are "Technician I/II, Warehouse" and "Lead, Warehouse"), locations
+  (`locationType` Workcenter = the lines), containers (`masterUnitNo` = pallet), lots.
+- **Rules** in `tracker.py`: OK/Released only, not past use-by, not at a line or in `PICK_EXCLUDE_LOCATIONS`,
+  not on another open pick; FEFO, partials first, whole pallets while the need is bigger.
+- **State = `PlexOps.pick_events`** (append-only), folded in memory by ONE instance (`--max-instances=1`);
+  a write goes to BigQuery before memory changes. 130 ms per write (12-01). More than one instance, or slow
+  writes, means Firestore. View `PlexOps.picks_done` for reporting.
+- **Deploy:** Terraform first (the table), then `PLEX_ENV_FOR_APP=prod ./deploy/picking_tracker/deploy.sh` from
+  the primary folder. Rollback to the move app: revision `picking-app-00005-jc7`.
+- The tests import both folders: the tracker's must come first on `sys.path` (the old `app.py` shadows it).
+
+## Picking & staging app: moves go through Plex's screen (2026-11-20, replaced 12-01)
 
 `deploy/picking_app/` (Flask; `docs/PICKING_STAGING_APP.md`, OPEN_ITEMS D42) lists the job sets due soon (a blend
 job + one Pre-Weigh job per ingredient), suggests containers live from the REST API, and moves them to a staging

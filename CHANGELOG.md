@@ -40,6 +40,10 @@ the handheld, where Plex stamps who and when. Full write-up: `docs/PICKING_TRACK
 - **`PlexOps.picks_done`** (view): one row per material marked done or short, with job, destination,
   picker and containers, for reporting (Data Studio).
 - Tests: `tests/test_picking_tracker.py` (rules, suggestion, folding, the screens against a fake API).
+- **Deploy:** `deploy/picking_tracker/deploy.sh` (+ `cloudbuild.yaml`, `Dockerfile`: slim Python, 307 MB, no
+  browser) to the existing Cloud Run service `picking-app` (same URL and IAP access), one instance, 512 MiB.
+  Rollback to the move app: revision `picking-app-00005-jc7`. Docs: `docs/PICKING_TRACKER.md`, OPEN_ITEMS D46
+  (D42 superseded), CLAUDE.md.
 
 ## 2026-12-01 - Emails: Jennilyn gets one morning digest; everything else to Emilio and BizOps
 

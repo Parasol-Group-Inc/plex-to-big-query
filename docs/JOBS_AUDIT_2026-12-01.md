@@ -122,6 +122,21 @@ This looks like a Looker Studio report or sheet set to the viewer's credentials,
 and see fail. Either grant them `roles/bigquery.jobUser` plus read on the datasets, or switch the
 report to owner's credentials. Access is Jennilyn's call (OPEN_ITEMS D45).
 
+## Same day, afternoon: history screen failed at the month boundary (fixed)
+
+From 09:21 MT the screens job's history read failed ("Shipper History: line 35685436 returned twice";
+35687245 at 13:21), and both the watchdog (`screens_job`) and the screens digest mailed ACTION NEEDED.
+Cause: Plex treats `ShipDateEnd` as an inclusive date. The November window (11-01 to 12-01) also
+returned 12-01's shipments (the job log shows November growing 512 -> 514 -> 531 lines), and the
+December window returned them again. SH00538, line 35685436, shipped 12-01 01:41 MT. The October to
+November boundary never showed it because 11-01 was a Sunday. Shipping Revenue has skipped
+such repeats since 11-13; Shipper History now does the same (`fetch_history`), and still fails on a
+repeat inside one window. Impact: the history comparison was blind for the day; no report reads
+it and nothing wrong was loaded.
+
+Deployed the same afternoon: the backup query (`deploy/2026-12-01T2057Z`) and Cloud Build from
+`2311895` (watchdog). The history fix needs its own merge and Cloud Build.
+
 ## How to repeat this audit
 
 ```sql

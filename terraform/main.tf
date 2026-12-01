@@ -6475,6 +6475,32 @@ resource "google_cloud_scheduler_job" "live_screens_releases" {
   }
 }
 
+# Every email any job sends (email_utils._send), read by the watchdog's morning digest (2026-12-01).
+resource "google_bigquery_table" "email_log" {
+  dataset_id          = google_bigquery_dataset.ops.dataset_id
+  table_id            = "email_log"
+  deletion_protection = false
+  description         = "One row per email sent by any ETL, screens or watchdog job (email_utils._send). Feeds the 7 AM morning digest. 180 days."
+  time_partitioning {
+    type          = "DAY"
+    field         = "sent_at"
+    expiration_ms = 15552000000
+  }
+  schema = jsonencode([
+    { name = "sent_at", type = "TIMESTAMP", mode = "REQUIRED" },
+    { name = "job_name", type = "STRING", mode = "NULLABLE" },
+    { name = "environment", type = "STRING", mode = "NULLABLE" },
+    { name = "kind", type = "STRING", mode = "NULLABLE" },
+    { name = "subject", type = "STRING", mode = "NULLABLE" },
+    { name = "needs_action", type = "BOOLEAN", mode = "NULLABLE" },
+    { name = "to_emails", type = "STRING", mode = "NULLABLE" },
+    { name = "from_email", type = "STRING", mode = "NULLABLE" },
+    { name = "sendgrid_status", type = "INT64", mode = "NULLABLE" },
+    { name = "error", type = "STRING", mode = "NULLABLE" },
+    { name = "body_text", type = "STRING", mode = "NULLABLE" },
+  ])
+}
+
 resource "google_cloud_run_v2_job" "watchdog" {
   name     = "plex-etl-watchdog"
   location = var.gcp_region
@@ -6488,6 +6514,10 @@ resource "google_cloud_run_v2_job" "watchdog" {
         env {
           name  = "GCP_PROJECT"
           value = var.gcp_project
+        }
+        env {
+          name  = "DIGEST_TO_EMAILS"
+          value = var.digest_to_emails
         }
         env {
           name  = "GCP_REGION"

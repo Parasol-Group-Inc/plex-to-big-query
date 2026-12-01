@@ -198,6 +198,12 @@ variable "report_to_emails" {
   default     = ""
 }
 
+variable "digest_to_emails" {
+  type        = string
+  description = "Comma-separated recipients of the watchdog's 7 AM MT morning digest (one email a day summarising every email the jobs sent, from PlexOps.email_log). Empty = no digest. Since 2026-12-01: Jennilyn gets this instead of every email."
+  default     = ""
+}
+
 variable "report_subject" {
   type        = string
   description = "Email subject line for run reports"

@@ -561,8 +561,13 @@ job on a different build.
 
 ## Email subjects
 
-**Sender: `bizops@voxnutrition.com` since 2026-11-20** (`report_from_email` in `terraform.tfvars`, and
+**Sender: `bizops@voxnutrition.com`** (`report_from_email` in `terraform.tfvars` since 12-01, and
 `SENDGRID_FROM_EMAIL` on `monday-to-bigquery-vox`, outside Terraform). Verified in SendGrid.
+
+**Who gets what (since 2026-12-01):** every email goes to Emilio and bizops@ only (`report_to_emails`;
+`SENDGRID_RECIPIENTS` on the Monday service). **Jennilyn gets one Morning Digest a day** (7 AM MT, the
+watchdog, `digest_to_emails`), built from `PlexOps.email_log`, which `email_utils._send` writes for every
+email. A new sender must go through `_send` or it is missing from her digest. `docs/EMAIL_SCHEDULE.md`.
 
 `[Plex ETL] - {Category}: {Pipeline} — {date}`, built in `email_utils.py` from
 each config's `category` plus its pipeline name. Changed 2026-09-04 — the

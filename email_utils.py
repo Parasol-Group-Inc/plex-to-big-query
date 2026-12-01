@@ -330,8 +330,49 @@ def _sendgrid_config():
     return api_key, to_emails, from_email
 
 
-def _send(config, subject: str, html_content: str, text_content: str):
-    """Send one message, with the inline logo, through SendGrid."""
+# ── Email log (2026-12-01) ──────────────────────────────────────────────────────
+# Every email any job sends is one row in PlexOps.email_log. The watchdog's morning digest
+# (DIGEST_TO_EMAILS, 7 AM MT) is built from it: Jennilyn gets that digest instead of every email.
+EMAIL_LOG_TABLE = os.environ.get("EMAIL_LOG_TABLE", "voxdatalake.PlexOps.email_log")
+_ACTION_STATUS = re.compile(r"^Status: (FAILED|PARTIAL)", re.IGNORECASE)
+
+
+def email_needs_action(subject: str, text_content: str) -> bool:
+    """An alert that says ACTION NEEDED, or a report whose status is FAILED / PARTIAL."""
+    return "ACTION NEEDED" in (subject or "") or bool(_ACTION_STATUS.match((text_content or "").lstrip()))
+
+
+def _log_email(subject, text_content, to_emails, from_email, kind, status_code, error):
+    """One row in PlexOps.email_log. Only inside a Cloud Run job (CLOUD_RUN_JOB is set) unless
+    EMAIL_LOG=1; EMAIL_LOG=0 turns it off. Best effort: never raises, never blocks a send."""
+    job = os.environ.get("CLOUD_RUN_JOB", "")
+    flag = os.environ.get("EMAIL_LOG", "")
+    if flag == "0" or not (job or flag == "1"):
+        return
+    try:
+        from google.cloud import bigquery
+        row = {
+            "sent_at": datetime.utcnow().isoformat() + "Z",
+            "job_name": job or "local",
+            "environment": "test" if job.endswith("-test") else "prod",
+            "kind": kind or "email",
+            "subject": (subject or "")[:500],
+            "needs_action": email_needs_action(subject, text_content),
+            "to_emails": ", ".join(to_emails or []),
+            "from_email": from_email,
+            "sendgrid_status": status_code,
+            "error": (error or None) and str(error)[:1000],
+            "body_text": (text_content or "")[:6000],
+        }
+        errs = bigquery.Client(project=os.environ.get("GCP_PROJECT") or None).insert_rows_json(EMAIL_LOG_TABLE, [row])
+        if errs:
+            log.warning("email_log insert errors: %s", errs)
+    except Exception as e:  # the email itself already went (or failed) on its own
+        log.warning("email_log not written: %s", e)
+
+
+def _send(config, subject: str, html_content: str, text_content: str, kind: Optional[str] = None):
+    """Send one message, with the inline logo, through SendGrid, and log it in PlexOps.email_log."""
     api_key, to_emails, from_email = config
     message = Mail(
         from_email=from_email,
@@ -346,8 +387,13 @@ def _send(config, subject: str, html_content: str, text_content: str):
         message.attachment = logo
 
     client = SendGridAPIClient(api_key)
-    response = client.send(message)
+    try:
+        response = client.send(message)
+    except Exception as e:
+        _log_email(subject, text_content, to_emails, from_email, kind, None, str(e))
+        raise
     log.info("SendGrid report sent with status %s", response.status_code)
+    _log_email(subject, text_content, to_emails, from_email, kind, response.status_code, None)
 
 
 def send_report(report: Dict[str, object]) -> bool:
@@ -575,7 +621,7 @@ def send_report(report: Dict[str, object]) -> bool:
         f"Repo:  {context['repo_url']}\n"
     )
 
-    _send(config, subject, html_content, text_content)
+    _send(config, subject, html_content, text_content, kind="report")
     return True
 
 
@@ -808,7 +854,7 @@ def send_digest(digest: Dict[str, object]) -> bool:
         f"Batch: {batch_id}\n"
     )
     subject = f"[Plex ETL] - Digest — {batch_date}"
-    _send(config, subject, html_content, text_content)
+    _send(config, subject, html_content, text_content, kind="batch_digest")
     return True
 
 
@@ -917,7 +963,7 @@ def send_push_alert(alert: Dict[str, object]) -> bool:
     if config is None:
         return False
     subject, html_content, text_content = render_push_alert(alert)
-    _send(config, subject, html_content, text_content)
+    _send(config, subject, html_content, text_content, kind="label_push")
     return True
 
 
@@ -1014,7 +1060,7 @@ def send_screens_alert(alert: Dict[str, object]) -> bool:
     if config is None:
         return False
     subject, html_content, text_content = render_screens_alert(alert)
-    _send(config, subject, html_content, text_content)
+    _send(config, subject, html_content, text_content, kind="screens_alert")
     return True
 
 
@@ -1083,7 +1129,7 @@ def send_stale_alert(alert: Dict[str, object]) -> bool:
     if config is None:
         return False
     subject, html_content, text_content = render_stale_alert(alert)
-    _send(config, subject, html_content, text_content)
+    _send(config, subject, html_content, text_content, kind="stale_alert")
     return True
 
 
@@ -1138,7 +1184,7 @@ def send_ops_alert(alert: Dict[str, object], to: Optional[List[str]] = None) -> 
     if to:
         config = (config[0], list(to), config[2])
     subject, html_content, text_content = render_ops_alert(alert)
-    _send(config, subject, html_content, text_content)
+    _send(config, subject, html_content, text_content, kind=str(alert.get("kind") or "ops_alert"))
     return True
 
 
@@ -1181,7 +1227,7 @@ def send_screens_digest(d: Dict[str, object]) -> bool:
         "summary": summary, "facts": facts,
         "steps": [] if not problems else [
             "SELECT * FROM `voxdatalake.PlexOps.screen_recon` ORDER BY run_started_at DESC LIMIT 12"],
-        "source": "plex-live-screens",
+        "source": "plex-live-screens", "kind": "screens_digest",
         "runbook_url": ("https://github.com/Parasol-Group-Inc/plex-to-big-query/blob/main/"
                         "docs/PLEX_SCREEN_EXTRACTION.md#reconciliation-cloud-job"),
     })

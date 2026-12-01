@@ -14,6 +14,42 @@ infrastructure, or a deployed report gets a matching entry here, added in
 the same commit. Pure doc-typo fixes and this file's own housekeeping
 don't need an entry.
 
+## 2026-12-01 - Emails: Jennilyn gets one morning digest; everything else to Emilio and BizOps
+
+### Changed
+- **Recipients:** every ETL, screens, watchdog and Monday-sync email now goes to
+  emilio.dominguez@ and bizops@voxnutrition.com only (`report_to_emails`; `SENDGRID_RECIPIENTS` on
+  `monday-to-bigquery-vox`). Jennilyn and marketing@parasolgroupinc.com are off the stream.
+- **Sender:** `report_from_email` is bizops@voxnutrition.com for all ETL jobs (held since 11-20, D43;
+  Emilio decided 12-01 to flip without waiting for SendGrid domain authentication).
+
+### Added
+- **`PlexOps.email_log`** (Terraform, 180 days): one row per email any job sends (time, job, prod/test,
+  kind, subject, needs-action flag, recipients, SendGrid status or error, plain-text body). Written by
+  `email_utils._send` inside Cloud Run jobs only; best effort, never blocks a send.
+- **Morning digest** (`watchdog.py`): the first watchdog pass at or after 7:00 AM MT sends one email
+  to `digest_to_emails` (Jennilyn, Emilio, BizOps): emails that needed action first with their key
+  lines, the rest grouped by subject, test emails as one line, send failures, and the Monday
+  scorecards sync's last refresh. Once a day (a `morning_digest` row in `watchdog_log`); a missed pass
+  catches up. Tests: `tests/test_morning_digest.py`.
+
+## 2026-12-01 - Screens: Shipper History no longer fails at a month boundary
+
+### Fixed
+- **`plex-live-screens` history screen failed from 12-01 09:21 MT** ("Shipper History: line 35685436
+  returned twice", watchdog `screens_job` and the screens digest mailed ACTION NEEDED). Plex treats
+  the screen's `ShipDateEnd` as an inclusive date, so November's window (end 12-01) also returned
+  12-01's shipments (512 -> 514 -> 531 lines through the day) and December's window returned them
+  again. 11-01 was a Sunday with nothing shipped, so the first boundary passed unnoticed.
+  `fetch_history` now keeps the first copy of a line that an earlier window already read (the rule
+  Shipping Revenue has had since 11-13) and still fails on a line repeated inside one window.
+  Nothing was loaded wrong: the read failed whole, and the history screen only feeds the
+  reconciliation, not a report. Test: `tests/test_screen_history_windows.py`. Ships with Cloud Build.
+
+### Deployed
+- The 12-01 weekly-backup fix: `backup_snapshots_weekly` updated by `./scripts/deploy.sh`
+  (tag `deploy/2026-12-01T2057Z`); watchdog image by Cloud Build from `2311895`.
+
 ## 2026-12-01 - Jobs audit; weekly backup no longer stops at a missing table
 
 Audit of 11-23 to 12-01: `docs/JOBS_AUDIT_2026-12-01.md`. ETL healthy; all 28 failed prod runs were

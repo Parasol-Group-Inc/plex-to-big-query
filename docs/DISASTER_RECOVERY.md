@@ -20,7 +20,8 @@ Last reviewed: 2026-11-12
 | The laptop is lost | `.env`, `driver/`, `terraform.tfvars`: see Scenario B and `scripts/backup_to_bucket.ps1` | `scripts/dev_setup.sh` rebuilds `.env` and `driver/` |
 
 **In plain words.** Data lost: at most a day for anything the ETL reloads
-(next run); for BigQuery-only tables, up to a week (the weekly snapshot),
+(next run); for BigQuery-only tables, up to a week (the weekly snapshot; since 12-01 the watchdog's `backups` check fails
+when a listed table is missing from the newest set, as three were on 11-23 and 11-30),
 unless it is inside the 7-day time-travel window, when it is minutes.
 Time to restore one table: about 15 minutes. Time to rebuild the whole
 project from nothing: a working day (Scenario B), most of it waiting on

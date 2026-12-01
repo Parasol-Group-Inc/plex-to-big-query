@@ -597,7 +597,7 @@ def alert_sent_recently(c, kind, hours=ALERT_REPEAT_HOURS):
 def send(alert):
     try:
         from email_utils import send_ops_alert
-        return send_ops_alert(alert)
+        return send_ops_alert({"kind": "screens_alert", **alert})
     except Exception:
         print("alert email failed:\n" + traceback.format_exc())
         return False
@@ -820,7 +820,7 @@ class Audit:
                 "--args=python,scripts/screen_recon.py,--force-login",
                 "History: SELECT attempted_at, ok, error FROM `voxdatalake.PlexOps.plex_login_log` "
                 "ORDER BY attempted_at DESC LIMIT 20"],
-            "source": "plex-live-screens"}
+            "source": "plex-live-screens", "kind": "login_alert"}
         try:
             from email_utils import send_ops_alert
             sent = send_ops_alert(alert, to=to)

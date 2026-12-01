@@ -449,6 +449,116 @@ def alerted_recently(c):
     return {r.check_id for r in rows}
 
 
+# ── Morning digest (2026-12-01, Jennilyn via Emilio) ─────────────────────────────
+# Jennilyn gets ONE email a day instead of every ETL email: at the first watchdog pass at or after
+# DIGEST_HOUR_MT (7 AM), a summary of every email our jobs sent since the previous digest (or 24 h),
+# read from PlexOps.email_log (written by email_utils._send). Sent to DIGEST_TO_EMAILS; a sent
+# digest is a `morning_digest` row in watchdog_log, so it goes once a day and a missed pass catches up.
+DIGEST_TO = os.environ.get("DIGEST_TO_EMAILS", "")
+DIGEST_HOUR = int(os.environ.get("DIGEST_HOUR_MT", "7"))
+EMAIL_LOG = f"{PROJECT}.PlexOps.email_log"
+_SUBJECT_TAIL = re.compile(r"\s+—\s+\d{4}-\d{2}-\d{2}$")
+
+
+def short_subject(subject):
+    s = re.sub(r"^\[Plex ETL\] - ", "", subject or "")
+    return _SUBJECT_TAIL.sub("", s).replace("ACTION NEEDED: ", "")
+
+
+def email_excerpt(body):
+    """The few lines that say what happened: a report's ERRORS, an alert's first facts."""
+    lines = (body or "").splitlines()
+    if lines and lines[0].startswith("Status:"):
+        i = next((k for k, l in enumerate(lines) if l.strip() == "ERRORS"), None)
+        picked = []
+        for l in ([] if i is None else lines[i + 1:]):
+            if not l.strip() or len(picked) == 3:
+                break
+            picked.append(l.strip())
+    else:
+        picked = []
+        for l in lines[4:]:
+            if not l.strip() or l.startswith("What to do"):
+                break
+            picked.append(l.strip())
+            if len(picked) == 3:
+                break
+    return " | ".join(picked)[:300]
+
+
+def build_digest(emails, monday_refreshed, since, now):
+    """emails: dicts with sent_at (aware), environment, kind, subject, needs_action, error, body_text."""
+    fmt = lambda t: t.astimezone(DEN).strftime("%m-%d %H:%M")
+    prod = [e for e in emails if e["environment"] != "test"]
+    test = [e for e in emails if e["environment"] == "test"]
+    act = [e for e in prod if e["needs_action"]]
+    facts = [(f"{fmt(e['sent_at'])} {short_subject(e['subject'])}", email_excerpt(e["body_text"]) or "-")
+             for e in act]
+    groups = {}
+    for e in prod:
+        if not e["needs_action"]:
+            k = short_subject(e["subject"])
+            groups[k] = groups.get(k, 0) + 1
+    for k in sorted(groups):
+        facts.append((k, f"{groups[k]} email(s), nothing to do"))
+    test_act = sum(1 for e in test if e["needs_action"])
+    if test:
+        facts.append(("Test environment", f"{len(test)} email(s), {test_act} flagged (test only, no business impact)"))
+    failed = [e for e in emails if e.get("error")]
+    if failed:
+        facts.append(("Emails that failed to send", f"{len(failed)}: " + "; ".join(
+            short_subject(e["subject"]) for e in failed[:3])))
+    if monday_refreshed is not None:
+        age_h = (now - monday_refreshed).total_seconds() / 3600
+        facts.append(("Monday scorecards sync", f"last refreshed {fmt(monday_refreshed)} MT"
+                      + (" (over 26 h ago: check it)" if age_h > 26 else "")))
+    headline = (f"Morning Digest: {len(act)} to check" if act else "Morning Digest: all clear")
+    summary = (f"Every email the Plex ETL, the screens job, the watchdog and the Label Design push sent from "
+               f"{fmt(since)} to {fmt(now)} MT: {len(prod)} in production, {len(test)} in test. "
+               + ("Items that needed action come first; Emilio and BizOps received each one as it happened."
+                  if act else "Nothing needed action."))
+    return {"headline": headline, "severity": "action" if act else "info", "summary": summary,
+            "facts": facts, "steps": [], "source": "plex-etl-watchdog (morning digest)",
+            "kind": "morning_digest"}
+
+
+def digest_since(c, now_utc):
+    rows = q(c, f"""
+        SELECT MAX(checked_at) t FROM `{LOG_TABLE}`
+        WHERE check_id = 'morning_digest' AND ok AND checked_at > TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 3 DAY)""")
+    last = rows[0].t if rows else None
+    return last or (now_utc - dt.timedelta(hours=24)), last
+
+
+def maybe_send_digest(c, now_mt, dry_run=False):
+    """(check_id, ok, detail) to log, or None when no digest is due."""
+    if not DIGEST_TO.strip() or now_mt.hour < DIGEST_HOUR:
+        return None
+    now_utc = now_mt.astimezone(UTC)
+    since, last = digest_since(c, now_utc)
+    if last is not None and last.astimezone(DEN).date() == now_mt.date():
+        return None
+    emails = [dict(r.items()) for r in q(c, f"""
+        SELECT sent_at, environment, kind, subject, needs_action, error, body_text FROM `{EMAIL_LOG}`
+        WHERE sent_at >= TIMESTAMP('{since.isoformat()}') AND kind != 'morning_digest' ORDER BY sent_at""")]
+    try:
+        m = q(c, "SELECT TIMESTAMP_MILLIS(MAX(last_modified_time)) t FROM `voxdatalake.VoxScorecardsLive.__TABLES__`")
+        monday = m[0].t if m else None
+    except Exception:
+        monday = None
+    d = build_digest(emails, monday, since, now_utc)
+    detail = f"{d['headline']}; {len(emails)} email(s) since {since.astimezone(DEN):%m-%d %H:%M} MT"
+    if dry_run:
+        print("  digest (dry run, not sent):", detail)
+        for a, b in d["facts"]:
+            print(f"    {a}: {b}")
+        return None
+    from email_utils import send_ops_alert
+    to = [e.strip() for e in DIGEST_TO.split(",") if e.strip()]
+    ok = bool(send_ops_alert(d, to=to))
+    return ("morning_digest", ok, detail if ok else "digest not sent (SendGrid off or config incomplete)")
+
+
 def run(dry_run=False):
     c = bigquery.Client(project=PROJECT)
     now_mt = dt.datetime.now(DEN)
@@ -467,6 +577,10 @@ def run(dry_run=False):
     for cid, ok, d in results:
         print(f"  {'ok  ' if ok else 'FAIL'} {cid}: {d}")
     if dry_run:
+        try:
+            maybe_send_digest(c, now_mt, dry_run=True)
+        except Exception:
+            print("digest dry run failed:\n" + traceback.format_exc())
         print(f"watchdog dry run ok={len(results) - len(failing)} fail={len(failing)}")
         return 0
     already = alerted_recently(c)
@@ -485,13 +599,21 @@ def run(dry_run=False):
                 "steps": ["Each line names what stopped; the runbook lists the usual cause and fix per check.",
                           "History: SELECT * FROM `voxdatalake.PlexOps.watchdog_log` WHERE NOT ok "
                           "ORDER BY checked_at DESC LIMIT 50"],
-                "source": "plex-etl-watchdog"})
+                "source": "plex-etl-watchdog", "kind": "watchdog_alert"})
         except Exception:
             print("watchdog email failed:\n" + traceback.format_exc())
     now = dt.datetime.now(UTC).isoformat()
     newset = {cid for cid, _ in new}
     rows = [{"run_id": run_id, "checked_at": now, "check_id": cid, "ok": ok, "detail": d[:2000],
              "alerted": bool(sent and cid in newset)} for cid, ok, d in results]
+    try:
+        dg = maybe_send_digest(c, now_mt)
+    except Exception as e:
+        print("morning digest failed:\n" + traceback.format_exc())
+        dg = ("morning_digest", False, f"digest broken: {str(e).splitlines()[0][:300]}")
+    if dg:
+        rows.append({"run_id": run_id, "checked_at": now, "check_id": dg[0], "ok": dg[1],
+                     "detail": dg[2][:2000], "alerted": dg[1]})
     errs = c.insert_rows_json(LOG_TABLE, rows)
     if errs:
         print(f"watchdog_log insert errors: {errs}")

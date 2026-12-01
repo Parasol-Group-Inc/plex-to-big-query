@@ -47,6 +47,7 @@ COPY main.py .
 COPY email_utils.py .
 COPY extract_schema_catalog.py .
 COPY watchdog.py .
+COPY terraform/backup_snapshots.sql .
 COPY plex_api_lag.py .
 COPY plex_api_releases.py .
 COPY label_design_service/*.py label_design_service/

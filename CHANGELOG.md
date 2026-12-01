@@ -14,6 +14,30 @@ infrastructure, or a deployed report gets a matching entry here, added in
 the same commit. Pure doc-typo fixes and this file's own housekeeping
 don't need an entry.
 
+## 2026-12-01 - Jobs audit; weekly backup no longer stops at a missing table
+
+Audit of 11-23 to 12-01: `docs/JOBS_AUDIT_2026-12-01.md`. ETL healthy; all 28 failed prod runs were
+Plex refusing ODBC logins (D20 windows), each recovered by the breaker. No Terraform drift.
+
+### Fixed
+- **`backup_snapshots_weekly` skipped its last 3 tables on 11-23 and 11-30**: the renamed Monday
+  table `stalled_win_lost_18409621334` no longer exists and stopped the loop, so
+  `stalled_won_lost_18409621334`, `part_usage_monthly` and `manual_data_access` were not backed up.
+  `terraform/backup_snapshots.sql`: old name removed; each snapshot in its own `BEGIN ... EXCEPTION`, so
+  a missing table is skipped, the rest are taken, and the run fails naming every skipped table (D44).
+- **Watchdog `backups` check** also requires every listed table that exists to be in the newest full
+  set (it only counted 20+ tables, and 30 of 32 passed). `backup_snapshots.sql` is copied into the
+  ETL image (`Dockerfile`). Tests: `tests/test_watchdog_backups.py`.
+
+### Found (no code change)
+- `msl_demand_daily` has no row for 11-24 (Google failed to start the scheduled query; cannot be
+  rebuilt). OPERATIONS: re-run the same day.
+- Two people refused BigQuery queries since 11-02 (D45).
+
+### Not deployed
+- After merge: `./scripts/deploy.sh` (1 change: `google_bigquery_data_transfer_config.backup_snapshots_weekly`),
+  then Cloud Build for the watchdog image (`watchdog.py`, `Dockerfile`).
+
 ## 2026-11-23 (late night) - Picking app: fixes for the three Opus audits
 
 Findings and status: `docs/PICKING_AUDIT_2026-11-23.md` (evidence SQL and repro tests in `docs/picking_audit_2026-11-23/`).

@@ -48,7 +48,13 @@ MORE_UNITS = int(os.environ.get("PICK_MORE_UNITS", "40"))      # "other options"
 REPO = HERE.parents[1]
 
 app = Flask(__name__, template_folder=str(HERE / "templates"))
-app.secret_key = os.environ.get("PICKING_SECRET") or secrets.token_hex(32)
+# A key that survives restarts, or every open tablet gets "page out of date" after the service scales to zero:
+# the secret picking-app-secret when it exists, else one derived from the Plex API secret the service already has.
+app.secret_key = os.environ.get("PICKING_SECRET") or (
+    hashlib.sha256(b"picking-tracker-flask:" + os.environ["PLEX_API_SECRET"].encode()).hexdigest()
+    if os.environ.get("PLEX_API_SECRET") else secrets.token_hex(32))
+app.config.update(SESSION_COOKIE_SECURE=bool(os.environ.get("K_SERVICE")), SESSION_COOKIE_SAMESITE="Lax",
+                  PERMANENT_SESSION_LIFETIME=dt.timedelta(days=30))
 api = PlexApi(ENV)
 store = Store(ENV, path=None if os.environ.get("PICK_STORE", "bigquery" if os.environ.get("K_SERVICE") else "file") == "bigquery"
               else os.environ.get("PICK_EVENTS_FILE", str(REPO / "etl-manual" / f"pick_events_{ENV}.jsonl")))
@@ -96,6 +102,7 @@ def who() -> str:
 
 
 def csrf_token() -> str:
+    session.permanent = True            # the shared tablet keeps its token for 30 days
     if "csrf" not in session:
         session["csrf"] = secrets.token_urlsafe(24)
     return session["csrf"]

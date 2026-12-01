@@ -14,6 +14,33 @@ infrastructure, or a deployed report gets a matching entry here, added in
 the same commit. Pure doc-typo fixes and this file's own housekeeping
 don't need an entry.
 
+## 2026-12-01 - Picking tracker: assign and track picks, no moves (replaces the move app on `picking-app`)
+
+Jennilyn's wireframe ("Vox Picking App Wireframe", 5 screens) and the 12-01 meeting (second half,
+`meetings-reference/dec-1/picking/`): Diego's team wants to make pick lists by job number, give them to
+pickers, and see what was picked for which job. **Nobody wants moves in the app**: pickers move in Plex on
+the handheld, where Plex stamps who and when. Full write-up: `docs/PICKING_TRACKER.md`.
+
+### Added
+- **`deploy/picking_tracker/`** (Flask): Pick board, New pick (job number looked up live), pick detail,
+  Who's picking (shared tablet, no login), Picker view (pallets collapsed, running total, ticks saved as
+  they happen), Recently picked (last 5 business days per line/job). Screens re-check every 8 s and
+  refresh when a pick changed anywhere.
+- **Every Plex read is live, through the REST API only** (no Plex web login, no SQL screen, no Playwright):
+  jobs (all ~5,700 in 1 s), job operations, BOM by part (`/engineering/v1/boms?partId=`), parts,
+  employees with position (`/mdm/v1/employees`: the pickers), locations, containers, lots. Probed 12-01
+  in TEST and production, GET only.
+- **Rules** (`tracker.py`): status OK or Released, not past use-by, not at a line (work-center locations)
+  or in 205-*, R5-*, R and D, z**DO NOT USE**, Pre-Weigh Waste, shipping, the sample rooms
+  (`PICK_EXCLUDE_LOCATIONS` until Jennilyn's list), not on another open pick; first-expiring lot first,
+  partials first, whole pallets while the need is bigger than the pallet, then containers off a pallet.
+- **`PlexOps.pick_events`** (Terraform, partitioned, append-only): every change to a pick. The app (one
+  Cloud Run instance) folds it into state in memory and writes before applying. Measured 12-01: a write
+  130 ms median (max 350), a full read about 1 s, so BigQuery stays; Firestore only if that changes.
+- **`PlexOps.picks_done`** (view): one row per material marked done or short, with job, destination,
+  picker and containers, for reporting (Data Studio).
+- Tests: `tests/test_picking_tracker.py` (rules, suggestion, folding, the screens against a fake API).
+
 ## 2026-12-01 - Emails: Jennilyn gets one morning digest; everything else to Emilio and BizOps
 
 ### Changed

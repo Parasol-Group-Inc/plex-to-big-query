@@ -1,0 +1,96 @@
+PCS Sync
+December 01, 2026
+Attendees: Anthony Raitani, Emilio Dominguez, jennilyn.tockstein@parasolgroupinc.com
+
+Overview
+
+Anthony Raitani and Emilio Dominguez discussed the need for a comprehensive upgrade of the PCS software, which currently relies on a cumbersome Google Sheets-based system. The existing tool, created by Tanya, lacks reliability, security, and scalability. Anthony emphasized the urgency for a new system due to PCS's expansion plans, including a new building and increased production. The proposed upgrade would include a warehouse management system, manufacturing scheduling, sales order management, CRM integration, and a costing calculator. Jennilyn Tockstein suggested using BigQuery for data storage and creating a Data Studio dashboard for better reporting. The project aims for completion by the end of next year.
+
+Action Items
+
+- Expand the PCS wireframe into the system structure by documenting major entities, relationships, business rules, and a backlog of smaller components. (Emilio Dominguez)
+- Create an initial rough ClickUp whiteboard wireframe for the PCS software, covering the major system areas and newly proposed features. (Anthony Raitani)
+- Outline PCS requirements and features that are not represented in the existing tools so they can be incorporated into the wireframe and scope. (Anthony Raitani)
+- Ensure Emilio and Jennilyn receive access to Hania's PCS app and underlying script so they can inspect the existing reporting and implementation. (Anthony Raitani)
+- Send Emilio the picking-app wireframe and the base inventory-location and inclusion rules for review. (Jennilyn Tockstein)
+
+Outline
+
+PCS Software Overview and Initial Discussion
+
+- Anthony Raitani introduces the purpose of the meeting, focusing on the PCS software and its unique features.
+- Emilio Dominguez and Anthony Raitani discuss the need for context regarding the PCS software.
+- Anthony Raitani emphasizes the tool's repetitive nature and its importance for PCS's daily processes.
+- Jennilyn Tockstein and Anthony Raitani discuss the limitations of the current tool and the need for an upgrade.
+
+Current Tool's Limitations and Issues
+
+- Anthony Raitani explains the current tool's reliance on Google Sheets and its numerous tabs.
+- Jennilyn Tockstein and Anthony Raitani discuss the tool's interface and its inability to handle all necessary functions.
+- Anthony Raitani highlights the need for a more robust and reliable tool for PCS's growing operations.
+- Emilio Dominguez and Anthony Raitani discuss the tool's daily use and the need for a more efficient system.
+
+Detailed Functionality of the Current Tool
+
+- Anthony Raitani demonstrates the current tool's manufacturing job schedule and its limitations.
+- Jennilyn Tockstein and Anthony Raitani discuss the tool's interface and its inability to handle all necessary functions.
+- Anthony Raitani explains the tool's order management and manufacturing schedule features.
+- Emilio Dominguez and Anthony Raitani discuss the tool's integration with printers and tablets for daily use.
+
+Need for a Comprehensive Upgrade
+
+- Anthony Raitani emphasizes the need for a comprehensive upgrade to handle PCS's growing operations.
+- Jennilyn Tockstein and Anthony Raitani discuss the tool's ability to manage inventory and track orders.
+- Anthony Raitani highlights the need for a more efficient system to handle the increasing number of SKUs.
+- Emilio Dominguez and Anthony Raitani discuss the tool's ability to integrate with Google Drive and other systems.
+
+Future Vision and Requirements
+
+- Anthony Raitani outlines the future vision for the tool, including warehouse management and CRM integration.
+- Jennilyn Tockstein and Anthony Raitani discuss the tool's ability to handle large volumes of data and SKUs.
+- Emilio Dominguez and Anthony Raitani discuss the tool's integration with QuickBooks for payment tracking.
+- Anthony Raitani emphasizes the need for a more intuitive and error-free system for PCS's operations.
+
+Project Timeline and Prioritization
+
+- Anthony Raitani discusses the project's timeline, aiming for completion before the new building is ready.
+- Emilio Dominguez and Anthony Raitani discuss the project's priority and the need for a phased approach.
+- Jennilyn Tockstein suggests starting with a temporary solution and then working on the comprehensive upgrade.
+- Anthony Raitani emphasizes the importance of accurate data and reporting for leadership visibility.
+
+Access and Collaboration
+
+- Anthony Raitani and Jennilyn Tockstein discuss the need for access to the current tool's script for analysis.
+- Emilio Dominguez and Anthony Raitani discuss the possibility of using BigQuery for data storage and analysis.
+- Jennilyn Tockstein suggests creating a Data Studio dashboard for better data visualization.
+- Anthony Raitani emphasizes the need for collaboration and access to the current tool's data for analysis.
+
+Wireframing and Planning
+
+- Emilio Dominguez and Anthony Raitani discuss the need for a wireframe to outline the tool's structure.
+- Jennilyn Tockstein suggests using ClickUp for wireframing and tracking tasks.
+- Anthony Raitani emphasizes the importance of documenting business rules and scaling the tool.
+- Emilio Dominguez and Anthony Raitani discuss the need for a phased approach to the project.
+
+Detailed Requirements and Features
+
+- Anthony Raitani outlines the detailed requirements for the new tool, including inventory management and pricing.
+- Jennilyn Tockstein discusses the need for a costing calculator and the ability to handle multiple SKUs.
+- Emilio Dominguez and Anthony Raitani discuss the tool's ability to integrate with WooCommerce for customer access.
+- Anthony Raitani emphasizes the need for a clean and error-free system for PCS's operations.
+
+Quality Control and Reporting
+
+- Anthony Raitani discusses the need for quality control features in the new tool.
+- Jennilyn Tockstein suggests creating templates for quality control and generating PDF reports.
+- Emilio Dominguez and Anthony Raitani discuss the tool's ability to track quality control data and generate reports.
+- Anthony Raitani emphasizes the importance of accurate data and reporting for quality control.
+
+Final Steps and Next Actions
+
+- Anthony Raitani and Emilio Dominguez discuss the next steps and actions for the project.
+- Jennilyn Tockstein suggests setting up a meeting to review the wireframe and discuss the project's progress.
+- Anthony Raitani emphasizes the importance of collaboration and access to the current tool's data for analysis.
+- Emilio Dominguez and Anthony Raitani discuss the need for a phased approach to the project and setting milestones.
+
+Generated by https://otter.ai

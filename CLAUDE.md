@@ -53,6 +53,7 @@ or `sql/` paths:** that is how prod diverged and a fix got rolled back
   | `ptbq-label-design` | `dev-label-design` | Label Design |
   | `ptbq-part-lot` | `dev-part-lot` | Part Lot Attributes + inheritance |
   | `ptbq-picking` | `dev-picking` | Picking & staging app |
+| `ptbq-picking-tracker` | `dev-picking-tracker` | Picking tracker (assign and track picks, no moves) |
   | `ptbq-dev` | `dev` | shared tooling |
 
   Work in the folder of the project you were asked about. Never

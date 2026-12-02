@@ -23,6 +23,7 @@ Plex records a row for every change to a container: moves, splits, allocations, 
 - **Why a view and not a filtered raw table.** Plex's change history has no "old status" column, and Plex's ODBC refuses the window function (`LAG`) that would compute it there (tested 12-02). So the raw table keeps every Raw Materials change and the old/new comparison happens in BigQuery. The view is what to point TAT reporting at.
 - **Not an append-only load.** The pipeline replaces the raw table with a fresh pull of the whole filtered history whenever Plex shows a new change (about 13 pages, ~80 s). That gives the same rows as append + dedupe, and a row edited in Plex is corrected too. If the history grows past a few million rows, an incremental mode is a code change worth making then.
 - **Allocated counts as a status.** Plex sets a container to Allocated when a job claims it and back to OK when the allocation ends, so many changes are OK ↔ Allocated. They are real status changes, kept as asked; filter them out in TAT views if they are noise.
+- **Memory.** The full pull is held in memory before it is written; the inventory jobs need 2 GiB for it (the first run was killed at the 512 MiB default, 12-02). If the history grows several times over, that is when to page the write or add an incremental mode.
 - **Times are Plex's wall clock (Mountain),** as recorded, not converted.
 - **Part type is the part's current type**, both in Plex's filter and here.
 - `Part_v_Container_Change` (the other change view) is empty since go-live, so it is not used.

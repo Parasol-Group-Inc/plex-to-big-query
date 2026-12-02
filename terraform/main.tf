@@ -2764,6 +2764,14 @@ resource "google_cloud_run_v2_job" "etl_part_on_hand_inventory" {
       service_account = google_service_account.etl.email
       containers {
         image = local.etl_image
+        # 2 GiB since 2026-12-02: raw_Part_v_Container_Change2 (~250K rows x 45 columns)
+        # was killed for memory at the default 512 MiB while being written.
+        resources {
+          limits = {
+            cpu    = "1"
+            memory = "2Gi"
+          }
+        }
         env {
           name  = "GCP_PROJECT"
           value = var.gcp_project
@@ -2899,6 +2907,14 @@ resource "google_cloud_run_v2_job" "etl_part_on_hand_inventory_test" {
       service_account = google_service_account.etl.email
       containers {
         image = local.etl_image
+        # 2 GiB since 2026-12-02: raw_Part_v_Container_Change2 (~250K rows x 45 columns)
+        # was killed for memory at the default 512 MiB while being written.
+        resources {
+          limits = {
+            cpu    = "1"
+            memory = "2Gi"
+          }
+        }
         env {
           name  = "GCP_PROJECT"
           value = var.gcp_project

@@ -14,6 +14,13 @@ infrastructure, or a deployed report gets a matching entry here, added in
 the same commit. Pure doc-typo fixes and this file's own housekeeping
 don't need an entry.
 
+## 2026-12-02 - part_on_hand_inventory jobs get 2 GiB (out of memory on the new change history)
+
+### Fixed
+- **`plex-etl-part-on-hand-inventory` (and `-test`) now run with 2 GiB memory** (was the 512 MiB default). The
+  first full run with `raw_Part_v_Container_Change2` read all 13 pages (250,405 rows) and was then killed for
+  memory before the BigQuery write (execution `-2lm5v`, 18:59 UTC). No table was changed by the failed run.
+
 ## 2026-12-02 - Raw material container status history (Jennilyn: raw material testing TAT)
 
 ### Added

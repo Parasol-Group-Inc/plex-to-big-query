@@ -1,6 +1,6 @@
 # Raw Material Container Status Changes
 
-> **Status:** 🔬 Built 2026-12-02; first prod load pending verification · **Category:** Quality · **Runs:** with the container extract in `part_on_hand_inventory`: weekdays 4 AM full + 1 PM / 6 PM / 11 PM probes, weekends 4 AM and 11 PM probes (`PlexOps.etl_schedule`), test nightly
+> **Status:** ✅ Live in PlexProd 2026-12-02 (verified: 251,471 raw rows, 35,104 containers, 567 parts; 18,835 status changes) · **Category:** Quality · **Runs:** with the container extract in `part_on_hand_inventory`: weekdays 4 AM full + 1 PM / 6 PM / 11 PM probes, weekends 4 AM and 11 PM probes (`PlexOps.etl_schedule`), test nightly
 
 ## What this tells you
 
@@ -24,6 +24,8 @@ Plex records a row for every change to a container: moves, splits, allocations, 
 - **Not an append-only load.** The pipeline replaces the raw table with a fresh pull of the whole filtered history whenever Plex shows a new change (about 13 pages, ~80 s). That gives the same rows as append + dedupe, and a row edited in Plex is corrected too. If the history grows past a few million rows, an incremental mode is a code change worth making then.
 - **Allocated counts as a status.** Plex sets a container to Allocated when a job claims it and back to OK when the allocation ends, so many changes are OK ↔ Allocated. They are real status changes, kept as asked; filter them out in TAT views if they are noise.
 - **Memory.** The full pull is held in memory before it is written; the inventory jobs need 2 GiB for it (the first run was killed at the 512 MiB default, 12-02). If the history grows several times over, that is when to page the write or add an incremental mode.
+- **Verified 2026-12-02 (first load, execution `-sjd7c`).** Commonest changes: Lot Hold → OK 6,798; OK → Allocated 5,983; Allocated → OK 1,173; Quarantine → OK 1,076; OK → Lot Hold 1,015; Receiving → Lot Hold 601. Example S010336 (lot HHJ260715): Receiving 10-26 08:02 → Lot Hold 08:45 (received) → OK 11-11 10:38 (released from Lot Hold) → Allocated 11-25.
+- **Blank `change_by_name` = Plex's automatic expiry** ("Container Expired by Automatic Job", 1,392 rows); no person made those changes.
 - **Times are Plex's wall clock (Mountain),** as recorded, not converted.
 - **Part type is the part's current type**, both in Plex's filter and here.
 - `Part_v_Container_Change` (the other change view) is empty since go-live, so it is not used.

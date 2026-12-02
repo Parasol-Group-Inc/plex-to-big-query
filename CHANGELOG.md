@@ -14,6 +14,17 @@ infrastructure, or a deployed report gets a matching entry here, added in
 the same commit. Pure doc-typo fixes and this file's own housekeeping
 don't need an entry.
 
+## 2026-12-02 - Dispatcher reads its log once per tick (BigQuery minimum charges halved)
+
+### Changed
+- **`deploy/etl_dispatcher/main.py` `tick()`** read `PlexOps.etl_dispatch_log` three times every 5 minutes
+  (open runs, the last day, logged slots) plus the schedule: 4 queries, each billed BigQuery's 10 MiB minimum,
+  ~8,000 a week (80 GiB). It now reads the log once (two-day window) with SQL flags for the three windows and
+  derives them in Python; settled outcomes are applied to the in-memory rows so the breaker, follow-ups and
+  recovery see exactly what the old re-read returned. 2 queries a tick. New test
+  `test_one_log_read_per_tick_uses_the_window_flags`; 33 dispatcher tests pass. Deployed with the
+  `gcloud functions deploy etl-dispatcher` command in `terraform/main.tf`, not Cloud Build.
+
 ## 2026-12-02 - Hub build: ~0 GiB instead of 50-62 GiB per build
 
 ### Changed

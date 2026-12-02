@@ -506,3 +506,35 @@ if __name__ == "__main__":
         t()
         print(f"ok  {t.__name__}")
     print(f"OK: {len(tests)} tests")
+
+
+def test_one_log_read_per_tick_uses_the_window_flags():
+    """Since 2026-12-02 the tick reads the dispatch log once; the SQL flags each row's windows.
+    A slot already logged (slot_logged) is not dispatched again, a settled old row is neither
+    reconciled nor 'recent', and only one log query plus the schedule query is sent."""
+    rows = [ROW]
+    slot = d.due_slots(rows, mt(2026, 10, 19, 13, 3), set(), set())[0]
+    logged_row = {"dispatch_id": "old", "job_name": ROW["job_name"], "mode": "probe", "reason": "schedule",
+                  "scheduled_for": slot["scheduled_for"], "dispatched_at": None, "outcome": "succeeded",
+                  "finished_at": None, "followup_of": None, "detail": None, "execution_name": None,
+                  "is_open": False, "in_last_day": False, "slot_logged": True}
+    reads, started = [], []
+
+    def fake_query(bq, sql, params=None):
+        if "INSERT INTO" in sql or "UPDATE" in sql:
+            return []
+        reads.append(sql)
+        if "etl_schedule" in sql:
+            return rows
+        return [logged_row]
+
+    saved = d._bq, d._session, d._query, d.start_job
+    d._bq, d._session, d._query = (lambda: None), (lambda: None), fake_query
+    d.start_job = lambda session, job, mode, dispatch_id, batch=None: started.append(job) or "exec-1"
+    try:
+        summary = d.tick(now_utc=mt(2026, 10, 19, 13, 3))
+    finally:
+        d._bq, d._session, d._query, d.start_job = saved
+    assert started == [], started
+    assert summary["reconciled"] == [] and summary["followups"] == [], summary
+    assert len(reads) == 2, reads

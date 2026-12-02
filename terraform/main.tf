@@ -316,6 +316,14 @@ resource "google_cloud_run_v2_job" "etl" {
       service_account = google_service_account.etl.email
       containers {
         image = local.etl_image
+        # 1 GiB since 2026-12-02: the largest pipeline (29 extractions; raw_Part_v_Flat_BOM ~232K rows)
+        # had no out-of-memory yet at the 512 MiB default; headroom before the BOM grows.
+        resources {
+          limits = {
+            cpu    = "1"
+            memory = "1Gi"
+          }
+        }
         env {
           name  = "GCP_PROJECT"
           value = var.gcp_project
@@ -504,6 +512,14 @@ resource "google_cloud_run_v2_job" "etl_test" {
       service_account = google_service_account.etl.email
       containers {
         image = local.etl_image
+        # 1 GiB since 2026-12-02: the largest pipeline (29 extractions; raw_Part_v_Flat_BOM ~232K rows)
+        # had no out-of-memory yet at the 512 MiB default; headroom before the BOM grows.
+        resources {
+          limits = {
+            cpu    = "1"
+            memory = "1Gi"
+          }
+        }
         env {
           name  = "GCP_PROJECT"
           value = var.gcp_project

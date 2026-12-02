@@ -14,6 +14,15 @@ infrastructure, or a deployed report gets a matching entry here, added in
 the same commit. Pure doc-typo fixes and this file's own housekeeping
 don't need an entry.
 
+## 2026-12-02 - Sales orders jobs get 1 GiB (headroom)
+
+### Changed
+- **`plex-etl-sales-orders` and `plex-etl-sales-orders-test` run with 1 GiB** (was the 512 MiB default). No
+  out-of-memory in 30 days, but it is the largest pipeline (29 extractions, 28 views; `raw_Part_v_Flat_BOM`
+  ~232K rows) and the inventory job was killed at 512 MiB today on a table of similar size. Full runs average
+  ~3 min of a 30-min timeout; no split needed yet (triggers: runs past ~10 min, one table's failure holding
+  back unrelated reports, or a report group needing another cadence).
+
 ## 2026-12-02 - Raw material status history live and verified
 
 ### Changed

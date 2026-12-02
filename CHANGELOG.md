@@ -20,6 +20,8 @@ don't need an entry.
 - Docs only: `raw_material_container_status_changes_report` verified on its first prod load (2 GiB jobs,
   deploy `2026-12-02T1957Z`, execution `-sjd7c`): 251,471 raw rows, 35,104 containers, 567 parts; 18,835 status
   changes plus 35,104 first records; no missing dates. Report doc, catalog and quality list marked live.
+- `reports/plex_sql/raw_material_container_status_changes_view.sql`: Plex SQL Developer copy (T-SQL `LAG`, which
+  SQL Developer supports and ODBC does not); not yet run in Plex.
 
 ## 2026-12-02 - part_on_hand_inventory jobs get 2 GiB (out of memory on the new change history)
 

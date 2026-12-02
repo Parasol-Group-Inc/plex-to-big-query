@@ -2744,6 +2744,15 @@ resource "google_storage_bucket_object" "part_cycle_count_view_sql" {
   content_type = "text/plain"
 }
 
+# Raw material container status changes (Jennilyn 2026-12-02, raw material testing TAT):
+# reads raw_Part_v_Container_Change2, extracted by the part_on_hand_inventory pipeline.
+resource "google_storage_bucket_object" "raw_material_container_status_changes_view_sql" {
+  name         = "sql/raw_material_container_status_changes_view.sql"
+  bucket       = google_storage_bucket.report_configs.name
+  source       = "${path.module}/../reports/sql/raw_material_container_status_changes_view.sql"
+  content_type = "text/plain"
+}
+
 # ── Part On-Hand Inventory — prod (PlexProd, 4 PM UTC) ────────────────────────
 
 resource "google_cloud_run_v2_job" "etl_part_on_hand_inventory" {

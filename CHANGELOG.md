@@ -14,6 +14,20 @@ infrastructure, or a deployed report gets a matching entry here, added in
 the same commit. Pure doc-typo fixes and this file's own housekeeping
 don't need an entry.
 
+## 2026-12-02 - Watchdog: same checks, a fraction of the BigQuery bytes
+
+### Changed
+- **`odbc_vs_plex`** read the `PlexOps.data_freshness` view, which references ~15 tables (BigQuery bills 10 MiB
+  minimum each), ~150 MiB a pass and 45 GiB a week. It now computes the view's Label Design row from its two
+  sources (`raw_Sales_v_PO` newest `Update_Date`, its `__TABLES__` load time), same formulas; checked equal to
+  the view on 12-02 (19:08:18 / 20:03:25).
+- **`label_design_pending`** read `label_design_report` in full every 30 minutes (36 GiB a week). It now keeps an
+  input fingerprint (newest change of PlexProd `raw_*` / `live_*` tables and the push log, from `__TABLES__`):
+  when the last pass found 0 lines and the fingerprint is unchanged, the count cannot have risen, so the view
+  is not read. Pending lines are always re-checked. Logged as `info: 0 lines, inputs at <ms>`; the run loop
+  treats `info:` like `pending:` (kept in the detail) but never as pending. Two new tests.
+- Needs Cloud Build (the watchdog runs from the ETL image).
+
 ## 2026-12-02 - Dispatcher reads its log once per tick (BigQuery minimum charges halved)
 
 ### Changed

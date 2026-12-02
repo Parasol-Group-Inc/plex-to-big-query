@@ -119,10 +119,28 @@ def check_label_design_running(c, now_mt):
     return []
 
 
+# BigQuery cost (2026-12-02): label_design_report is a large view, and reading it every 30 min
+# billed ~36 GiB a week. Its lines can only appear when one of its inputs changes: a raw_* or
+# live_* table in PlexProd (ETL extractions, screen reads) or the push log. So when the last pass
+# found 0 lines and none of those tables changed since, the count is still 0 (screen lines only
+# drop out with time) and the query is skipped. Pending lines are always re-checked.
+LD_FINGERPRINT_SQL = f"""
+    SELECT CAST(MAX(last_modified_time) AS STRING) fp FROM `{PROJECT}.PlexProd.__TABLES__`
+    WHERE STARTS_WITH(table_id, 'raw_') OR STARTS_WITH(table_id, 'live_') OR table_id = 'label_design_push_log'"""
+
+
+def ld_unchanged(last_detail, fp):
+    """True when the previous pass logged 0 pending lines at this same input fingerprint."""
+    return bool(fp) and (last_detail or "") == f"info: 0 lines, inputs at {fp}"
+
+
 def check_label_design_pending(c, now_mt, prev):
     """Lines in label_design_report not on Monday, in two watchdog passes running."""
     if not work_hours(now_mt):
         return []
+    fp = q(c, LD_FINGERPRINT_SQL)[0].fp
+    if ld_unchanged((prev.get("_details") or {}).get("label_design_pending"), fp):
+        return [f"info: 0 lines, inputs at {fp}"]
     n = q(c, f"""
         SELECT COUNT(*) n FROM (
           SELECT SUBSTR(TO_HEX(SHA256(v.dedupe_key)), 1, 12) lcr FROM `{PROJECT}.PlexProd.label_design_report` v) cand
@@ -131,7 +149,7 @@ def check_label_design_pending(c, now_mt, prev):
         WHERE seen.lcr IS NULL""")[0].n
     if n and prev.get("label_design_pending"):
         return [f"{n} Label Design line(s) have been in the report but not on the Monday board for 30+ min."]
-    return [f"pending:{n}"] if n else []
+    return [f"pending:{n}"] if n else [f"info: 0 lines, inputs at {fp}"]
 
 
 def check_screens_job(c, now_mt):
@@ -194,14 +212,24 @@ def check_odbc_vs_plex(c, now_mt):
     # "as of" = the last time we asked ODBC: a load, or a Label Design probe that found nothing
     # new ("skipped": ODBC had nothing newer than our copy). Without the skipped runs a frozen
     # ODBC (11-10: every probe skipped) would never look behind.
-    r = q(c, f"""SELECT f.odbc_data_as_of t, GREATEST(f.odbc_loaded_at, IFNULL(j.asked, f.odbc_loaded_at)) l
-                 FROM `{PROJECT}.PlexOps.data_freshness` f
+    # The Label Design row of PlexOps.data_freshness, computed from its two sources directly
+    # (2026-12-02): the view references ~15 tables and BigQuery bills 10 MiB minimum per table, so
+    # every read cost ~150 MiB (45 GiB a week from this check). Same formulas as the view:
+    # raw_Sales_v_PO's newest Update_Date (Plex wall clock, Mountain, capped at now + 10 min) and
+    # the table's last rewrite from __TABLES__.
+    r = q(c, f"""WITH o AS (SELECT MAX(SAFE_CAST(CAST(t.Update_Date AS STRING) AS INT64)) ns
+                            FROM `{PROJECT}.PlexProd.raw_Sales_v_PO` t),
+                      ld AS (SELECT TIMESTAMP_MILLIS(last_modified_time) loaded_at
+                             FROM `{PROJECT}.PlexProd.__TABLES__` WHERE table_id = 'raw_Sales_v_PO')
+                 SELECT IF(o.ns > 0, LEAST(TIMESTAMP(DATETIME(TIMESTAMP_MICROS(DIV(o.ns, 1000))), 'America/Denver'),
+                                           TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL 10 MINUTE)), NULL) t,
+                        GREATEST(ld.loaded_at, IFNULL(j.asked, ld.loaded_at)) l
+                 FROM o CROSS JOIN ld
                  LEFT JOIN (SELECT MAX(started_at) asked FROM `{PROJECT}.PlexProd.job_run_log`
                             WHERE report_name = 'label_design' AND job_name NOT LIKE '%test%'
                               AND status IN ('success', 'skipped')
                               AND NOT STARTS_WITH(IFNULL(detail, ''), 'Held')   -- breaker-held: ODBC not read
-                              AND started_at > TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 2 DAY)) j ON TRUE
-                 WHERE f.dataset = 'PlexProd' AND f.report_group = 'label_design'""")
+                              AND started_at > TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 2 DAY)) j ON TRUE""")
     odbc_newest, loaded = (r[0].t, r[0].l) if r else (None, None)
     try:
         changes = plex_api_lag.plex_order_changes()
@@ -439,7 +467,9 @@ def previous_state(c):
         SELECT check_id, ARRAY_AGG(STRUCT(ok, detail) ORDER BY checked_at DESC LIMIT 1)[OFFSET(0)] last
         FROM `{LOG_TABLE}` WHERE checked_at > TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 80 MINUTE)
         GROUP BY check_id""")
-    return {r.check_id: (not r.last["ok"]) or (r.last["detail"] or "").startswith("pending:") for r in rows}
+    out = {r.check_id: (not r.last["ok"]) or (r.last["detail"] or "").startswith("pending:") for r in rows}
+    out["_details"] = {r.check_id: r.last["detail"] for r in rows}   # e.g. label_design_pending's fingerprint
+    return out
 
 
 def alerted_recently(c):
@@ -568,8 +598,9 @@ def run(dry_run=False):
     for cid, fn in CHECKS:
         try:
             probs = check_label_design_pending(c, now_mt, prev) if cid == "label_design_pending" else fn(c, now_mt)
-            info = [p for p in probs if p.startswith("pending:")]
-            probs = [p for p in probs if not p.startswith("pending:")]
+            # "pending:" = watch, not yet a problem; "info:" = a note kept in the log (never pending)
+            info = [p for p in probs if p.startswith(("pending:", "info:"))]
+            probs = [p for p in probs if not p.startswith(("pending:", "info:"))]
             results.append((cid, not probs, "; ".join(probs) or (info[0] if info else "")))
         except Exception as e:
             results.append((cid, False, f"check broken: {str(e).splitlines()[0][:300]}"))

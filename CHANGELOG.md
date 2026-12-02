@@ -14,6 +14,13 @@ infrastructure, or a deployed report gets a matching entry here, added in
 the same commit. Pure doc-typo fixes and this file's own housekeeping
 don't need an entry.
 
+## 2026-12-02 - Budget tab: the 12-02 BigQuery cuts
+
+### Changed
+- Budget tab and `docs/COST_ANALYSIS.md`: hub build, watchdog and dispatcher cuts listed as shipped (~260 GiB a week,
+  ~$7 a month expected; BigQuery now ~$8.5 a month projected); the Looker Studio scorecard kept as is by decision
+  (executives); new candidate: materialize `data_freshness` facts (every wrapped report read pays ~150 MiB).
+
 ## 2026-12-02 - Watchdog: same checks, a fraction of the BigQuery bytes
 
 ### Changed

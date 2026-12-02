@@ -119,7 +119,13 @@ too). Re-run: `python scripts/bq_cost_audit.py --days 7`.
 | ETL bookkeeping | 32 | ~$0.8 | 2,554 | probe_log / job_run_log reads at the 10 MiB minimum |
 | Scheduled queries | 22 | ~$0.6 | 62 | Jennilyn's `vw_approaching_msl_with_held` rebuild 17.6 GiB |
 
-Levers (none done yet): materialize the scorecard views Looker reads, or raise the report's data
+**Cut on 2026-12-02** (expected ~260 GiB a week, ~$7 a month; re-measure a week after deploy):
+hub build no longer queries views (refresh 18.6 GiB, rebuild 0.02 GiB, was 50-62 GiB), watchdog
+`odbc_vs_plex` reads the freshness row from its 2 sources, `label_design_pending` skips an unchanged report,
+the dispatcher reads its log once per tick. **Kept as is:** the Looker Studio scorecard (executives rely on
+it, Emilio 12-02), the Label Design push reads and the screens job's hourly check (team flow).
+
+Earlier list of levers: materialize the scorecard views Looker reads, or raise the report's data
 freshness; sample raw tables in the hub build with the free table-read API (tables cost nothing to
 list; only views need a query); have the watchdog read a small freshness table the ETL writes instead of
 the `data_freshness` view; one dispatcher query per tick.

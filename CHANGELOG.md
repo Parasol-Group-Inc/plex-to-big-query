@@ -14,6 +14,18 @@ infrastructure, or a deployed report gets a matching entry here, added in
 the same commit. Pure doc-typo fixes and this file's own housekeeping
 don't need an entry.
 
+## 2026-12-02 - Raw material container status history (Jennilyn: raw material testing TAT)
+
+### Added
+- **`raw_Part_v_Container_Change2`** in `part_on_hand_inventory` (prod and test): Plex's container change
+  history, filtered in Plex to Raw Materials parts and `Change_Date >= 2026-10-14` (the conversion load), about
+  250K rows on 12-02. Paged on `Change_Key` (20,000 a page, ~6 s each), probed on `Change_Key`, so it refreshes
+  with the container extract, weekends included. `Part_v_Container_Change` is empty since go-live.
+- **`raw_material_container_status_changes_report`**: one row per status change (old <> new) per container,
+  plus each container's first row since 10-14 as its starting status; part, lot and user names joined. Old
+  status comes from the container's previous change row in BigQuery, because Plex's ODBC rejects `LAG ... OVER`
+  (tested 12-02) and has no old-status column. Doc: `docs/reports/raw_material_container_status_changes_report.md`.
+
 ## 2026-12-02 - Hub Pending tab: every open item, grouped by project
 
 ### Changed

@@ -73,6 +73,7 @@ Business-facing documentation for every deployed report in this pipeline — one
 | Purchasing Pending Requisitions | Supply Chain | ✅ Built | [purchasing_pending_requisitions_report.md](purchasing_pending_requisitions_report.md) |
 | Part Obsolescence | Supply Chain | ✅ Built | [part_obsolescence_report.md](part_obsolescence_report.md) |
 | Inventory Activity | Supply Chain | ✅ Built | [inventory_activity_report.md](inventory_activity_report.md) |
+| Raw Material Container Status Changes | Quality | 🔬 Built 2026-12-02, first prod load pending | [raw_material_container_status_changes_report.md](raw_material_container_status_changes_report.md) |
 | Part On-Hand Inventory | Supply Chain | ✅ Built and verified against Plex’s Inventory Summary screen | [part_on_hand_inventory_report.md](part_on_hand_inventory_report.md) |
 | Inventory Risk Analysis | Supply Chain | ✅ Built | [inventory_risk_analysis_report.md](inventory_risk_analysis_report.md) |
 | MFG Job Schedule - Inventory Availability (partial) | Production | ✅ Built and deployed 2026-08-26 | [mfg_job_schedule_inventory_availability_report.md](mfg_job_schedule_inventory_availability_report.md) |

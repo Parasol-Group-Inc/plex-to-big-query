@@ -10,6 +10,7 @@ that don't exist yet. That's a ready-made roadmap, not a discovery task.
 
 | Report | Source | Status | Notes |
 |---|---|---|---|
+| Raw Material Container Status Changes (not on the CSV; Jennilyn, 2026-12-02) | Plex container change history (`Part_v_Container_Change2`) | 🛠 Built 2026-12-02, first prod load pending | Input for raw material testing TAT. Raw table `raw_Part_v_Container_Change2` (Raw Materials, since 10-14, every change) and view `raw_material_container_status_changes_report` (old → new status per container). Doc: `docs/reports/raw_material_container_status_changes_report.md` |
 | Part Lot Attributes + Lot inheritance (not on the CSV; Jennilyn, 2026-10-21) | Plex Part > Part Lot Attributes and the part's Lot Management box | ✅ Live 2026-10-21 (prod: 151,070 spec rows, 15,788 parts; lot_format fixed same day) | New `part_lot` pipeline, two views: `part_lot_attribute_specs_report` (part x attribute, ~150k rows) and `part_lot_inheritance_report` (one row per active part). Docs: `docs/reports/part_lot_attribute_specs_report.md`, `docs/reports/part_lot_inheritance_report.md` |
 | Quality \| Bottling Production Search | NS / Google Log for QA | ✅ Already built (mislabeled) | Link is actually the **Bottling Job Schedule** Google Sheet, not NetSuite. See `spreadsheets/bottling_job_schedule.md` |
 | Quality \| Encapsulation Production Search | NS / Google Log for QA | ✅ Already built (mislabeled) | Link is actually a tab of the **MFG Job Schedule** Google Sheet (`gid=430198532`). See `spreadsheets/mfg_job_schedule.md` |

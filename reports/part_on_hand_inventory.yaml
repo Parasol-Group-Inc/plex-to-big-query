@@ -51,6 +51,20 @@ extractions:
   # counting lives under the Part module, the same trap as on-hand inventory.
   # Extracted to answer "is there anything here?" — row counts were unknown
   # when this was added, so the view is deliberately tolerant of an empty table.
+  # Added 2026-12-02 (Jennilyn): container change history for raw material testing TAT.
+  # Change2 holds one row per change of any kind, each with the container's state
+  # after it; filtered in Plex to Raw Materials parts since the 10-14 conversion load
+  # (~250K rows on 12-02). Status changes are worked out in
+  # raw_material_container_status_changes_view.sql (Plex's ODBC has no LAG).
+  # Re-pulled whole when the probe sees a change: same rows as append + dedupe.
+  - plex_view: Part_v_Container_Change2
+    bq_table: raw_Part_v_Container_Change2
+    filter: "WHERE Change_Date >= '2026-10-14' AND Part_Key IN (SELECT Part_Key FROM Part_v_Part WHERE Part_Type = 'Raw Materials')"
+    date_col: ""
+    probe: [Change_Key]
+    page_key: Change_Key
+    page_size: 20000
+
   - plex_view: Part_v_Cycle_Inventory
     bq_table: raw_Part_v_Cycle_Inventory
     filter: ""
@@ -115,3 +129,6 @@ bq_view:
   - name: part_cycle_count_report
     display_name: "Vox Scorecard | Cycle Count Accuracy"
     sql_file: gs://voxdatalake-report-configs/sql/part_cycle_count_view.sql
+  - name: raw_material_container_status_changes_report
+    display_name: "Raw Material Container Status Changes"
+    sql_file: gs://voxdatalake-report-configs/sql/raw_material_container_status_changes_view.sql

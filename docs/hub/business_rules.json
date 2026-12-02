@@ -2240,6 +2240,46 @@
    "finding": null
   },
   {
+   "id": "REV-04",
+   "area": "Revenue and shipping",
+   "title": "Manual exception: two re-dated invoices count in November",
+   "rule": "Revenue is dated by shipment (REV-02), except invoices listed in revenue_date_deviation in shipping_revenue_report.sql: their lines count on the listed date instead. Today that is INV0000433 (SH00543, $107,530.00) and INV0000437 (SH00553, $89,705.12): shipped 2026-12-01, invoices re-dated to 2026-11-30, counted in November. An exception only moves a line earlier than its ship date, so it stops doing anything once the shipper itself is backdated.",
+   "why": "Accounting re-dated the two invoices to November for month end. Jennilyn asked to count them in November as a manual deviation while the team backdates the shippers.",
+   "decided_by": "Jennilyn",
+   "decided_on": "2026-12-02",
+   "quote": "I'm asking the team to backdate the shippers if possible. in the interim, can we adapt the rule for the two redated invoices, to count them as nov as a manual deviation?",
+   "status": "in force",
+   "open_item": null,
+   "reports": [
+    "shipping_revenue_report",
+    "sales_revenue_summary_report",
+    "sales_revenue_run_rate_report",
+    "revenue_vs_goal_report"
+   ],
+   "enforced_in": [
+    {
+     "file": "reports/sql/shipping_revenue_report.sql",
+     "lines": "revenue_date_deviation CTE and final SELECT"
+    }
+   ],
+   "verified": true,
+   "verify_note": "Tested 2026-12-02 on PlexProd: Dec 1+ became 11 lines, $81,803.74 (equal to Plex's Shipping Revenue screen by invoice date); Nov 16-30 gained 15 lines, $197,235.12. The revenue_date_deviation column names each moved line.",
+   "doc_sources": [
+    "CHANGELOG.md (2026-12-02)",
+    "docs/reports/shipping_revenue_report.md"
+   ],
+   "measure_hint": "Rows of shipping_revenue_report with revenue_date_deviation set.",
+   "measure": {
+    "label": "Shipment lines counted on a manual date instead of their ship date",
+    "sql": "SELECT COUNTIF(revenue_date_deviation IS NOT NULL) AS value, 'dollars moved '||FORMAT('%d',CAST(IFNULL(SUM(IF(revenue_date_deviation IS NOT NULL,shipping_revenue,0)),0) AS INT64))||'; invoices '||COUNT(DISTINCT IF(revenue_date_deviation IS NOT NULL,invoice_no,NULL)) AS detail FROM `voxdatalake.PlexProd.shipping_revenue_report`",
+    "effect": null,
+    "value": null,
+    "detail": null,
+    "as_of": null
+   },
+   "finding": null
+  },
+  {
    "id": "REV-03",
    "area": "Revenue and shipping",
    "title": "Revenue uses the shipment price, not the invoiced amount",

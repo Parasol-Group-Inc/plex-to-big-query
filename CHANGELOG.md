@@ -14,6 +14,20 @@ infrastructure, or a deployed report gets a matching entry here, added in
 the same commit. Pure doc-typo fixes and this file's own housekeeping
 don't need an entry.
 
+## 2026-12-02 - Revenue: two re-dated invoices count in November (manual deviation, Jennilyn)
+
+### Changed
+- **`shipping_revenue_report` gains a manual revenue-date exception** (`revenue_date_deviation` CTE, rule
+  **REV-04**). Revenue stays dated by shipment (REV-02), but INV0000433 (SH00543, $107,530.00) and INV0000437
+  (SH00553, $89,705.12) shipped 12-01 and were re-dated by accounting to 11-30; Jennilyn asked to count them in
+  November while the team backdates the shippers. Their lines now carry `ship_date` 2026-11-30, and the new
+  column `revenue_date_deviation` says "Shipped 2026-12-01, counted 2026-11-30 ...". An exception only moves a
+  line earlier, so it goes inert once a shipper is backdated; then delete its entry. Flows into
+  `sales_revenue_summary_report`, `sales_revenue_run_rate_report`, `revenue_vs_goal_report` and the
+  VoxScorecardsLive revenue tile. Checked on PlexProd: December becomes 11 lines, $81,803.74, equal to Plex's
+  Shipping Revenue screen; November 16-30 gains $197,235.12. `shipping_daily_report` (physical shipments) is
+  unchanged.
+
 ## 2026-12-01 - Picking tracker brought to Jennilyn's "Requirements v1"; part_routing extracts job sets and location groups
 
 Compared the first build with her requirements doc (15 gaps, 5 conflicts) and closed them. Traceability table:

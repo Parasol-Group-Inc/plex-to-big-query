@@ -14,6 +14,16 @@ infrastructure, or a deployed report gets a matching entry here, added in
 the same commit. Pure doc-typo fixes and this file's own housekeeping
 don't need an entry.
 
+## 2026-12-02 - Hub Pending tab: every open item, grouped by project
+
+### Changed
+- **Pending tab groups and filters by project** (`scripts/hub/pending_tab.py`): items carry `project` (and an
+  optional `priority` tag); the tab shows a heading per project and a Project filter with open counts. The list
+  now holds every row of `docs/OPEN_ITEMS.md` plus this week's picking, revenue and email follow-ups (86
+  database documents); five items closed with evidence (API third source and trigger live since PR #159, meeting
+  notes committed, revenue recon compares 716 lines, bizops@ sender live). `OPEN_ITEMS.md`: D38 closed, D46
+  step 1 done, D47 added (revenue exception).
+
 ## 2026-12-02 - Revenue: two re-dated invoices count in November (manual deviation, Jennilyn)
 
 ### Changed

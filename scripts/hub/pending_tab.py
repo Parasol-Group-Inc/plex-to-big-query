@@ -15,7 +15,8 @@ The hub must be published with capabilities
 
 Item document (`pending/<id>`): title, kind (merge|send|decide|access|run|check), owner, status
 (open|waiting|done|dropped), origin {date, source, ref}, context, action, links [{label, url}], order,
-status_by (user id), status_at (ISO). Note document (`pending_notes/<auto>`): item, text, by, at.
+status_by (user id), status_at (ISO), project (since 2026-12-02: the tab groups and filters by it;
+missing = "Other"), priority (optional short tag, e.g. "Blocking"). Note document (`pending_notes/<auto>`): item, text, by, at.
 """
 from __future__ import annotations
 
@@ -37,6 +38,7 @@ CSS = """
 #s-pending .pd-top .sp{flex:1}
 #s-pending .pd-f button{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:4px 12px;cursor:pointer;font:inherit;font-size:13px;color:var(--ink);min-height:32px}
 #s-pending .pd-f button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:#fff}
+#s-pending h3.pd-proj{margin:18px 0 8px;font-size:13px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
 #s-pending .pd-msg{padding:14px 16px;border:1px dashed var(--line);border-radius:8px;color:var(--muted);background:var(--surface)}
 #s-pending .pd-card{background:var(--surface);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:8px;padding:14px 16px;margin:0 0 12px}
 #s-pending .pd-card[data-status=waiting]{border-left-color:var(--warn)}
@@ -69,7 +71,7 @@ JS = r"""
   const root = document.getElementById("pd-root"), list = document.getElementById("pd-list");
   const KIND = {merge: "Merge", send: "Send", decide: "Decide", access: "Access", run: "Run", check: "Check"};
   const ST = {open: "Open", waiting: "Waiting", done: "Done", dropped: "Not needed"};
-  let items = [], notes = [], filt = "active", owner = "", db = null, user = null, myId = null, names = {};
+  let items = [], notes = [], filt = "active", owner = "", proj = "", db = null, user = null, myId = null, names = {};
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
   const when = iso => { try { return new Date(iso).toLocaleString([], {month: "short", day: "numeric", hour: "numeric", minute: "2-digit"}); } catch (e) { return ""; } };
   const msg = t => { list.innerHTML = `<div class="pd-msg">${esc(t)}</div>`; };
@@ -82,18 +84,24 @@ JS = r"""
   function render() {
     const owners = [...new Set(items.map(i => i.owner).filter(Boolean))].sort();
     document.getElementById("pd-owner").innerHTML = `<option value="">Everyone</option>` + owners.map(o => `<option${o === owner ? " selected" : ""}>${esc(o)}</option>`).join("");
-    const keep = i => (filt === "active" ? ["open", "waiting"].includes(i.status || "open") : filt === "closed" ? ["done", "dropped"].includes(i.status) : true) && (!owner || i.owner === owner);
-    const shown = items.filter(keep).sort((a, b) => (a.order || 999) - (b.order || 999));
+    const live = i => ["open", "waiting"].includes(i.status || "open");
+    const projs = [...new Set(items.map(i => i.project || "Other"))].sort();
+    document.getElementById("pd-proj").innerHTML = `<option value="">All projects</option>` + projs.map(p => `<option value="${esc(p)}"${p === proj ? " selected" : ""}>${esc(p)} (${items.filter(i => (i.project || "Other") === p && live(i)).length} open)</option>`).join("");
+    const keep = i => (filt === "active" ? live(i) : filt === "closed" ? ["done", "dropped"].includes(i.status) : true) && (!owner || i.owner === owner) && (!proj || (i.project || "Other") === proj);
+    const shown = items.filter(keep).sort((a, b) => String(a.project || "Other").localeCompare(String(b.project || "Other")) || (a.order || 999) - (b.order || 999));
     const open = items.filter(i => ["open", "waiting"].includes(i.status || "open")).length;
     document.getElementById("pd-count").textContent = `${open} open of ${items.length}`;
     if (!shown.length) { msg(items.length ? "Nothing here with these filters." : "No items yet. Claude adds them to this list."); return; }
+    let lastProj = null;
     list.innerHTML = shown.map(i => {
+      const pj = i.project || "Other", head = pj !== lastProj ? `<h3 class="pd-proj">${esc(pj)}</h3>` : "";
+      lastProj = pj;
       const st = i.status || "open", o = i.origin || {};
       const ns = notes.filter(n => n.item === i.id).sort((a, b) => String(a.at).localeCompare(String(b.at)));
       const links = (i.links || []).filter(l => /^https:\/\//.test(l.url || "")).map(l => `<a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.label || l.url)}</a>`).join(" · ");
       const btn = (s, label) => `<button type="button" class="btn${st === s ? " on" : ""}" data-act="status" data-s="${s}" data-id="${esc(i.id)}" aria-pressed="${st === s}">${label}</button>`;
-      return `<div class="pd-card" data-status="${st}">
-        <div class="pd-h"><h3>${esc(i.title)}</h3><span class="pill st-${st}">${ST[st] || st}</span><span class="tag">${esc(KIND[i.kind] || i.kind || "")}</span><span class="tag">${esc(i.owner || "")}</span></div>
+      return `${head}<div class="pd-card" data-status="${st}">
+        <div class="pd-h"><h3>${esc(i.title)}</h3><span class="pill st-${st}">${ST[st] || st}</span><span class="tag">${esc(KIND[i.kind] || i.kind || "")}</span><span class="tag">${esc(i.owner || "")}</span>${i.priority ? `<span class="tag">${esc(i.priority)}</span>` : ""}</div>
         <p class="pd-meta">Origin: ${esc(o.date || "")}${o.source ? " · " + esc(o.source) : ""}${o.ref ? " · " + esc(o.ref) : ""}${i.status_at ? ` · ${ST[st]} ${when(i.status_at)} by ${esc(nm(i.status_by))}` : ""}</p>
         ${i.context ? `<div class="pd-sec"><b>Context</b>${esc(i.context)}</div>` : ""}
         ${i.action ? `<div class="pd-sec"><b>What to do</b><div class="pd-act">${esc(i.action)}</div></div>` : ""}
@@ -129,6 +137,7 @@ JS = r"""
     render();
   });
   document.getElementById("pd-owner").addEventListener("change", e => { owner = e.target.value; render(); });
+  document.getElementById("pd-proj").addEventListener("change", e => { proj = e.target.value; render(); });
   msg("Loading…");
   (async () => {
     const timer = setTimeout(() => { if (!items.length) msg("The list did not load. Open the hub in claude.ai, signed in, to see it."); }, 10000);
@@ -158,7 +167,7 @@ def render_tab() -> str:
 Mark one Done, Waiting or Not needed, or leave a note: Claude reads these and picks up from them.</p>
 <div class="pd-top"><div class="pd-f" id="pd-filter" role="group" aria-label="Show">
 <button type="button" data-f="active" aria-pressed="true">Open</button><button type="button" data-f="closed" aria-pressed="false">Closed</button><button type="button" data-f="all" aria-pressed="false">All</button></div>
-<label>Owner <select id="pd-owner" class="btn"></select></label><span class="sp"></span><span class="tag" id="pd-count"></span></div>
+<label>Project <select id="pd-proj" class="btn"></select></label> <label>Owner <select id="pd-owner" class="btn"></select></label><span class="sp"></span><span class="tag" id="pd-count"></span></div>
 <div id="pd-list"></div></div>
 {JS}</div></section>{END}"""
 

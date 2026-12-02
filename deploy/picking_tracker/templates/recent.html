@@ -1,0 +1,30 @@
+{% extends "base.html" %}{% block title %}Recently picked · Vox Picking{% endblock %}
+{% block body %}
+<div><h1 style="margin:0;font-size:22px">Recently picked</h1>
+  <div class="muted" style="margin-top:4px">What was sent to each line, and for which job. Nothing is allocated in Plex any more, so look here when you find material at a line and need to know what it is for.</div></div>
+<form class="row" method="get" action="{{ url_for('recent') }}">
+  <label class="muted b" for="ra">Area</label><select id="ra" name="area" onchange="this.form.submit()"><option value="">All</option>{% for a in areas %}<option {{ 'selected' if f.area == a }}>{{ a }}</option>{% endfor %}</select>
+  <label class="muted b" for="rl">Line</label><select id="rl" name="line" onchange="this.form.submit()"><option value="">All lines</option>{% for l in lines %}<option {{ 'selected' if f.line == l }}>{{ l }}</option>{% endfor %}</select>
+  <label class="muted b" for="rd">Show</label><select id="rd" name="days" onchange="this.form.submit()">{% for d in (5, 3) %}<option value="{{ d }}" {{ 'selected' if f.days == d }}>Last {{ d }} business days</option>{% endfor %}</select>
+  <input type="search" name="q" value="{{ f.q }}" placeholder="Search job, lot, LP or serial" aria-label="Search recent picks" style="margin-left:auto;width:300px">
+</form>
+<div class="card tbl"><table>
+  <thead><tr><th>Picked</th><th>Line</th><th>Job</th><th>Material</th><th>Lot</th><th class="n">Qty</th><th>Pallets / containers</th><th>Picker</th></tr></thead>
+  <tbody>{% for r in rows %}
+  <tr>
+    <td class="muted" style="white-space:nowrap">{{ r.when|mt }}</td>
+    <td class="b">{{ r.line }}</td>
+    <td><a href="{{ url_for('pick_detail', pid=r.pick) }}">{{ r.job }}</a>{{ ' · ' ~ r.job_part if r.job_part }}</td>
+    <td>{{ r.mat_name or '' }} <span class="muted small">{{ r.mat }}</span></td>
+    <td class="muted">{{ r.lot or '' }}</td>
+    <td class="n">{{ r.qty|q }} <span class="muted small">{{ r.uom }}</span>{% if r.short %}<div><span class="pill s-short">short</span></div>{% endif %}</td>
+    <td class="muted">{% if r.lps %}LP {{ r.lps }}{% else %}{{ r.n }} container{{ 's' if r.n != 1 }}{% endif %}
+      <details><summary class="small">every serial ({{ r.n }})</summary>
+        <table style="margin-top:6px"><tbody>{% for c in r.containers %}<tr><td class="small" style="padding:4px 6px">{{ c.serial }}</td><td class="small n" style="padding:4px 6px">{{ c.qty|q if c.qty is not none else '?' }}</td>
+          <td class="small" style="padding:4px 6px">{{ c.lot or '' }}</td><td class="small" style="padding:4px 6px">from {{ c.loc or '?' }}</td></tr>{% endfor %}</tbody></table></details></td>
+    <td>{{ r.who }}</td>
+  </tr>{% else %}
+  <tr><td colspan="8" class="muted" style="padding:28px 16px">Nothing picked in this window yet.</td></tr>{% endfor %}</tbody>
+</table></div>
+<div class="muted small">Weekends don't count. Rows older than the window aren't shown; everything is kept (BigQuery PlexOps.picks_done).</div>
+{% endblock %}

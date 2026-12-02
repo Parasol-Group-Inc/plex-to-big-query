@@ -1,5 +1,9 @@
 # Picking & staging app (2026-11-20)
 
+> **Replaced on 2026-12-01 by the picking tracker ([PICKING_TRACKER.md](PICKING_TRACKER.md))** on the same Cloud Run
+> service: the team does not want moves in the app. This page stays as the record of the move app and of what was
+> learned about moving containers. Its last revision is `picking-app-00005-jc7` (image `picking-app:0341cce`, Plex TEST).
+
 Jennilyn asked on 2026-11-20 for "a simple web interface that pulls inventory and the job schedule"
 so the Vox team can pick and stage scheduled jobs, which takes them hours in Plex today. This is
 that app: code in `deploy/picking_app/`, tests in `tests/test_picking_app.py`, tested end to end

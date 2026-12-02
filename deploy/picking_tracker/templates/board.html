@@ -1,0 +1,73 @@
+{% extends "base.html" %}{% block title %}Pick board · Vox Picking{% endblock %}{% block areakey %}vox-pick-board-area{% endblock %}
+{% block body %}
+<div class="stats">{% for label, v, href in stats %}<a class="card stat" href="{{ href }}" style="color:var(--ink)"><div class="muted">{{ label }}{{ ' · ' ~ f.area if f.area }}</div><div class="v">{{ v }}</div></a>{% endfor %}</div>
+
+<div class="card pad" style="padding:12px 16px">
+  <div class="muted small b" style="margin-bottom:8px">Pickers · open picks each (tap to filter){% if not people %} · Plex employee list not available right now{% endif %}</div>
+  <div class="row" style="gap:8px">{% for pp in people %}
+    <a class="chip {{ 'on' if f.picker == pp.id }}" href="{{ url_for('board', picker='' if f.picker == pp.id else pp.id, area=f.area or 'all', status=f.status) }}"
+       style="{{ 'border-color:var(--warn);color:var(--warn-ink)' if not pp.open and f.picker != pp.id }}">{{ pp.name }} · {{ pp.open if pp.open else 'none' }}</a>{% endfor %}
+  </div>
+</div>
+
+<form class="row" method="get" action="{{ url_for('board') }}">
+  <span class="muted b">Area</span>
+  <a class="chip {{ 'on' if not f.area }}" data-area="all" href="{{ url_for('board', area='all', picker=f.picker, status=f.status, q=f.q) }}">All</a>
+  {% for a in areas %}<a class="chip {{ 'on' if f.area == a }}" data-area="{{ a }}" href="{{ url_for('board', area=a, picker=f.picker, status=f.status, q=f.q) }}">{{ a }}</a>{% endfor %}
+  <input type="hidden" name="area" value="{{ f.area or 'all' }}">
+  <label class="muted b" for="pf">Picker</label>
+  <select id="pf" name="picker" onchange="this.form.submit()"><option value="">Everyone</option><option value="none" {{ 'selected' if f.picker == 'none' }}>Unassigned</option>
+    {% for pp in people %}<option value="{{ pp.id }}" {{ 'selected' if f.picker == pp.id }}>{{ pp.name }}</option>{% endfor %}</select>
+  <label class="muted b" for="st">Status</label>
+  <select id="st" name="status" onchange="this.form.submit()">
+    <option value="open" {{ 'selected' if f.status == 'open' }}>Open (not done)</option>
+    <option value="progress" {{ 'selected' if f.status == 'progress' }}>In progress</option>
+    <option value="today" {{ 'selected' if f.status == 'today' }}>Done today</option>
+    <option value="all" {{ 'selected' if f.status == 'all' }}>All</option></select>
+  <input type="search" name="q" value="{{ f.q }}" placeholder="Search job, part or pick name" aria-label="Search picks" style="margin-left:auto;width:280px">
+</form>
+
+<div class="card tbl">
+<table>
+  <thead><tr><th>Needed by</th><th>Pick</th><th>Area</th><th>Destination</th><th>Picker</th><th>Priority</th><th>Progress</th><th>Status</th><th><span class="muted">Actions</span></th></tr></thead>
+  <tbody>
+  {% for p in picks %}
+  <tr class="{{ 'hl' if p.id == new }}">
+    <td class="muted" style="white-space:nowrap">{{ p.due or '—' }}</td>
+    <td><a class="b" href="{{ url_for('pick_detail', pid=p.id) }}" style="color:var(--ink)">{{ p.name }}</a>
+      <div class="muted small">Job {{ p.job_no }} · {{ p.n_items }} item{{ 's' if p.n_items != 1 }}{% if p.note %} · {{ p.note }}{% endif %}</div>
+      {% if p.problems %}<div class="small" style="color:var(--bad-ink)">Problem: {{ p.problems[-1].text }} ({{ p.problems[-1].by }})</div>{% endif %}</td>
+    <td>{{ p.area or '' }}</td><td>{{ p.dest or '—' }}</td>
+    <td>{% if creator and p.open %}
+      <form method="post" action="{{ url_for('assign', pid=p.id) }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="next" value="{{ request.full_path }}">
+      <select name="picker" aria-label="Picker for {{ p.name }}" onchange="this.form.submit()" style="max-width:170px;{{ 'color:var(--warn-ink);font-weight:600' if not p.picker_id }}">
+        <option value="">Unassigned</option>
+        {% for pp in people %}<option value="{{ pp.id }}" {{ 'selected' if p.picker_id == pp.id }}>{{ pp.name }}{{ ' · ' ~ pp.open if pp.open }}</option>{% endfor %}
+        {% if p.picker_id and p.picker_id not in people|map(attribute='id')|list %}<option value="{{ p.picker_id }}" selected>{{ p.picker_name }}</option>{% endif %}
+      </select></form>
+      {% else %}<span style="{{ 'color:var(--warn-ink);font-weight:600' if not p.picker_id }}">{{ p.picker_name or 'Unassigned' }}</span>{% endif %}</td>
+    <td><span class="pill p-{{ p.priority or 'Normal' }}">{{ p.priority or 'Normal' }}</span></td>
+    <td style="width:140px"><div class="bar"><div class="{{ 'full' if p.status == 'Done' }}" style="width:{{ p.pct }}%"></div></div>
+      <div class="muted small" style="margin-top:4px">{{ p.n_done }} of {{ p.n_items }} items</div></td>
+    <td>{% if p.short and p.status != 'Cancelled' %}<span class="pill s-short">{{ 'Short · review' if p.status == 'Done' else p.status ~ ' · short' }}</span>{% else %}<span class="pill s-{{ p.status|replace(' ','-') }}">{{ p.status }}</span>{% endif %}</td>
+    <td>{% if creator %}
+      <details data-menu><summary class="btn ghost" aria-label="Actions for {{ p.name }}" style="min-height:36px;padding:0 10px">···</summary>
+        <div>
+          <a href="{{ url_for('pick_detail', pid=p.id) }}#assign">Reassign</a>
+          {% if p.open %}<form method="post" action="{{ url_for('edit', pid=p.id) }}" class="row" style="gap:6px"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="next" value="{{ request.full_path }}">
+            <span class="small muted">Priority</span>{% for pr in priorities %}<button name="priority" value="{{ pr }}" class="{{ '' if pr == (p.priority or 'Normal') else 'ghost' }}" style="min-height:32px;padding:0 8px;font-size:12px">{{ pr }}</button>{% endfor %}</form>{% endif %}
+          <a href="{{ url_for('pick_detail', pid=p.id) }}#edit">Edit needed by / note</a>
+          <a href="{{ url_for('pick_detail', pid=p.id) }}#containers">View picked containers</a>
+          {% if p.open %}<details><summary style="color:var(--bad-ink);cursor:pointer">Cancel pick</summary>
+            <form method="post" action="{{ url_for('cancel', pid=p.id) }}" style="display:flex;flex-direction:column;gap:6px;margin-top:6px"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="next" value="{{ request.full_path }}">
+              <input type="text" name="reason" placeholder="Why (optional)"><button class="danger">Yes, cancel it (frees its containers)</button></form></details>{% endif %}
+        </div></details>
+      {% else %}<a class="btn ghost" href="{{ url_for('pick_detail', pid=p.id) }}" aria-label="Open {{ p.name }}" style="min-height:36px;padding:0 10px">···</a>{% endif %}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="9" class="muted" style="padding:28px 16px">No picks here.{% if creator %} <a href="{{ url_for('new_pick') }}">Make one from a job number.</a>{% endif %}</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+<div class="muted small">Sorted by priority, then needed by. This list refreshes itself (every 60 s, and right after any change).{% if not creator %} Only approved pick creators can create or change picks.{% endif %}</div>
+{% endblock %}

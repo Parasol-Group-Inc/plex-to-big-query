@@ -6892,3 +6892,69 @@ resource "google_bigquery_table" "picking_move_log" {
     { name = "revision", type = "STRING", mode = "NULLABLE", description = "Cloud Run revision that made the row" },
   ])
 }
+
+# ── Picking tracker (2026-12-01): picks assigned and tracked, no moves (docs/PICKING_TRACKER.md) ──
+# Append-only: every change to a pick is one row. The app (Cloud Run picking-app, one instance) folds the
+# rows into each pick's state in memory and writes a row BEFORE applying a change.
+resource "google_bigquery_table" "pick_events" {
+  dataset_id          = google_bigquery_dataset.ops.dataset_id
+  table_id            = "pick_events"
+  deletion_protection = true
+  description         = "Picking tracker: every change to a pick (create, assign, select containers, item done/short, cancel...). Append-only; the app folds it into each pick's state. docs/PICKING_TRACKER.md"
+  time_partitioning {
+    type  = "DAY"
+    field = "event_at"
+  }
+  clustering = ["pick_id"]
+  schema = jsonencode([
+    { name = "event_id", type = "STRING", mode = "REQUIRED", description = "unique id of this row" },
+    { name = "event_at", type = "TIMESTAMP", mode = "REQUIRED" },
+    { name = "env", type = "STRING", mode = "NULLABLE", description = "Plex environment the app read: test | prod" },
+    { name = "pick_id", type = "STRING", mode = "REQUIRED", description = "the pick; _config for the settings edited on the Admin page" },
+    { name = "kind", type = "STRING", mode = "REQUIRED", description = "create | assign | edit | select | item_done | item_short | item_reopen | item_leave_off | problem | cancel | reopen; config (pick_id _config: rules, approved creators, pickers)" },
+    { name = "actor", type = "STRING", mode = "NULLABLE", description = "who clicked: the Google account (IAP) on a desk; on the shared tablet the account it is signed in with" },
+    { name = "picker", type = "STRING", mode = "NULLABLE", description = "picker named on the tablet (Plex employee name), when the change came from the tablet" },
+    { name = "item", type = "INTEGER", mode = "NULLABLE", description = "material line of the pick (0-based), for item events" },
+    { name = "data", type = "STRING", mode = "NULLABLE", description = "the change itself, JSON" },
+    { name = "revision", type = "STRING", mode = "NULLABLE", description = "Cloud Run revision that wrote the row" },
+  ])
+}
+
+# One row per material line that was marked done or short: what went where, for which job, by whom.
+resource "google_bigquery_table" "picks_done_view" {
+  dataset_id          = google_bigquery_dataset.ops.dataset_id
+  table_id            = "picks_done"
+  deletion_protection = false
+  description         = "Picking tracker: each material line marked done/short (last event wins), with the pick's job, destination and picker. docs/PICKING_TRACKER.md"
+  view {
+    use_legacy_sql = false
+    query          = <<-SQL
+      WITH created AS (
+        SELECT pick_id, event_at AS created_at, actor AS created_by,
+               JSON_VALUE(data, '$.job_no') AS job_no, JSON_VALUE(data, '$.part_no') AS job_part_no,
+               JSON_VALUE(data, '$.name') AS pick_name, JSON_VALUE(data, '$.area') AS area,
+               JSON_VALUE(data, '$.dest') AS destination, env
+        FROM `${google_bigquery_table.pick_events.project}.${google_bigquery_dataset.ops.dataset_id}.pick_events`
+        WHERE kind = 'create'
+      ),
+      item_last AS (
+        SELECT * FROM `${google_bigquery_table.pick_events.project}.${google_bigquery_dataset.ops.dataset_id}.pick_events`
+        WHERE kind IN ('item_done', 'item_short', 'item_reopen')
+        QUALIFY ROW_NUMBER() OVER (PARTITION BY pick_id, item ORDER BY event_at DESC) = 1
+      )
+      SELECT c.pick_id, c.pick_name, c.job_no, c.job_part_no, c.area, c.destination, c.env,
+             c.created_at, c.created_by, i.item, i.kind AS outcome, i.event_at AS done_at,
+             i.picker, i.actor AS done_by,
+             JSON_VALUE(i.data, '$.part_no') AS part_no,
+             SAFE_CAST(JSON_VALUE(i.data, '$.need') AS FLOAT64) AS need_qty,
+             SAFE_CAST(JSON_VALUE(i.data, '$.qty') AS FLOAT64) AS picked_qty,
+             JSON_VALUE(i.data, '$.uom') AS uom,
+             JSON_VALUE(i.data, '$.lots') AS lots,
+             JSON_VALUE(i.data, '$.lps') AS pallets,
+             ARRAY_LENGTH(JSON_QUERY_ARRAY(i.data, '$.containers')) AS containers,
+             i.data AS detail
+      FROM item_last i JOIN created c USING (pick_id)
+      WHERE i.kind != 'item_reopen'
+    SQL
+  }
+}

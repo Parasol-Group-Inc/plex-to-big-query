@@ -14,6 +14,71 @@ infrastructure, or a deployed report gets a matching entry here, added in
 the same commit. Pure doc-typo fixes and this file's own housekeeping
 don't need an entry.
 
+## 2026-12-01 - Picking tracker brought to Jennilyn's "Requirements v1"; part_routing extracts job sets and location groups
+
+Compared the first build with her requirements doc (15 gaps, 5 conflicts) and closed them. Traceability table:
+`docs/PICKING_TRACKER.md`, "Requirements → where they are".
+
+### Added
+- **Approved creators only** create, reassign, edit or cancel picks; everyone else views and uses the tablet.
+  The list is on the new **Admin page** (`/admin`), with the **pick rules** (no deploy to add a location) and
+  the pickers. Config is stored as events (`pick_events`, `pick_id` `_config`). `PICK_BOOTSTRAP_CREATORS`
+  (Emilio, Jennilyn) may always act.
+- **Rules from her doc**: location groups Retains and Quality Holding; the named locations (Receiving ...,
+  WIP - CSR, Pre-Weigh Returns); `R#-#`; expiry = the earlier of best-by and use-by; **lot lock** per line (a
+  lot, or expiring on/after); **unit mismatch** flagged instead of suggested; **stay on one lot** when it covers
+  the need after older partials; partial pallets first.
+- Create pick: job set, error on a closed job, area and destinations from the Plex **workcenter group**
+  (Blending gets Pre-Weigh Staging), needed-by today, include checkboxes, a kept short line is approved short in
+  the creator's name.
+- Picker view: mark done only when covered or approved short, then on to the next material; approved-short
+  banner; problem reasons; **Refresh** flags a moved or gone container and ticks a replacement; back to
+  "Who's picking" after 5 idle minutes. Tablet: area remembered, "Other" joins the picker list, Recently
+  picked link.
+- Board: priority-first sort, tiles follow the area and click through, area remembered, new pick highlighted,
+  ··· menu (reassign, priority, edit, containers, cancel), refreshed in place every 60 s and on any change.
+- Recently picked: every serial with quantity, lot and the location it came from.
+- **`reports/part_routing.yaml` + test copy (21 extractions each):** `Common_v_Location_Group`,
+  `Part_v_Job_Set`, `Part_v_Job_Set_Member` (raw tables only; no report view changes). The API has no location
+  groups or job sets. The three views were checked in Plex TEST's SQL screen.
+
+### Changed
+- Removed the extra exclusions of the first build (shipping, Component Sample Room) and the Encapsulation area:
+  not in her doc. Deploy against **Plex TEST** first (`PLEX_ENV_FOR_APP=test`), production for the pilot.
+- Plex reads: lots and part names in parallel with containers; one read per key while many tablets refresh;
+  containers cached 60 s.
+
+## 2026-12-01 - Picking tracker: assign and track picks, no moves (replaces the move app on `picking-app`)
+
+Jennilyn's wireframe ("Vox Picking App Wireframe", 5 screens) and the 12-01 meeting (second half,
+`meetings-reference/dec-1/picking/`): Diego's team wants to make pick lists by job number, give them to
+pickers, and see what was picked for which job. **Nobody wants moves in the app**: pickers move in Plex on
+the handheld, where Plex stamps who and when. Full write-up: `docs/PICKING_TRACKER.md`.
+
+### Added
+- **`deploy/picking_tracker/`** (Flask): Pick board, New pick (job number looked up live), pick detail,
+  Who's picking (shared tablet, no login), Picker view (pallets collapsed, running total, ticks saved as
+  they happen), Recently picked (last 5 business days per line/job). Screens re-check every 8 s and
+  refresh when a pick changed anywhere.
+- **Every Plex read is live, through the REST API only** (no Plex web login, no SQL screen, no Playwright):
+  jobs (all ~5,700 in 1 s), job operations, BOM by part (`/engineering/v1/boms?partId=`), parts,
+  employees with position (`/mdm/v1/employees`: the pickers), locations, containers, lots. Probed 12-01
+  in TEST and production, GET only.
+- **Rules** (`tracker.py`): status OK or Released, not past use-by, not at a line (work-center locations)
+  or in 205-*, R5-*, R and D, z**DO NOT USE**, Pre-Weigh Waste, shipping, the sample rooms
+  (`PICK_EXCLUDE_LOCATIONS` until Jennilyn's list), not on another open pick; first-expiring lot first,
+  partials first, whole pallets while the need is bigger than the pallet, then containers off a pallet.
+- **`PlexOps.pick_events`** (Terraform, partitioned, append-only): every change to a pick. The app (one
+  Cloud Run instance) folds it into state in memory and writes before applying. Measured 12-01: a write
+  130 ms median (max 350), a full read about 1 s, so BigQuery stays; Firestore only if that changes.
+- **`PlexOps.picks_done`** (view): one row per material marked done or short, with job, destination,
+  picker and containers, for reporting (Data Studio).
+- Tests: `tests/test_picking_tracker.py` (rules, suggestion, folding, the screens against a fake API).
+- **Deploy:** `deploy/picking_tracker/deploy.sh` (+ `cloudbuild.yaml`, `Dockerfile`: slim Python, 307 MB, no
+  browser) to the existing Cloud Run service `picking-app` (same URL and IAP access), one instance, 512 MiB.
+  Rollback to the move app: revision `picking-app-00005-jc7`. Docs: `docs/PICKING_TRACKER.md`, OPEN_ITEMS D46
+  (D42 superseded), CLAUDE.md.
+
 ## 2026-12-01 - Emails: Jennilyn gets one morning digest; everything else to Emilio and BizOps
 
 ### Changed

@@ -1,0 +1,246 @@
+# Picking tracker (2026-12-01)
+
+Creators make a pick for a job and give it to a picker. Pickers follow it on a shared tablet and **move the
+containers in Plex on the handheld**, then mark each material done. The app **never moves, allocates or changes
+anything in Plex**. It replaces the picking & staging app ([PICKING_STAGING_APP.md](PICKING_STAGING_APP.md)) on the
+same Cloud Run service, `picking-app`.
+
+Code: `deploy/picking_tracker/`:
+- `app.py`: screens and actions;
+- `tracker.py`: rules, suggestion and pick state;
+- `store.py`: events.
+
+Tests: `tests/test_picking_tracker.py` (20; Jennilyn's acceptance tests are marked AT1-AT9). Branch
+`dev-picking-tracker`, folder `ptbq-picking-tracker`.
+
+## The spec
+
+1. **"Vox Picking App · Requirements v1"** (Claude Doc by Jennilyn, 2026-12-01): users, rules, data, the five
+   pages, access, performance, acceptance tests. **This is the spec.** Target: Bottling pilot the week of
+   Dec 21; all areas live by Jan 5.
+2. **Her wireframe**, "Vox Picking App Wireframe" (claude.ai design canvas, 5 screens): layout and flow, not
+   final styling.
+3. **The 12-01 meeting, second half** (`meetings-reference/dec-1/picking/`, from 37:37; the first half is
+   PCS software).
+   - The creators are Diego and Allan, who type the job number; no link to their scheduling tools.
+   - Pickers tap their name on a tablet. Pallets are collapsed, because listing every container was "way
+     too much scrolling".
+   - "We don't want to move it in the app. This is just to make lists."
+   - A last-5-business-days list shows what went to which line for which job, since the job can't go on the
+     container note.
+   - Pickers can untick before marking done.
+   - Diego wants to see who has no picks. He has 10 pickers doing 30 to 50 jobs a day.
+
+## Requirements → where they are
+
+| Requirement (v1) | Built |
+|---|---|
+| Read jobs, materials and live inventory from the Plex API, read only | `api` GETs only (below). Nothing writes to Plex |
+| Containers live (under 1 min), re-read on open and Refresh | 60 s cache (`PICK_LIVE_TTL`); the picker's **Refresh** reads fresh |
+| Workcenter groups, location groups, job set (daily cache is fine) | Our BigQuery copy (`PlexProd` / `PlexTest`): `raw_Part_v_Workcenter.Workcenter_Group`; `raw_Common_v_Location_Group` and `raw_Part_v_Job_Set` / `_Member`, **added to the part_routing ETL on 12-01** (the API has none of these). Cached 6 h |
+| Pull containers per material part, never all inventory | `containers?partId=` per material |
+| Flag a unit mismatch instead of suggesting | `tracker.unit_mismatch`: e.g. "the job needs kgs, the stock is in eaches". No suggestion; red on Create pick and on the tablet |
+| Exclusions in a config table Jennilyn edits without a deploy | **Admin page** (`/admin`) → config events in `PlexOps.pick_events` (`pick_id` `_config`). The defaults are her list (below). Every change is kept, with who made it |
+| Eligibility (status, workcenter type, Retains / Quality Holding groups, named locations, 205*, R#-#, DO NOT USE, pre-weigh waste / returns, expired, on another open pick, lot lock) | `tracker.classify`; reason shown per container |
+| Suggestion order (oldest date, partials and partial pallets first, one lot when it covers, whole pallets, containers off a pallet only for the remainder, stop when covered) | `tracker.units` / `tracker.suggest` |
+| Overpick: last container whole, overage shown | Never splits a container. "Covered · 16.63 over goes to the line" |
+| Shortage: suggest everything, Short N, Pick partial / Leave off | Create pick: Short badge and banner with both buttons. A kept short line is **approved short** in the creator's name |
+| Store picks, lines, selections, events | Event log `PlexOps.pick_events` (one table; the six tables of the doc are folds of it). View `PlexOps.picks_done` |
+| Statuses: Not started, In progress (picker changed a selection), Done; Short as a flag. Line: Not started / Done / Short | `tracker.summarize` |
+| One open pick per container; released on cancel / re-suggest | `tracker.reserved_serials` |
+| Page 1 Pick board | Tiles follow the area filter and click through. Area chips remembered (browser). Picker and status filters. Search: job, name, part. Sorted priority → needed by → created. New pick highlighted. ··· menu: reassign, priority, edit, view containers, cancel (confirmed in the page; frees its containers). Refresh in place, every 60 s and right after a change, **no page reload** |
+| Page 2 Create pick | Enter looks up; part, **job set**, quantity, scheduled line, due. **Error on a closed job** (Completed, Cancelled, Closed). Warns on an existing open pick. Name = part / destination / job, follows the destination until edited. Area from the workcenter group; destination = the area's workcenters (+ Pre-Weigh Staging for Blending), default the scheduled line. Pickers / Unassigned / Other (adds them to the picker list). Priority. Needed by **today** (next hour). Note. Materials: include checkbox, need, eligible on hand, **lot rule: Any / Specific lot / Expiration on or after** (re-runs that line), one-line suggestion, Covered / Short |
+| Page 3 Who's picking | Area chips remembered on the tablet. Name tiles A-Z with counts (blue border when they have picks). **Other** (any Plex user; joins the picker list). Unassigned panel: "Who's taking it?" → Take. Recently picked link. The picker's name is recorded on every event from Page 4 |
+| Page 4 Picker view | Header, switch, left rail. Tabs per line (to do / in progress / done / short). "Pick up N", lot rule. Total with "Covered · N over" or "N still needed" and a bar (green / orange). **Approved-short banner** ("Approved by Diego M."). Pallets collapsed, expand to take part ("Pallet · take 8 of 20 ctn"). Every tick saved. Other options behind one button ("15 more pallets, 22 loose, 2 more lots"). **Mark done only when covered or approved short**, then on to the next material. **Report a problem** with reasons. **Refresh**: flags a ticked container that is gone or moved and ticks a replacement. **Back to Who's picking after 5 idle minutes** |
+| Page 5 Recently picked | Area, line, last 5 or 3 business days (weekends skipped). Search job, lot, LP, serial. Columns as specified. Row: every serial with quantity, lot and the location it came from. Newest first |
+| Access: approved creators create / change; everyone else views and uses the tablet | `creator_only` on create / assign / edit / cancel / leave off / admin; buttons hidden for others. The approved-creator list is on the Admin page; `PICK_BOOTSTRAP_CREATORS` (Emilio, Jennilyn) may always act so the list can be started. **Company-wide viewing needs one IAP grant by an admin** (below) |
+| Build on Plex TEST, production for the pilot | Deployed with `PLEX_ENV_FOR_APP=test` |
+| Tablet first: 44 px+ targets, landscape | Tablet pages at 16 px text, 44-52 px targets, designed at 1194×834 |
+| Create pick < 5 s; picker view < 3 s; 60 s cache, one call when many tablets refresh | See "Speed". `cached()` lets one request read a key while the others wait for it |
+
+Decided by her doc (12-01): Short shows on Create pick and on the Picker view, with no separate notification.
+There is no Label QA exclusion list in v1.
+
+## Where the data comes from
+
+Live, through Plex's REST API (GETs on `connect.plex.com` with the company key gcp.odbc.vox), probed 12-01:
+
+| Data | Call | Production, 12-01 |
+|---|---|---|
+| Jobs | `/scheduling/v1/jobs` (all; the job-number filter is ignored) | 5,745 in 1.0-1.5 s; cached 60 s, read again when a number is not found |
+| Operations | `/scheduling/v1/jobs/{id}/operations` | 0.1-0.3 s. Most open jobs sit on `SCHED - Bottling` / `SCHED - Pre-weigh` (the area is then preset; the creator picks the line) |
+| BOM | `/engineering/v1/boms?partId=` | 0.1 s. The part's BOM, not a per-job override (not in the API) |
+| Part names | `/mdm/v1/parts/{id}` | 0.3 s |
+| Pickers | `/mdm/v1/employees` (`position`) | 161 active. There is no "Warehouse Technician": the positions are "Technician I, Warehouse" (10), "Technician II, Warehouse" (1) and "Lead, Warehouse" (1). The rule (`picker_positions`) is a pattern |
+| Locations | `/inventory/v1/inventory-definitions/locations` | 6,119 in 1.7 s, cached 1 h. `locationType` Workcenter marks the 62 lines; **no location group** |
+| Containers | `/inventory/v1/inventory-tracking/containers?partId=` | 1-2 s for one part. `masterUnitNo` is the pallet (LP) |
+| Lots | `/inventory/v1/inventory-tracking/lots?partId=` | 0.2-1.9 s; best-by and use-by |
+
+From our BigQuery copy (about 4 h behind, which her doc allows for these):
+- **Workcenter groups:** Bottling, Blending, Pre-Weigh, Labeling, Printing, Encapsulating, Preparation, Rework.
+- **Location groups:** Plex TEST has Warehouse 4,395 locations, Quality Holding 571, Shipping 628, Label Storage
+  197, Quarantine 94, Label Cage 66, Manufacturing 47, Sample Room 21, Retains 16.
+- **Job sets.**
+
+The three views were checked in TEST's SQL screen on 12-01. Until the part_routing ETL has run with them, the
+location-group rule is skipped (the name rules still apply), the job set shows "—", and `/health` says
+`location_groups: false`.
+
+## The rules (defaults = her doc; change them on the Admin page)
+
+Eligible only if every check passes. Otherwise the container is hidden, and counted under "not eligible" with
+its reason:
+
+1. **Status OK or Released.** Hold, Lot Hold, Quarantine and Allocated are out.
+2. **Not a workcenter location** (Type = Workcenter: any line, Roll Compaction).
+3. **Not in location group Retains or Quality Holding** (R5-1 … R8-4, Receiving Inspection ...).
+4. **Not named** R and D, Receiving, Receiving Dock, Receiving Inspection, Reefer Truck, Quarantine Labels,
+   Inspection Samples Room, Warehouse Office, WIP - CSR, `z**DO NOT USE**`, Pre-Weigh Waste or Pre-Weigh
+   Returns (the exact Plex names; her open question).
+5. **Name pattern:** not `205*` (203 and 204 stay eligible), not `R#-#` / `R##-#`.
+6. **Not past best-by or use-by**, whichever comes first, against today in Mountain time.
+7. **Not on another open pick.**
+8. **Matches the line's lock**, if any: a specific lot, or expiring on or after a date.
+
+**Order** (`suggest`):
+1. **One lot when it can cover the need.** Take the oldest lot that covers the need on its own, after the
+   **partials of older lots** are used up ("always use up the last partials of an older lot, even if that
+   means two lots").
+2. If no lot covers it, everything in date order until covered, or all of it (short).
+3. **Within a lot:** partial containers and **partial pallets** first (a pallet holding less than the part's
+   usual pallet), then whole pallets, then loose full containers.
+4. A pallet is taken whole while what's still needed is at least the pallet. Otherwise containers come off it,
+   smallest first.
+5. A container is never split. Stop as soon as the need is covered.
+
+Area specifics (her doc):
+- **Bottling:** usually 3 lines (bottle, lid, product), often whole pallets.
+- **Blending:** one line per ingredient, usually single containers, destination Pre-Weigh Staging.
+- **Labeling:** usually 1 line; label-cage picks are labels only.
+
+No special rules in v1.
+
+## What is stored (`PlexOps.pick_events`)
+
+**Append-only**, one row per change (Terraform; partitioned by day, clustered by pick). Columns:
+- `event_id`, `event_at`, `revision`;
+- `env`: the app reads only its own;
+- `pick_id`;
+- `kind`: `create`, `assign`, `edit`, `select`, `item_done`, `item_short`, `item_reopen`, `item_leave_off`,
+  `problem`, `cancel`, `reopen`, `config`;
+- `actor`: the Google account (IAP);
+- `picker`: the name tapped on the tablet;
+- `item`;
+- `data` (JSON):
+  - `create` holds the whole pick: each line's need, lock, plan (suggested serials and where they were), and
+    approved short and by whom;
+  - `item_done` / `item_short` hold every container (serial, quantity, lot, the location it came from, where
+    it is now, pallet, expiry).
+
+**Config** is the same table with `pick_id` `_config`:
+- `list` `rule` (key = rule name, value = list or map);
+- `creator` (key = email, value = name and areas);
+- `picker` (key = Plex employee id, value = name and source).
+
+The last row per key wins. `active` false removes it, and Back to default resets a rule.
+
+**`PlexOps.picks_done`** (view) has one row per material marked done or short, with job, destination, picker,
+quantities, lots, pallets and containers. It is for Data Studio and audits.
+
+### Speed, and BigQuery vs Firestore
+
+Emilio (12-01): BigQuery first; Firestore is a must if speed is bad. Measured 12-01 from a laptop:
+- a streamed insert: **130 ms** median, 350 ms worst;
+- readable at once;
+- a full read: about 1 s.
+
+The app runs as **one Cloud Run instance** that holds every pick in memory. Pages never wait on BigQuery, and a
+click writes one row (about 0.15 s) **before** memory changes; if the write fails, the screen says "Not saved".
+`/health` shows the write times.
+
+Move to Firestore if writes go over about 1 s, if more than one instance is needed, or if screens must sync
+within a second.
+
+Measured through the app on Plex TEST (laptop, 12-01):
+
+| Step | Time | Target |
+|---|---|---|
+| Create pick, typical job, nothing cached | 1.5-1.9 s (Pre-Weigh jobs 3528-3533) | < 5 s |
+| Create pick, job 74 (its bottle has 1,922 containers and 231 lots) | 5.1 s cold; 0.02 s within the minute | |
+| Picker view, one material | 1.1-1.7 s live; instant from the 60 s cache | < 3 s |
+| Board, tablet home, recently picked | < 0.1 s (memory) | |
+
+Containers and lots are read in parallel, and every material at once. The jobs, employees, locations and groups
+lists load at start (`/warm`).
+
+## Access and the tablet
+
+- **IAP** in front of the service.
+  - Today: Emilio and Jennilyn.
+  - Her doc: everyone at the company can view and use the tablet pages. That takes one admin command (`deploy.sh`
+    prints it):
+    `gcloud iap web add-iam-policy-binding ... --member=domain:parasolgroupinc.com --role=roles/iap.httpsResourceAccessor`.
+  - The shared tablet signs in once with a shared warehouse Google account in that domain (her open question).
+  - claude-operator cannot grant IAP access.
+- **Approved creators:** the Admin page list. Until Diego, Allan, Margie and Isabelle are added there, only
+  `PICK_BOOTSTRAP_CREATORS` (Emilio, Jennilyn) can create picks.
+- **Picker:** whoever tapped their name, recorded as `picker` on every tablet event. The tablet returns to
+  "Who's picking?" after 5 idle minutes.
+- **Plex moves** are stamped with the picker's own Plex login on the handheld.
+
+## Running and deploying
+
+Locally, on Plex TEST, with events in `etl-manual/pick_events_test.jsonl`. Locally `local` is a creator, and the
+BigQuery copy is read with your own credentials:
+
+```
+pip install -r deploy/picking_tracker/requirements.txt
+PLEX_ENV=test python deploy/picking_tracker/app.py
+```
+
+Then open http://127.0.0.1:8086. Tests: `python -m pytest tests/test_picking_tracker.py`.
+
+Deploy, after the merge, from the primary folder:
+1. `./scripts/deploy.sh` (Terraform): the `pick_events` table, the `picks_done` view, and the part_routing YAMLs
+   with the 3 new extractions. The next part_routing runs fill the new raw tables (prod 4 AM; test nightly).
+2. `PLEX_ENV_FOR_APP=test ./deploy/picking_tracker/deploy.sh`, as claude-operator: it builds `picking-tracker:<sha>`
+   (slim Python, 307 MB) and deploys it to `picking-app`.
+   - One instance, 512 MiB, scales to zero.
+   - Secrets: the Plex API key.
+   - Env: `PICK_BOOTSTRAP_CREATORS`.
+3. For the pilot: the same with `PLEX_ENV_FOR_APP=prod`.
+
+**Rollback to the move app:** `gcloud run services update-traffic picking-app --region=us-central1
+--to-revisions=picking-app-00005-jc7=100` (image `picking-app:0341cce`, Plex TEST).
+
+Settings: `PLEX_ENV`, `PICK_STORE` (bigquery | file), `PICK_EVENTS_FILE`, `PICK_EVENTS_TABLE`, `PICK_COPY_DATASET`
+(PlexProd / PlexTest by env), `PICK_BOOTSTRAP_CREATORS`, `PICK_LIVE_TTL` (60), `PICK_RECENT_DAYS` (5),
+`PICK_MORE_UNITS` (40), `PICK_WORKERS` (12), `PICK_IAP_REQUIRED`, `PICK_WARM_ON_START`, `PICKING_SECRET`.
+Rules are not settings: they are on the Admin page.
+
+## Open (OPEN_ITEMS D46)
+
+Her doc's open questions:
+1. **Container note in Plex via a Cloud Run job acting as a user (v2)?** Plex's API has no container note
+   (tested 12-01). It would be the Inventory screen, through a browser login. Recently picked may be enough.
+2. **Exact Plex names** for DO NOT USE and pre-weigh: `z**DO NOT USE**`, `Pre-Weigh Waste`, `Pre-Weigh Returns`.
+   Answered from Plex, and in the defaults.
+3. **Is PW Staging a workcenter in Plex?** No: "Pre-Weigh Staging" is a Storage location. It is added as an
+   allowed Blending destination (`area_destinations`).
+4. **Shared tablet sign-in:** a shared warehouse Google account, plus the domain-wide IAP grant above.
+
+Ours:
+
+5. Add the approved creators on the Admin page (Diego, Allan, Margie, Isabelle; Label QA possibly).
+6. Run her acceptance tests in TEST with Diego (the code passes AT1-AT9 against a fake Plex; see the test file).
+7. After the next part_routing run: `/health` shows `location_groups: true`, and Create pick shows job sets.
+
+## Compared with the move app
+
+| | Move app (11-20 → 12-01) | Tracker (12-01) |
+|---|---|---|
+| Moves | through Plex's Move Container screen request, as gcp.odbc.vox | none; pickers move in Plex as themselves |
+| Starting point | every job set due in N days | one job number |
+| Plex sources | SQL screen (~4 h old) + REST API + a Playwright web login | REST API live + our BigQuery copy for groups and job sets |
+| Image | Playwright, ~2 GB, 2 GiB memory | slim Python, 307 MB, 512 MiB |
+| Record | `PlexOps.picking_move_log` | `PlexOps.pick_events`, `PlexOps.picks_done` |

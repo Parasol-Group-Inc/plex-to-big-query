@@ -1,0 +1,4 @@
+<div class="b" style="margin-bottom:6px">{{ at }} of {{ rows|length }} containers are at {{ p.dest or 'the destination' }} in Plex right now.</div>
+{% if rows %}<div class="tbl"><table><thead><tr><th>Material</th><th>Container</th><th>Where now</th><th>Status</th></tr></thead><tbody>
+{% for r in rows %}<tr><td>{{ r.item }}</td><td>{{ r.serial }}</td><td style="{{ 'color:var(--ok-ink);font-weight:600' if r.at_dest }}">{{ r.loc }}</td><td>{{ r.status or '' }}</td></tr>{% endfor %}
+</tbody></table></div>{% else %}<div class="muted">No containers ticked or picked yet.</div>{% endif %}

@@ -85,6 +85,28 @@ extractions:
     page_key: Location_Key
     page_size: 5000
 
+  - plex_view: Common_v_Location_Group
+    bq_table: raw_Common_v_Location_Group
+    filter: ""
+    date_col: ""
+    probe: [Location_Group_Key]
+    page_key: Location_Group_Key
+    page_size: 500
+
+  - plex_view: Part_v_Job_Set
+    bq_table: raw_Part_v_Job_Set
+    filter: ""
+    date_col: ""
+    probe: [Job_Set_Key]
+    page_key: Job_Set_Key
+    page_size: 5000
+
+  - plex_view: Part_v_Job_Set_Member
+    bq_table: raw_Part_v_Job_Set_Member
+    filter: ""
+    date_col: ""
+    probe: [Job_Set_Key, Job_Key]
+
   - plex_view: Plexus_Control_v_Plexus_User
     bq_table: raw_Plexus_Control_v_Plexus_User
     filter: ""

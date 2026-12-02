@@ -1,0 +1,106 @@
+{% extends "base.html" %}{% block title %}New pick · Vox Picking{% endblock %}{% block poll %}banner{% endblock %}
+{% block body %}
+<div class="row"><a href="{{ url_for('board') }}" class="muted b">← Pick board</a><h1 style="margin:0;font-size:22px">New pick</h1></div>
+
+<form class="card pad row" method="get" action="{{ url_for('new_pick') }}" data-loading style="align-items:flex-end">
+  <label class="f">Job number<input type="text" name="job" value="{{ job_no }}" inputmode="numeric" autofocus style="width:180px;font-size:16px;height:44px"></label>
+  <button class="outline" type="submit" style="height:44px">Look up in Plex</button>
+  {% if job %}<div class="grow" style="padding:10px 14px;background:var(--accent-bg);border-radius:8px;color:var(--accent-ink)">
+    <strong>{{ job.partNumber }} · {{ part_name }}</strong> · job set {{ job_set or '—' }} · {{ job.quantity|q }} {{ job.unit or '' }} · {{ job.jobStatus }}
+    {% if job.dueDate %}· due {{ job.dueDate[:10] }}{% endif %}
+    {% for o in ops %}· scheduled on {{ o.workcenterCode or '?' }}{% endfor %}
+    <span class="muted small">· read live in {{ secs }} s</span></div>{% endif %}
+</form>
+{% if error %}<div class="flash error">{{ error }}</div>{% endif %}
+{% if open_same %}<div class="note">This job already has {{ open_same|length }} open pick{{ 's' if open_same|length > 1 }}:
+  {% for p in open_same %}<a href="{{ url_for('pick_detail', pid=p.id) }}">{{ p.name }}</a> ({{ p.picker_name or 'unassigned' }}){{ ', ' if not loop.last }}{% endfor %}.
+  You can still make another; containers on it are not suggested again.</div>{% endif %}
+
+{% if job %}
+<form method="post" action="{{ url_for('create_pick') }}" data-loading style="display:flex;flex-direction:column;gap:16px" id="pform">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="job_no" value="{{ job.jobNumber }}">
+<section class="card pad" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px">
+  <label class="f" style="grid-column:span 2">Pick name <span class="h">(part / destination / job)</span><input type="text" name="name" value="{{ name }}" required id="pname"></label>
+  <label class="f">Area<select name="area" id="parea" required><option value="">—</option>{% for a in areas %}<option {{ 'selected' if a == area }}>{{ a }}</option>{% endfor %}</select></label>
+  <label class="f">Destination<select name="dest" id="pdest" required>
+    <option value="">Choose where it goes</option>
+    {% for grp, codes in dests.items() %}<optgroup label="{{ grp }}" data-area="{{ grp }}">{% for c in codes %}<option {{ 'selected' if c == dest }}>{{ c }}</option>{% endfor %}</optgroup>{% endfor %}
+  </select></label>
+  <label class="f">Assign to<select name="picker">
+    <option value="">Unassigned (anyone in the area)</option>
+    <optgroup label="Pickers">{% for pp in people %}<option value="{{ pp.id }}">{{ pp.name }}</option>{% endfor %}</optgroup>
+    <optgroup label="Other (anyone in Plex; joins the picker list)">{% for pp in everyone if pp.id not in people|map(attribute='id')|list %}<option value="{{ pp.id }}">{{ pp.name }} · {{ pp.position }}</option>{% endfor %}</optgroup>
+  </select></label>
+  <div class="f" style="display:flex;flex-direction:column;gap:6px"><span class="b">Priority</span>
+    <div class="row" style="gap:8px">{% for pr in priorities %}<label class="chip" style="cursor:pointer"><input type="radio" name="priority" value="{{ pr }}" {{ 'checked' if pr == 'Normal' }}> {{ pr }}</label>{% endfor %}</div></div>
+  <label class="f">Needed by<input type="datetime-local" name="needed_by" value="{{ needed_by }}"></label>
+  <label class="f">Note to picker<input type="text" name="note" placeholder="Optional"></label>
+</section>
+
+<section class="card tbl">
+  <div class="pad" style="padding-bottom:8px"><div class="b" style="font-size:16px">Materials ({{ mats|length }})</div>
+    <div class="muted">Read live from Plex. Need = job quantity × BOM. The app suggests what to pick; the picker confirms on the tablet.</div></div>
+  <table>
+    <thead><tr><th>Include</th><th>Material</th><th class="n">Need</th><th class="n">Eligible on hand</th><th>Lot / expiration</th><th>Suggested pick</th><th>Check</th></tr></thead>
+    <tbody>{% for m in mats %}{% set i = loop.index0 %}
+    <tr data-line="{{ i }}">
+      <td><input type="checkbox" name="include_{{ i }}" value="1" id="inc{{ i }}" {{ 'checked' if m.plan or m.mismatch }} aria-label="Include {{ m.part_no }}" style="width:22px;height:22px"></td>
+      <td><div class="b">{{ m.part_no }}</div><div class="muted small">{{ m.part_name }}</div></td>
+      <td class="n"><input type="number" step="any" min="0" name="need_{{ i }}" value="{{ '%g'|format(m.need) }}" aria-label="Need for {{ m.part_no }}" style="width:120px;text-align:right" data-rerun> <span class="muted small">{{ m.uom }}</span></td>
+      <td class="n"><span data-eligible>{{ m.eligible_qty|q }}</span>{% if m.hidden %}<div class="muted small" title="{% for k, v in m.hidden.items() %}{{ k }}: {{ v|q }}&#10;{% endfor %}">+ {{ m.hidden.values()|sum|q }} not eligible</div>{% endif %}</td>
+      <td><select name="lockmode_{{ i }}" aria-label="Lot rule for {{ m.part_no }}" data-rerun data-lockmode style="max-width:200px">
+          <option value="any">Any lot (FEFO)</option><option value="lot">Specific lot…</option><option value="exp">Expiration on/after…</option></select>
+        <select name="lot_{{ i }}" data-rerun data-lot aria-label="Lot" style="display:none;margin-top:6px;max-width:200px">{% for l in m.eligible_lots %}<option>{{ l }}</option>{% endfor %}</select>
+        <input type="date" name="exp_{{ i }}" data-rerun data-exp aria-label="Expiration on or after" style="display:none;margin-top:6px"></td>
+      <td class="muted"><span data-describe style="{{ 'color:var(--bad-ink);font-weight:600' if m.mismatch }}">{{ m.describe }}{% if m.plan %} = {{ m.planned_qty|q }} {{ m.uom }}{% endif %}</span>
+        <div class="small" data-lots>{% if m.lots %}Lot {{ m.lots|join(', ') }}{% endif %}</div></td>
+      <td data-check>{% if m.covered %}<span class="pill s-Done">Covered</span>{% else %}<span class="pill s-short">Short {{ (m.need - m.planned_qty)|q }}</span>{% endif %}</td>
+    </tr>
+    {% else %}<tr><td colspan="7" class="muted">Plex has no active BOM lines for {{ job.partNumber }}.</td></tr>{% endfor %}</tbody>
+  </table>
+  {% for m in mats %}{% if not m.covered %}<div class="note" style="border-radius:0;display:flex;gap:12px;align-items:center;flex-wrap:wrap" data-banner>
+    <span class="grow"><strong>{{ 'Unit mismatch on' if m.mismatch else 'Short on' }} {{ m.part_no }}:</strong>
+    {% if m.mismatch %}{{ m.mismatch }}. Nothing is suggested: check the BOM unit in Plex.{% else %}{{ m.eligible_qty|q }} eligible, {{ m.need|q }} needed{% if m.hidden %} (not eligible: {% for k, v in m.hidden.items() %}{{ k }} {{ v|q }}{{ ', ' if not loop.last }}{% endfor %}){% endif %}.{% endif %}</span>
+    <button type="button" class="warn" data-partial="{{ loop.index0 }}">{{ 'Keep on the pick' if m.mismatch else 'Pick partial' }}</button>
+    <button type="button" class="ghost" data-leaveoff="{{ loop.index0 }}">Leave off this pick</button></div>{% endif %}{% endfor %}
+</section>
+
+<div class="row">
+  <div class="muted small grow" style="max-width:760px">Suggested only: status OK or Released, not past best-by / use-by, not on another open pick, not at a line, not in a Retains or Quality Holding location, and not in the excluded locations (Admin). Oldest first, partials first, one lot when it covers the need, whole pallets. A short line you keep is approved short in your name: the picker sees it.</div>
+  <a class="btn ghost" href="{{ url_for('board') }}">Cancel</a>
+  <button type="submit">Create pick</button>
+</div>
+</form>
+<script>
+(function(){
+  var f=document.getElementById('pform'),n=document.getElementById('pname'),d=document.getElementById('pdest'),a=document.getElementById('parea'),typed=false;
+  n.addEventListener('input',function(){typed=true});
+  function rename(){if(typed)return;var p=n.value.split(' / ');if(p.length>=3){p[p.length-2]=d.value||'?';n.value=p.join(' / ')}}
+  // Destination follows the area (its workcenters); picking a destination from another group sets the area.
+  function filter(){[].forEach.call(d.querySelectorAll('optgroup'),function(g){g.hidden=!!a.value&&g.dataset.area!==a.value});
+    var o=d.options[d.selectedIndex];if(o&&o.parentNode.hidden){d.value='';rename();}}
+  a.addEventListener('change',filter);
+  d.addEventListener('change',function(){var g=d.options[d.selectedIndex].parentNode;if(g.dataset&&g.dataset.area&&!a.value){a.value=g.dataset.area;filter();}rename();});
+  filter();
+  // Lot / expiration lock or a new need: re-run that line's suggestion.
+  f.querySelectorAll('[data-rerun]').forEach(function(el){el.addEventListener('change',function(){
+    var tr=el.closest('tr'),i=tr.dataset.line,mode=tr.querySelector('[data-lockmode]').value;
+    tr.querySelector('[data-lot]').style.display=mode==='lot'?'block':'none';tr.querySelector('[data-exp]').style.display=mode==='exp'?'block':'none';
+    if(mode==='exp'&&!tr.querySelector('[data-exp]').value)return;
+    var q=new URLSearchParams({job:'{{ job.jobNumber }}',i:i,need:tr.querySelector('[name=need_'+i+']').value});
+    q.set('lockmode_'+i,mode);q.set('lot_'+i,tr.querySelector('[data-lot]').value);q.set('exp_'+i,tr.querySelector('[data-exp]').value);
+    tr.querySelector('[data-describe]').textContent='Reading live from Plex…';
+    fetch('{{ url_for("new_line") }}?'+q,{credentials:'same-origin'}).then(function(r){return r.json()}).then(function(r){
+      if(!r.ok){tr.querySelector('[data-describe]').textContent=r.error;return;}
+      tr.querySelector('[data-describe]').textContent=r.describe+(r.mismatch?'':' = '+r.planned);
+      tr.querySelector('[data-lots]').textContent=r.lots?'Lot '+r.lots:'';tr.querySelector('[data-eligible]').textContent=r.eligible;
+      tr.querySelector('[data-check]').innerHTML=r.covered?'<span class="pill s-Done">Covered</span>':'<span class="pill s-short">Short '+r.gap+'</span>';
+    });
+  })});
+  f.addEventListener('click',function(e){var b=e.target.closest('[data-partial],[data-leaveoff]');if(!b)return;
+    var i=b.dataset.partial||b.dataset.leaveoff;document.getElementById('inc'+i).checked=!!b.dataset.partial;
+    b.closest('[data-banner]').style.opacity=b.dataset.leaveoff?'.55':'1';});
+})();
+</script>
+{% endif %}
+{% endblock %}

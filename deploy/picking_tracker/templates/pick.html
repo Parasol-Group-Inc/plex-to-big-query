@@ -3,23 +3,25 @@
 <div class="row" style="justify-content:space-between">
   <div><a href="{{ url_for('board') }}" class="muted b">← Pick board</a>
     <h1 style="margin:6px 0 2px;font-size:24px">{{ p.name }}</h1>
-    <div class="muted">Job {{ p.job_no }} · {{ p.part_no }} · {{ p.job_qty|q }} · made by {{ p.created_by }} {{ p.created_at|mt }}{% if p.due %} · needed {{ p.due }}{% endif %}</div></div>
+    <div class="muted">Job {{ p.job_no }}{{ ' · set ' ~ p.job_set if p.job_set }} · {{ p.part_no }} {{ p.part_made or '' }} · {{ p.job_qty|q }} · to {{ p.dest or '—' }} · {{ p.picker_name or 'unassigned' }}
+      · made by {{ p.created_by }} {{ p.created_at|mt }}{% if p.due %} · needed {{ p.due }}{% endif %}</div></div>
   <div class="row"><span class="pill p-{{ p.priority or 'Normal' }}">{{ p.priority or 'Normal' }}</span>
     {% if p.short and p.status != 'Cancelled' %}<span class="pill s-short">{{ p.status }} · short</span>{% else %}<span class="pill s-{{ p.status|replace(' ','-') }}">{{ p.status }}</span>{% endif %}</div>
 </div>
 {% if p.note %}<div class="card pad"><b>Note to picker:</b> {{ p.note }}</div>{% endif %}
 {% for pr in p.problems %}<div class="flash error">Problem reported by {{ pr.by }} {{ pr.at|mt }}{% if pr.item is not none %} on {{ p['items'][pr.item].part_no }}{% endif %}: {{ pr.text }}</div>{% endfor %}
 
+{% if creator %}
 <section class="card pad">
-  <form class="row" method="post" action="{{ url_for('assign', pid=p.id) }}" style="margin-bottom:12px"><input type="hidden" name="csrf" value="{{ csrf }}">
+  <form class="row" method="post" action="{{ url_for('assign', pid=p.id) }}" style="margin-bottom:12px" id="assign"><input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="next" value="{{ url_for('pick_detail', pid=p.id) }}">
     <label class="b" for="pk">Picker</label>
     <select id="pk" name="picker" {{ 'disabled' if not p.open }}><option value="">Unassigned</option>
       <optgroup label="Pickers">{% for pp in people %}<option value="{{ pp.id }}" {{ 'selected' if p.picker_id == pp.id }}>{{ pp.name }}</option>{% endfor %}</optgroup>
-      <optgroup label="Everyone else in Plex">{% for pp in everyone if pp.id not in people|map(attribute='id')|list %}<option value="{{ pp.id }}" {{ 'selected' if p.picker_id == pp.id }}>{{ pp.name }} · {{ pp.position }}</option>{% endfor %}</optgroup></select>
+      <optgroup label="Other (anyone in Plex; joins the picker list)">{% for pp in everyone if pp.id not in people|map(attribute='id')|list %}<option value="{{ pp.id }}" {{ 'selected' if p.picker_id == pp.id }}>{{ pp.name }} · {{ pp.position }}</option>{% endfor %}</optgroup></select>
     <button class="outline" {{ 'disabled' if not p.open }}>Reassign</button>
   </form>
-  <form method="post" action="{{ url_for('edit', pid=p.id) }}" style="display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;align-items:end">
+  <form method="post" action="{{ url_for('edit', pid=p.id) }}" id="edit" style="display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;align-items:end">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <label class="f" style="grid-column:span 2">Pick name<input type="text" name="name" value="{{ p.name }}"></label>
     <label class="f">Priority<select name="priority">{% for pr in priorities %}<option {{ 'selected' if pr == (p.priority or 'Normal') }}>{{ pr }}</option>{% endfor %}</select></label>
@@ -31,27 +33,30 @@
     <button type="submit">Save changes</button>
   </form>
 </section>
+{% endif %}
 
-<section class="card tbl">
+<section class="card tbl" id="containers">
   <div class="pad row" style="justify-content:space-between;padding-bottom:6px"><div class="b" style="font-size:16px">Materials · {{ p.n_done }} of {{ p.n_items }} done</div>
     <button class="outline" type="button" id="wherebtn">Where are they now in Plex?</button></div>
   <div id="where" class="pad" style="display:none;padding-top:0"></div>
-  <table><thead><tr><th>Material</th><th class="n">Need</th><th>State</th><th>Containers</th><th></th></tr></thead><tbody>
+  <table><thead><tr><th>Material</th><th class="n">Need</th><th>State</th><th>Containers (by pallet)</th><th></th></tr></thead><tbody>
   {% for it in p['items'] %}
   <tr>
-    <td><div class="b">{{ it.part_no }}</div><div class="muted small">{{ it.part_name }}</div></td>
-    <td class="n">{{ it.need|q }} <span class="muted small">{{ it.uom }}</span><div class="muted small">{{ it.eligible_qty|q }} eligible at creation</div></td>
-    <td>{% if it.state == 'done' %}<span class="pill s-Done">Done</span>{% elif it.state == 'short' %}<span class="pill s-short">Short</span>{% elif it.state == 'left off' %}<span class="pill s-Cancelled">Left off</span>{% else %}<span class="pill s-Not-started">Open</span>{% endif %}
+    <td><div class="b">{{ it.part_no }}</div><div class="muted small">{{ it.part_name }}</div>
+      {% if it.lock and (it.lock.lot or it.lock.exp_on_or_after) %}<div class="small">Lock: {{ 'lot ' ~ it.lock.lot if it.lock.lot else 'expiring on/after ' ~ it.lock.exp_on_or_after }}</div>{% endif %}</td>
+    <td class="n">{{ it.need|q }} <span class="muted small">{{ it.uom }}</span><div class="muted small">{{ it.eligible_qty|q }} eligible at creation</div>
+      {% if it.approved_short %}<div class="small" style="color:var(--warn-ink)">Approved short ({{ it.available_qty|q }} available) by {{ it.approved_by }}</div>{% endif %}
+      {% if it.mismatch %}<div class="small" style="color:var(--bad-ink)">Unit mismatch: {{ it.mismatch }}</div>{% endif %}</td>
+    <td>{% if it.state == 'done' %}<span class="pill s-Done">Done</span>{% elif it.state == 'short' %}<span class="pill s-short">Short</span>{% elif it.state == 'left off' %}<span class="pill s-Cancelled">Left off</span>{% else %}<span class="pill s-Not-started">Not started</span>{% endif %}
       {% if it.done_at %}<div class="muted small">{{ it.done_by }} · {{ it.done_at|mt }}</div>{% endif %}</td>
-    <td>{% if it.picked %}<b>{{ it.picked.qty|q }} {{ it.picked.uom or '' }}</b> · {{ it.picked.containers|length }} container{{ 's' if it.picked.containers|length != 1 }}{% if it.picked.lots %} · lot {{ it.picked.lots }}{% endif %}{% if it.picked.lps %} · {{ it.picked.lps }}{% endif %}
-        <details><summary class="small muted">serials</summary><div class="small">{% for c in it.picked.containers %}{{ c.serial }} ({{ c.qty|q if c.qty is not none else '?' }}{{ ' · ' ~ c.loc if c.loc }}){{ ', ' if not loop.last }}{% endfor %}</div></details>
-        {% if it.picked.reason %}<div class="small">Short because: {{ it.picked.reason }}</div>{% endif %}
-      {% elif it.selected %}<span class="muted">{{ it.selected|length }} planned / ticked:</span> <span class="small">{{ it.selected|join(', ') }}</span>
-      {% else %}<span class="muted">—</span>{% endif %}</td>
+    <td>{% if it.picked %}<b>{{ it.picked.qty|q }} {{ it.picked.uom or '' }}</b>{% if it.picked.lots %} · lot {{ it.picked.lots }}{% endif %}{% elif it.selected %}<span class="muted">{{ it.selected|length }} planned / ticked</span>{% else %}<span class="muted">—</span>{% endif %}
+      {% for lp, cs in by_lp[it.n].items() %}<div class="small" style="margin-top:4px"><b>{{ 'LP ' ~ lp if lp else 'Loose' }}</b> ({{ cs|length }}):
+        {% for c in cs %}{{ c.serial }}{% if c.qty is defined and c.qty is not none %} · {{ c.qty|q }}{% endif %}{% if c.loc %} · from {{ c.loc }}{% endif %}{{ '; ' if not loop.last }}{% endfor %}</div>{% endfor %}
+      {% if it.picked and it.picked.reason %}<div class="small">Short because: {{ it.picked.reason }}</div>{% endif %}</td>
     <td style="white-space:nowrap">
       {% if it.state in ('done','short') %}<form method="post" action="{{ url_for('item_reopen', pid=p.id, n=it.n) }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ghost">Reopen</button></form>
-      {% elif it.state == 'left off' %}<form method="post" action="{{ url_for('item_leave_off', pid=p.id, n=it.n) }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="off" value="0"><button class="ghost">Put back on</button></form>
-      {% elif p.open %}<form method="post" action="{{ url_for('item_leave_off', pid=p.id, n=it.n) }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="off" value="1"><button class="ghost">Leave off</button></form>{% endif %}
+      {% elif creator and it.state == 'left off' %}<form method="post" action="{{ url_for('item_leave_off', pid=p.id, n=it.n) }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="off" value="0"><button class="ghost">Put back on</button></form>
+      {% elif creator and p.open %}<form method="post" action="{{ url_for('item_leave_off', pid=p.id, n=it.n) }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="off" value="1"><button class="ghost">Leave off</button></form>{% endif %}
     </td>
   </tr>{% endfor %}
   </tbody></table>
@@ -60,12 +65,13 @@
 <div class="row">
   {% if p.picker_id %}<a class="btn outline" href="{{ url_for('picker_view', picker_id=p.picker_id, pick=p.id) }}">Open in the picker view</a>{% endif %}
   <span class="grow"></span>
-  {% if p.status == 'Cancelled' %}
+  {% if creator %}{% if p.status == 'Cancelled' %}
   <form method="post" action="{{ url_for('reopen', pid=p.id) }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="outline">Undo cancel</button></form>
-  {% else %}
-  <form class="row" method="post" action="{{ url_for('cancel', pid=p.id) }}" onsubmit="return confirm('Cancel this pick? Nothing changes in Plex.')"><input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="text" name="reason" placeholder="Why (optional)" style="width:220px"><button class="danger">Cancel pick</button></form>
-  {% endif %}
+  {% elif p.open %}
+  <details><summary class="btn danger" style="list-style:none">Cancel pick</summary>
+    <form class="row" method="post" action="{{ url_for('cancel', pid=p.id) }}" style="margin-top:8px"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="text" name="reason" placeholder="Why (optional)" style="width:220px"><button class="danger">Yes, cancel it (frees its containers; nothing changes in Plex)</button></form></details>
+  {% endif %}{% endif %}
 </div>
 
 <details class="card pad"><summary class="b">History ({{ p.history|length }})</summary>

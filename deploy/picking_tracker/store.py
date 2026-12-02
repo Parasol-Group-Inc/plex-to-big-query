@@ -7,7 +7,8 @@ The app runs as ONE Cloud Run instance (max-instances=1), so the folded state li
 - writes are serialized by one lock, so events keep their order.
 
 Measured 2026-12-01 from a laptop: a streamed insert takes 130 ms (median, max 350 ms) and is readable at once;
-a full read about 1 s. Every write's time is kept (`timings`) and shown on /health. If writes get slow, or the
+a full read about 1 s. Config (rules, approved creators, pickers added as "Other") are events too, under
+pick_id "_config", folded by tracker.fold_config. Every write's time is kept (`timings`) and shown on /health. If writes get slow, or the
 app ever needs more than one instance, move this to Firestore (docs/PICKING_TRACKER.md, "Speed").
 """
 from __future__ import annotations
@@ -34,6 +35,7 @@ class Store:
         self.lock = threading.RLock()
         self.events: list[dict] = []
         self.picks = None
+        self.config = tracker.fold_config([])
         self.version = 0
         self.timings: list[float] = []                  # write ms, last 200
         self.load_ms = None
@@ -82,6 +84,7 @@ class Store:
             rows = self._read_all()
             self.events = [self._parse(r) for r in rows]
             self.picks = tracker.fold(self.events)
+            self.config = tracker.fold_config(self.events)
             self.version = len(self.events)
             self.load_ms = round((time.time() - t) * 1000)
             self.loaded = True
@@ -106,6 +109,8 @@ class Store:
             self.events.append(self._parse(row))
             # Folding everything again is simple and fast (a few thousand events: milliseconds).
             self.picks = tracker.fold(self.events)
+            if pick_id == tracker.CONFIG_PICK:
+                self.config = tracker.fold_config(self.events)
             self.version += 1
         return self.picks.get(pick_id)
 

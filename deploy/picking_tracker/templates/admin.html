@@ -1,0 +1,48 @@
+{% extends "base.html" %}{% block title %}Admin · Vox Picking{% endblock %}{% block poll %}banner{% endblock %}
+{% block body %}
+<div><h1 style="margin:0;font-size:22px">Admin</h1>
+<div class="muted" style="margin-top:4px">Rules, approved pick creators and pickers. Changes apply at once (no deploy) and every change is kept with who made it.</div></div>
+
+<section class="card pad" style="display:flex;flex-direction:column;gap:12px">
+  <div class="b" style="font-size:16px">Approved pick creators</div>
+  <div class="muted small">Only these people can create, reassign, edit or cancel picks and change this page. Everyone else can view the board and use the tablet.
+    {% if bootstrap %} Always allowed (deploy setting): {{ bootstrap|join(', ') }}.{% endif %}</div>
+  <table><thead><tr><th>Name</th><th>Email</th><th>Areas</th><th>Status</th><th>Changed</th><th></th></tr></thead><tbody>
+  {% for c in creators %}<tr>
+    <td class="b">{{ c.name }}</td><td>{{ c.email }}</td><td>{{ (c.areas or [])|join(', ') or 'all' }}</td>
+    <td>{% if c.active %}<span class="pill s-Done">Active</span>{% else %}<span class="pill s-Cancelled">Removed</span>{% endif %}</td>
+    <td class="muted small">{{ c.by }} · {{ c.at|mt }}</td>
+    <td><form method="post" action="{{ url_for('admin_creator') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="email" value="{{ c.email }}">
+      <input type="hidden" name="active" value="{{ '0' if c.active else '1' }}"><button class="ghost">{{ 'Remove' if c.active else 'Restore' }}</button></form></td>
+  </tr>{% else %}<tr><td colspan="6" class="muted">Nobody yet: add Diego, Allan, Margie and Isabelle below.</td></tr>{% endfor %}
+  </tbody></table>
+  <form method="post" action="{{ url_for('admin_creator') }}" class="row" style="align-items:flex-end"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="f">Name<input type="text" name="name" required placeholder="Diego M."></label>
+    <label class="f">Google email<input type="text" name="email" required placeholder="name@parasolgroupinc.com" style="width:280px"></label>
+    <div class="f" style="display:flex;flex-direction:column;gap:6px"><span class="b">Areas</span><div class="row" style="gap:6px">{% for a in areas %}<label class="chip"><input type="checkbox" name="areas" value="{{ a }}"> {{ a }}</label>{% endfor %}</div></div>
+    <button>Add creator</button></form>
+</section>
+
+<section class="card pad" style="display:flex;flex-direction:column;gap:12px">
+  <div class="b" style="font-size:16px">Pick rules</div>
+  <div class="muted small">What can be suggested. One value per line. Location groups and types catch new locations by themselves{% if not groups_loaded %} (location groups are not loaded yet: the part_routing extraction adds them on its next run){% endif %}.</div>
+  {% for key, help, text, changed in rules %}
+  <form method="post" action="{{ url_for('admin_rule') }}" style="display:grid;grid-template-columns:280px 1fr auto;gap:12px;align-items:start;border-top:1px solid var(--line2);padding-top:12px">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="key" value="{{ key }}">
+    <div><div class="b">{{ help }}</div><div class="muted small">{{ key }} · {{ 'changed here' if changed else 'default' }}</div></div>
+    <textarea name="text" rows="{{ [text.count('\n') + 1, 14]|min }}" aria-label="{{ help }}">{{ text }}</textarea>
+    <div style="display:flex;flex-direction:column;gap:6px"><button>Save</button>{% if changed %}<button name="reset" value="1" class="ghost">Back to default</button>{% endif %}</div>
+  </form>{% endfor %}
+</section>
+
+<section class="card pad" style="display:flex;flex-direction:column;gap:12px">
+  <div class="b" style="font-size:16px">Pickers</div>
+  <div class="muted small">Pickers are Plex employees whose position matches the rule above, plus anyone added through "Other". Switch someone off to hide them from the lists.</div>
+  <table><thead><tr><th>Name</th><th>Source</th><th>Status</th><th>Changed</th><th></th></tr></thead><tbody>
+  {% for x in pickers %}<tr><td class="b">{{ x.name }}</td><td>{{ x.source or '' }}</td>
+    <td>{% if x.active %}<span class="pill s-Done">Shown</span>{% else %}<span class="pill s-Cancelled">Hidden</span>{% endif %}</td><td class="muted small">{{ x.by }}{{ ' · ' ~ (x.at|mt) if x.at }}</td>
+    <td><form method="post" action="{{ url_for('admin_picker') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="id" value="{{ x.id }}"><input type="hidden" name="source" value="{{ x.source or 'Other' }}">
+      <input type="hidden" name="active" value="{{ '0' if x.active else '1' }}"><button class="ghost">{{ 'Hide' if x.active else 'Show' }}</button></form></td></tr>
+  {% else %}<tr><td colspan="5" class="muted">None yet.</td></tr>{% endfor %}</tbody></table>
+</section>
+{% endblock %}

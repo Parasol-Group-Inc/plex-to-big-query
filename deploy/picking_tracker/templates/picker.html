@@ -3,15 +3,18 @@
 .unit{border-top:1px solid var(--line2)}.urow{display:flex;align-items:center;gap:14px;padding:10px 20px;min-height:52px}
 .kids{background:var(--bg);padding:8px 20px 12px 58px;display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:6px 16px;font-size:14px}
 .kids label{display:flex;align-items:center;gap:8px;min-height:36px}.kids input{width:20px;height:20px}
-.c1{width:170px;flex:none}.c2{width:120px;flex:none;font-weight:600}.c3{width:150px;flex:none;color:var(--soft);font-size:14px}.c4{width:110px;flex:none;color:var(--soft);font-size:14px}
+.c1{width:190px;flex:none}.c2{width:120px;flex:none;font-weight:600}.c3{width:150px;flex:none;color:var(--soft);font-size:14px}.c4{width:110px;flex:none;color:var(--soft);font-size:14px}
 .mine{text-align:left;display:flex;flex-direction:column;gap:4px;padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
 .mine.on{border:2px solid var(--accent);background:var(--accent-bg)}
 .tab{height:44px;padding:0 16px;border-radius:22px;border:1px solid #C9CED5;background:var(--card);color:var(--ink);display:inline-flex;align-items:center}
 .tab.on{border-color:var(--accent);background:var(--accent-bg);color:var(--accent-ink);font-weight:600}.tab.done{border-color:#9CCFB0;background:var(--ok-bg);color:var(--ok-ink)}.tab.short{border-color:#F0C28A;background:var(--warn-bg);color:var(--warn-ink)}
+.flag{font-size:12px;color:var(--warn-ink);font-weight:600}.repl{font-size:12px;color:var(--accent-ink);font-weight:600}
+dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);padding:20px;max-width:440px;width:92vw}dialog::backdrop{background:rgba(0,0,0,.4)}
 @media (max-width:900px){.c3,.c4{display:none}}{% endblock %}
 {% block header %}
 <header class="top" style="min-height:72px"><div class="brand" style="font-size:20px">{{ pp.name }}'s picks <span class="env {{ env }}">PLEX {{ env|upper }}</span></div>
-<a class="btn ghost" href="{{ url_for('tablet') }}" style="min-height:44px">Not {{ pp.name.split(' ')[0] }}? Switch</a></header>
+<div class="row"><a class="btn ghost" href="{{ url_for('recent') }}" style="min-height:44px">Recently picked</a>
+<a class="btn ghost" href="{{ url_for('tablet') }}" style="min-height:44px">Not {{ pp.name.split(' ')[0] }}? Switch</a></div></header>
 {% endblock %}
 {% block body %}
 <div style="display:flex;gap:20px;align-items:flex-start;flex-wrap:wrap">
@@ -34,87 +37,103 @@
 
   <div class="row" style="gap:10px">{% for it in items %}
     <a class="tab {{ 'on' if it.n == n }} {{ 'done' if it.state == 'done' and it.n != n }} {{ 'short' if it.state == 'short' and it.n != n }}" href="{{ url_for('picker_view', picker_id=pp.id, pick=p.id, item=it.n) }}">
-      {{ it.part_name.split('|')[0].strip()|title if it.part_name else it.part_no }} · {{ {'open': 'to do', 'done': 'done', 'short': 'short'}[it.state] }}</a>{% endfor %}</div>
+      {{ it.part_name.split('|')[0].strip()|title if it.part_name else it.part_no }} · {{ {'open': ('in progress' if it.touched else 'to do'), 'done': 'done', 'short': 'short'}[it.state] }}</a>{% endfor %}</div>
 
   {% if item %}
   <section class="card pad" style="display:flex;flex-direction:column;gap:12px">
     <div class="row" style="justify-content:space-between;align-items:baseline">
       <div><div style="font-size:22px;font-weight:700">Pick up {{ item.need|q }} {{ item.uom }}</div>
-        <div class="muted">{{ item.part_no }} · {{ item.part_name }} · oldest expiration first</div></div>
+        <div class="muted">{{ item.part_no }} · {{ item.part_name }} · {{ lock_label }}</div></div>
       <div style="text-align:right"><div style="font-size:22px;font-weight:700" id="tot">{{ selected_qty|q }} selected</div><div class="muted" style="font-size:14px" id="totsub"></div></div>
     </div>
     <div class="bar" style="height:10px"><div id="totbar" style="height:10px"></div></div>
   </section>
+  {% if item.approved_short and item.state == 'open' %}<div class="note"><b>Picking short:</b> {{ item.available_qty|q }} of {{ item.need|q }} available. Approved by {{ item.approved_by }}. Pick what's listed and mark done.</div>{% endif %}
+  {% if item.mismatch %}<div class="flash error">Unit mismatch: {{ item.mismatch }}. Nothing was suggested; ask the pick creator.</div>{% endif %}
 
   {% if item.state != 'open' %}
   <section class="card pad">
-    <div class="b">{{ 'Done' if item.state == 'done' else 'Marked short' }} by {{ item.done_by }} · {{ item.done_at|mt }}: {{ item.picked.qty|q }} {{ item.uom }} in {{ item.picked.containers|length }} container{{ 's' if item.picked.containers|length != 1 }}{{ ' · lot ' ~ item.picked.lots if item.picked.lots }}</div>
-    <div class="small muted" style="margin-top:6px">{% for c in item.picked.containers %}{{ c.serial }}{{ ' (' ~ c.loc ~ ')' if c.loc }}{{ ', ' if not loop.last }}{% endfor %}</div>
+    <div class="b">{{ 'Done' if item.state == 'done' else 'Done short' }} by {{ item.done_by }} · {{ item.done_at|mt }}: {{ item.picked.qty|q }} {{ item.uom }} in {{ item.picked.containers|length }} container{{ 's' if item.picked.containers|length != 1 }}{{ ' · lot ' ~ item.picked.lots if item.picked.lots }}</div>
+    <div class="small muted" style="margin-top:6px">{% for c in item.picked.containers %}{{ c.serial }}{{ ' (from ' ~ c.loc ~ ')' if c.loc }}{{ ', ' if not loop.last }}{% endfor %}</div>
     <form method="post" action="{{ url_for('item_reopen', pid=p.id, n=n) }}" style="margin-top:10px"><input type="hidden" name="csrf" value="{{ csrf }}">
-      <input type="hidden" name="picker" value="{{ pp.id }}"><input type="hidden" name="next" value="{{ request.full_path }}">
-      <button class="ghost">Reopen (fix the containers)</button></form>
+      <input type="hidden" name="picker" value="{{ pp.id }}"><button class="ghost">Reopen (fix the containers)</button></form>
   </section>
   {% else %}
   <form id="doneform" method="post" action="{{ url_for('item_done', pid=p.id, n=n) }}" style="display:flex;flex-direction:column;gap:16px">
-  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="picker" value="{{ pp.id }}"><input type="hidden" name="next" value="{{ request.full_path }}">
-  <input type="hidden" name="short" id="shortflag" value="0"><input type="hidden" name="reason" id="reason">
-  {% if gone %}<div class="note">Not in Plex stock any more (used, or the serial changed): {{ gone|join(', ') }}. Untick them, or mark the material done if you already moved them.</div>{% endif %}
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="picker" value="{{ pp.id }}">
+  {% if flags %}<div class="note">{% for s, why in flags.items() %}<div><b>{{ s }}</b>: {{ why }}</div>{% endfor %}
+    {% if replaced %}<div style="margin-top:6px">Replacement suggested and ticked: {{ replaced|join(', ') }}. It saves when you tick or mark done.</div>{% endif %}</div>{% endif %}
   <section class="card" style="overflow:hidden">
     <div class="row" style="justify-content:space-between;padding:14px 20px;border-bottom:1px solid var(--line2)">
-      <div class="b">Recommended · oldest expiration first, partials first</div>
-      <div class="muted" style="font-size:14px">Untick to skip · open a pallet to pick some of it · read live {{ secs }} s</div></div>
+      <div class="b">Recommended · oldest first, partials first</div>
+      <div class="row muted" style="font-size:14px">Untick to skip · open a pallet to take part of it · read {{ 'just now' if fresh else 'live' }} ({{ secs }} s)
+        <a class="btn ghost" href="{{ url_for('picker_view', picker_id=pp.id, pick=p.id, item=n, fresh=1) }}" data-loading style="min-height:40px">Refresh</a></div></div>
     <div class="urow" style="background:var(--head);color:var(--soft);font-size:13px;font-weight:600;min-height:0;padding:8px 20px">
-      <span style="width:24px"></span><span class="c1">Pallet / container</span><span class="c2">Location</span><span class="c3">Lot</span><span class="c4">Use by</span><span class="grow n">Qty</span><span style="width:44px"></span></div>
+      <span style="width:24px"></span><span class="c1">Pallet / container</span><span class="c2">Location</span><span class="c3">Lot</span><span class="c4">Best by</span><span class="grow n">Qty</span><span style="width:44px"></span></div>
     {% macro unitrow(u, open) %}
     <div class="unit" data-unit>
       <div class="urow">
         {% if u.kind == 'pallet' %}<input type="checkbox" data-pallet aria-label="Whole pallet {{ u.lp }}" {{ 'checked' if u.on == u['items']|length }}>
         {% else %}{% set c = u['items'][0] %}<input type="checkbox" name="serial" value="{{ c.serial }}" data-qty="{{ c.qty }}" aria-label="Include {{ c.serial }}" {{ 'checked' if c.on }}>{% endif %}
         <div class="c1"><div class="b">{{ u.lp if u.kind == 'pallet' else u['items'][0].serial }}</div>
-          <div class="muted" style="font-size:13px">{% if u.kind == 'pallet' %}Pallet · <span data-count>{{ u.on }}</span> of {{ u['items']|length }} ctn{% else %}{{ 'Loose · partial' if u.partial else 'Container' }}{% endif %}</div></div>
+          <div class="muted" style="font-size:13px">{% if u.kind == 'pallet' %}Pallet · <span data-take>{{ ('take ' ~ u.on ~ ' of ') if 0 < u.on < u['items']|length }}</span>{{ u['items']|length }} ctn{{ ' · partial' if u.partial }}{% else %}{{ 'Loose · partial' if u.partial else 'Loose' }}{% endif %}</div>
+          {% if u.kind != 'pallet' and u['items'][0].flag %}<div class="flag">{{ u['items'][0].flag }}</div>{% endif %}
+          {% if u.kind != 'pallet' and u['items'][0].replacement %}<div class="repl">replacement</div>{% endif %}</div>
         <div class="c2">{{ u.loc }}</div><div class="c3">{{ u.lot }}</div><div class="c4">{{ u.exp if u.exp and u.exp != '9999-12-31' else '—' }}</div>
         <div class="grow n b">{{ u.qty|q }} {{ u['items'][0].uom }}</div>
         {% if u.kind == 'pallet' %}<button type="button" class="ghost" data-expand aria-label="Show the containers on {{ u.lp }}" style="width:44px;min-height:44px;padding:0">{{ '▴' if open else '▾' }}</button>{% else %}<span style="width:44px"></span>{% endif %}
       </div>
-      {% if u.kind == 'pallet' %}<div class="kids" data-kids style="{{ '' if open else 'display:none' }}">{% for c in u['items'] %}
-        <label><input type="checkbox" name="serial" value="{{ c.serial }}" data-qty="{{ c.qty }}" {{ 'checked' if c.on }}>{{ c.serial }} · {{ c.qty|q }}{{ ' · ' ~ c.loc if c.loc != u.loc }}{{ ' · not eligible: ' ~ c.why if c.why }}</label>{% endfor %}</div>{% endif %}
+      {% if u.kind == 'pallet' %}<div class="kids" data-kids data-n="{{ u['items']|length }}" style="{{ '' if open else 'display:none' }}">{% for c in u['items'] %}
+        <label><input type="checkbox" name="serial" value="{{ c.serial }}" data-qty="{{ c.qty }}" {{ 'checked' if c.on }}>{{ c.serial }} · {{ c.qty|q }}{{ ' · ' ~ c.loc if c.loc != u.loc }}{% if c.flag %} <span class="flag">{{ c.flag }}</span>{% endif %}{% if c.replacement %} <span class="repl">replacement</span>{% endif %}</label>{% endfor %}</div>{% endif %}
     </div>
     {% endmacro %}
-    {% for u in units %}{{ unitrow(u, 0 < u.on < u['items']|length) }}{% else %}<div class="pad muted">Nothing planned for this material. Pick from the other options below.</div>{% endfor %}
-    <button type="button" id="morebtn" class="ghost" style="width:100%;min-height:52px;border:0;border-top:1px solid var(--line2);border-radius:0;color:var(--accent)">Show other options ({{ more|length + more_left }})</button>
+    {% for u in units %}{{ unitrow(u, u['items']|selectattr('flag')|list) }}{% else %}<div class="pad muted">Nothing planned for this material. Pick from the other options below.</div>{% endfor %}
+    <button type="button" id="morebtn" class="ghost" style="width:100%;min-height:52px;border:0;border-top:1px solid var(--line2);border-radius:0;color:var(--accent)" {{ 'disabled' if not more }}>{% if more %}Show other options ({{ more_pallets }} more pallet{{ 's' if more_pallets != 1 }}{{ ', ' ~ more_loose ~ ' loose' if more_loose }}{{ ', ' ~ more_lots ~ ' more lot' ~ ('s' if more_lots != 1) if more_lots }}){% else %}No other options: nothing else eligible{% endif %}</button>
     <div id="more" style="display:none">{% for u in more %}{{ unitrow(u, false) }}{% else %}<div class="pad muted">No other eligible containers.</div>{% endfor %}
-      {% if more_left %}<div class="pad muted small" style="border-top:1px solid var(--line2)">{{ more_left }} more pallets or containers after these, later expirations. Ask the pick creator if you need them.</div>{% endif %}
-      <div class="pad muted small" style="border-top:1px solid var(--line2)">Never listed: holds, quarantine, expired, other picks' containers, anything at a line, and {{ exclude }}.</div></div>
+      {% if more_left %}<div class="pad muted small" style="border-top:1px solid var(--line2)">{{ more_left }} more after these (later dates). Ask the pick creator if you need them.</div>{% endif %}
+      <div class="pad muted small" style="border-top:1px solid var(--line2)">Never listed: holds and other statuses, expired, other picks' containers, anything at a line, Retains, Quality Holding and the excluded locations.</div></div>
   </section>
   <div class="row" style="justify-content:flex-end">
     <span class="muted small grow" id="saved"></span>
     <button type="button" class="ghost" id="probbtn" style="min-height:52px">Report a problem</button>
-    <button type="button" class="warn" id="shortbtn" style="min-height:52px">Short: mark what I have</button>
-    <button type="submit" class="green" style="min-height:52px;font-weight:700">Moved in Plex · mark {{ (item.part_name.split('|')[0].strip()|lower) if item.part_name else 'it' }} done</button>
+    <button type="submit" class="green" id="donebtn" style="min-height:52px;font-weight:700">Moved in Plex · mark {{ (item.part_name.split('|')[0].strip()|lower) if item.part_name else 'it' }} done</button>
   </div>
   </form>
-  <form id="probform" method="post" action="{{ url_for('problem', pid=p.id) }}" style="display:none"><input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" name="picker" value="{{ pp.id }}"><input type="hidden" name="item" value="{{ n }}"><input type="hidden" name="next" value="{{ request.full_path }}"><input type="hidden" name="text" id="probtext"></form>
+  <dialog id="probdlg"><form method="post" action="{{ url_for('problem', pid=p.id) }}" style="display:flex;flex-direction:column;gap:12px">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="picker" value="{{ pp.id }}"><input type="hidden" name="item" value="{{ n }}">
+    <input type="hidden" name="next" value="{{ url_for('picker_view', picker_id=pp.id, pick=p.id, item=n) }}">
+    <div class="b" style="font-size:18px">What's the problem?</div>
+    {% for r in reasons %}<label class="row" style="min-height:44px"><input type="radio" name="reason" value="{{ r }}" {{ 'checked' if loop.first }} style="width:22px;height:22px"> {{ r }}</label>{% endfor %}
+    <input type="text" name="text" placeholder="Details (which container, what you saw)">
+    <div class="row" style="justify-content:flex-end"><button type="button" class="ghost" onclick="this.closest('dialog').close()">Cancel</button><button>Report it</button></div>
+  </form></dialog>
   {% endif %}
   {% endif %}
 </section>
 {% endif %}
 </div>
 {% endblock %}
-{% block script %}{% if item and item.state == 'open' %}<script>
+{% block script %}<script>
+// Shared tablet: back to "Who's picking?" after 5 minutes without a touch, so the next person doesn't act as this one.
+(function(){var t;function arm(){clearTimeout(t);t=setTimeout(function(){location.href='{{ url_for("tablet") }}'},5*60*1000)}
+['pointerdown','keydown','scroll'].forEach(function(e){document.addEventListener(e,arm,{passive:true})});arm();})();
+</script>
+{% if item and item.state == 'open' %}<script>
 (function(){
-  var need={{ item.need }}, uom={{ (item.uom or '')|tojson }}, f=document.getElementById('doneform'), t=null;
+  var need={{ item.need }}, uom={{ (item.uom or '')|tojson }}, shortOk={{ 'true' if item.approved_short else 'false' }}, f=document.getElementById('doneform'), t=null;
   function fmt(x){return Math.abs(x-Math.round(x))<1e-6?Math.round(x).toLocaleString():x.toLocaleString(undefined,{maximumFractionDigits:2})}
   function total(){
     var s=0;f.querySelectorAll('input[name=serial]:checked').forEach(function(c){s+=parseFloat(c.dataset.qty)||0});
-    document.getElementById('tot').textContent=fmt(s)+' selected';
     var done=s+1e-9>=need, sub=document.getElementById('totsub'), bar=document.getElementById('totbar');
+    document.getElementById('tot').textContent=fmt(s)+' selected';
     sub.textContent=done?('Covered · '+fmt(s-need)+' over goes to the line'):(fmt(need-s)+' '+uom+' still needed');
     document.getElementById('tot').style.color=done?'var(--ok-ink)':'var(--warn-ink)';
     bar.style.width=Math.min(100,Math.round(100*s/(need||1)))+'%';bar.style.background=done?'var(--ok)':'var(--warn)';
+    document.getElementById('donebtn').disabled=!(s>0&&(done||shortOk));
     f.querySelectorAll('[data-unit]').forEach(function(u){var p=u.querySelector('[data-pallet]');if(!p)return;
       var ks=u.querySelectorAll('[data-kids] input'),on=0;ks.forEach(function(k){if(k.checked)on++});
-      p.checked=on===ks.length&&on>0;p.indeterminate=on>0&&on<ks.length;var c=u.querySelector('[data-count]');if(c)c.textContent=on});
+      p.checked=on===ks.length&&on>0;p.indeterminate=on>0&&on<ks.length;
+      var tk=u.querySelector('[data-take]');if(tk)tk.textContent=(on>0&&on<ks.length)?'take '+on+' of ':''});
   }
   function save(){
     clearTimeout(t);t=setTimeout(function(){
@@ -122,8 +141,8 @@
       var s=document.getElementById('saved');s.textContent='Saving…';
       fetch('{{ url_for("select", pid=p.id, n=n) }}',{method:'POST',body:fd,credentials:'same-origin',headers:{'X-CSRF-Token':'{{ csrf }}'}})
         .then(function(r){return r.json()}).then(function(d){if(d.ok){window.__v=d.v;s.textContent='Saved'}else{s.textContent=d.error}})
-        .catch(function(){s.textContent='Not saved: no connection. It will save with the next tick.'});
-    },500);
+        .catch(function(){s.textContent='Not saved: no connection. It saves with the next tick.'});
+    },400);
   }
   f.addEventListener('change',function(e){
     var p=e.target.closest('[data-unit]');
@@ -131,11 +150,9 @@
     total();save();
   });
   f.querySelectorAll('[data-expand]').forEach(function(b){b.addEventListener('click',function(){var k=b.closest('[data-unit]').querySelector('[data-kids]');var o=k.style.display==='none';k.style.display=o?'':'none';b.textContent=o?'▴':'▾'})});
-  document.getElementById('morebtn').addEventListener('click',function(){var m=document.getElementById('more'),o=m.style.display==='none';m.style.display=o?'':'none';this.textContent=o?'Hide other options':'Show other options ({{ more|length + more_left }})'});
-  document.getElementById('shortbtn').addEventListener('click',function(){var r=prompt('Short: what happened? (e.g. not enough on the shelf, container missing)');if(r===null)return;
-    document.getElementById('shortflag').value='1';document.getElementById('reason').value=r;f.submit()});
-  document.getElementById('probbtn').addEventListener('click',function(){var r=prompt('What is the problem? The pick board shows it.');if(!r)return;document.getElementById('probtext').value=r;document.getElementById('probform').submit()});
-  f.addEventListener('submit',function(e){if(!f.querySelector('input[name=serial]:checked')&&document.getElementById('shortflag').value!=='1'){e.preventDefault();alert('Tick the containers you moved first.')}});
+  var mb=document.getElementById('morebtn'),ml=mb.textContent;
+  mb.addEventListener('click',function(){var m=document.getElementById('more'),o=m.style.display==='none';m.style.display=o?'':'none';mb.textContent=o?'Hide other options':ml});
+  document.getElementById('probbtn').addEventListener('click',function(){document.getElementById('probdlg').showModal()});
   total();
 })();
 </script>{% endif %}{% endblock %}

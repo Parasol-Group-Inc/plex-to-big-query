@@ -483,23 +483,24 @@ Deploy > Manage deployments > edit > New version.
 
 ## Picking tracker replaces the move app on `picking-app` (2026-12-01)
 
-`deploy/picking_tracker/` (`docs/PICKING_TRACKER.md`, OPEN_ITEMS D46), from Jennilyn's 5-screen wireframe and the
-12-01 meeting (`meetings-reference/dec-1/picking/`, second half). **The app never moves anything:** pickers
-move in Plex on the handheld (Plex stamps who and when). Managers make a pick from a job number and assign it;
-the tablet lists each picker's picks with containers suggested; "Recently picked" says what went to which line
-for which job.
-- **Plex reads are REST API GETs only, live:** jobs (all ~5,700 in 1 s; the job-number filter is ignored),
-  `/scheduling/v1/jobs/{id}/operations`, `/engineering/v1/boms?partId=`, `/mdm/v1/employees` (position: there
-  is no "Warehouse Technician"; pickers are "Technician I/II, Warehouse" and "Lead, Warehouse"), locations
-  (`locationType` Workcenter = the lines), containers (`masterUnitNo` = pallet), lots.
-- **Rules** in `tracker.py`: OK/Released only, not past use-by, not at a line or in `PICK_EXCLUDE_LOCATIONS`,
-  not on another open pick; FEFO, partials first, whole pallets while the need is bigger.
-- **State = `PlexOps.pick_events`** (append-only), folded in memory by ONE instance (`--max-instances=1`);
-  a write goes to BigQuery before memory changes. 130 ms per write (12-01). More than one instance, or slow
-  writes, means Firestore. View `PlexOps.picks_done` for reporting.
-- **Deploy:** Terraform first (the table), then `PLEX_ENV_FOR_APP=prod ./deploy/picking_tracker/deploy.sh` from
-  the primary folder. Rollback to the move app: revision `picking-app-00005-jc7`.
-- The tests import both folders: the tracker's must come first on `sys.path` (the old `app.py` shadows it).
+`deploy/picking_tracker/` (`docs/PICKING_TRACKER.md`, OPEN_ITEMS D46). **The spec is Jennilyn's Claude Doc
+"Vox Picking App · Requirements v1"**; the doc has a requirement-by-requirement table. **The app never moves,
+allocates or changes anything in Plex:** pickers move on the handheld. Creators make a pick from a job number;
+the tablet lists each picker's picks; "Recently picked" says what went to which line for which job.
+- **Plex:** REST API GETs only, live (jobs: all ~5,700 in 1 s, the number filter is ignored; operations;
+  `/engineering/v1/boms?partId=`; `/mdm/v1/employees` with position, where pickers are "Technician I/II,
+  Warehouse" and "Lead, Warehouse"; locations; containers, `masterUnitNo` = pallet; lots). What the API lacks
+  comes from our copy: workcenter groups, location groups and job sets (`part_routing` extracts
+  `Common_v_Location_Group`, `Part_v_Job_Set`, `Part_v_Job_Set_Member` since 12-01).
+- **Rules and approved creators are edited on `/admin`, not in code:** config events in `PlexOps.pick_events`
+  (`pick_id` `_config`). Defaults = her doc (`tracker.DEFAULT_RULES`).
+- **State = `PlexOps.pick_events`** (append-only), folded in memory by ONE instance (`--max-instances=1`); a write
+  reaches BigQuery before memory changes (130 ms). More than one instance or slow writes means Firestore.
+  View `PlexOps.picks_done` for reporting.
+- **Deploy:** Terraform first, then `PLEX_ENV_FOR_APP=test ./deploy/picking_tracker/deploy.sh` (prod for the pilot,
+  week of Dec 21). Company-wide access is one IAP grant to `domain:parasolgroupinc.com` by an admin. Rollback to
+  the move app: revision `picking-app-00005-jc7`.
+- The tests import both app folders: the tracker's must come first on `sys.path` (the old `app.py` shadows it).
 
 ## Picking & staging app: moves go through Plex's screen (2026-11-20, replaced 12-01)
 

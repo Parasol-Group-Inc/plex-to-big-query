@@ -1,0 +1,7 @@
+{% extends "base.html" %}{% block title %}Creators only · Vox Picking{% endblock %}{% block poll %}off{% endblock %}
+{% block body %}
+<div class="card pad"><h1 style="margin:0 0 8px;font-size:22px">Only approved pick creators can do this</h1>
+<p class="muted">You are signed in as {{ user }}. Creating and changing picks is limited to the approved creators; Jennilyn or any approved
+creator can add you on the Admin page. You can still see the <a href="{{ url_for('board') }}">pick board</a>, the
+<a href="{{ url_for('tablet') }}">picker view</a> and <a href="{{ url_for('recent') }}">recently picked</a>.</p></div>
+{% endblock %}

@@ -14,6 +14,40 @@ infrastructure, or a deployed report gets a matching entry here, added in
 the same commit. Pure doc-typo fixes and this file's own housekeeping
 don't need an entry.
 
+## 2026-12-01 - Picking tracker brought to Jennilyn's "Requirements v1"; part_routing extracts job sets and location groups
+
+Compared the first build with her requirements doc (15 gaps, 5 conflicts) and closed them. Traceability table:
+`docs/PICKING_TRACKER.md`, "Requirements → where they are".
+
+### Added
+- **Approved creators only** create, reassign, edit or cancel picks; everyone else views and uses the tablet.
+  The list is on the new **Admin page** (`/admin`), with the **pick rules** (no deploy to add a location) and
+  the pickers. Config is stored as events (`pick_events`, `pick_id` `_config`). `PICK_BOOTSTRAP_CREATORS`
+  (Emilio, Jennilyn) may always act.
+- **Rules from her doc**: location groups Retains and Quality Holding; the named locations (Receiving ...,
+  WIP - CSR, Pre-Weigh Returns); `R#-#`; expiry = the earlier of best-by and use-by; **lot lock** per line (a
+  lot, or expiring on/after); **unit mismatch** flagged instead of suggested; **stay on one lot** when it covers
+  the need after older partials; partial pallets first.
+- Create pick: job set, error on a closed job, area and destinations from the Plex **workcenter group**
+  (Blending gets Pre-Weigh Staging), needed-by today, include checkboxes, a kept short line is approved short in
+  the creator's name.
+- Picker view: mark done only when covered or approved short, then on to the next material; approved-short
+  banner; problem reasons; **Refresh** flags a moved or gone container and ticks a replacement; back to
+  "Who's picking" after 5 idle minutes. Tablet: area remembered, "Other" joins the picker list, Recently
+  picked link.
+- Board: priority-first sort, tiles follow the area and click through, area remembered, new pick highlighted,
+  ··· menu (reassign, priority, edit, containers, cancel), refreshed in place every 60 s and on any change.
+- Recently picked: every serial with quantity, lot and the location it came from.
+- **`reports/part_routing.yaml` + test copy (21 extractions each):** `Common_v_Location_Group`,
+  `Part_v_Job_Set`, `Part_v_Job_Set_Member` (raw tables only; no report view changes). The API has no location
+  groups or job sets. The three views were checked in Plex TEST's SQL screen.
+
+### Changed
+- Removed the extra exclusions of the first build (shipping, Component Sample Room) and the Encapsulation area:
+  not in her doc. Deploy against **Plex TEST** first (`PLEX_ENV_FOR_APP=test`), production for the pilot.
+- Plex reads: lots and part names in parallel with containers; one read per key while many tablets refresh;
+  containers cached 60 s.
+
 ## 2026-12-01 - Picking tracker: assign and track picks, no moves (replaces the move app on `picking-app`)
 
 Jennilyn's wireframe ("Vox Picking App Wireframe", 5 screens) and the 12-01 meeting (second half,

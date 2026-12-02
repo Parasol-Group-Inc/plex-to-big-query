@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build and deploy the picking tracker to Cloud Run service picking-app, behind IAP (docs/PICKING_TRACKER.md).
 #
-#   PLEX_ENV_FOR_APP=prod ./deploy/picking_tracker/deploy.sh      build + deploy (reads Plex production; =test for TEST)
+#   PLEX_ENV_FOR_APP=test ./deploy/picking_tracker/deploy.sh      build + deploy against Plex TEST (=prod for the pilot)
 #   ./deploy/picking_tracker/deploy.sh --access user:a@x.com     also let a@x.com open it (repeatable; group:... works)
 #   ./deploy/picking_tracker/deploy.sh --no-build                 redeploy the image of this commit
 #
@@ -51,6 +51,8 @@ if [ "$build" = 1 ]; then
     --substitutions=SHORT_SHA="$SHA" .
 fi
 
+# Approved creators who may always act (the Admin page's list is empty at first). Others are added on /admin.
+BOOTSTRAP=${PICK_BOOTSTRAP_CREATORS:-emilio.dominguez@parasolgroupinc.com,jennilyn.tockstein@parasolgroupinc.com}
 SECRET_KEY_REF=""
 if gcloud secrets describe picking-app-secret --project="$PROJECT" >/dev/null 2>&1; then SECRET_KEY_REF=",PICKING_SECRET=picking-app-secret:latest"; fi
 
@@ -59,7 +61,7 @@ gcloud run deploy "$SERVICE" --project="$PROJECT" --region="$REGION" --image="$I
   --service-account="$SA" --no-allow-unauthenticated --iap \
   --cpu=1 --memory=512Mi --concurrency=40 --min-instances=0 --max-instances=1 --timeout=120 \
   --cpu-throttling --cpu-boost \
-  --set-env-vars="PLEX_ENV=${PLEX_ENV_FOR_APP},PICK_STORE=bigquery,PICK_IAP_REQUIRED=1" \
+  --set-env-vars="^|^PLEX_ENV=${PLEX_ENV_FOR_APP}|PICK_STORE=bigquery|PICK_IAP_REQUIRED=1|PICK_BOOTSTRAP_CREATORS=${BOOTSTRAP}" \
   --set-secrets="PLEX_API_KEY=plex-api-consumer-key:latest,PLEX_API_SECRET=plex-api-consumer-secret:latest${SECRET_KEY_REF}" \
   --labels="app=picking-tracker,plex-env=${PLEX_ENV_FOR_APP},build=${SHA}"
 
@@ -73,6 +75,9 @@ for m in ${access[@]+"${access[@]}"}; do
     --region="$REGION" --member="$m" --role=roles/iap.httpsResourceAccessor
 done
 echo "Deployed ${IMAGE} to ${URL} (Plex ${PLEX_ENV_FOR_APP})."
+echo "Everyone at the company may view and use the tablet pages (requirements v1): an admin grants that once with"
+echo "  gcloud iap web add-iam-policy-binding --project=$PROJECT --resource-type=cloud-run --service=$SERVICE --region=$REGION --member=domain:parasolgroupinc.com --role=roles/iap.httpsResourceAccessor"
+echo "(the shared warehouse tablet account is then in that domain too)."
 if [ ${#admin[@]} -gt 0 ]; then
   echo; echo "These need an admin (claude-operator cannot set IAM). Paste them:"; printf '%s\n' "${admin[@]}"
 fi

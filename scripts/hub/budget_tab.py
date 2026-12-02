@@ -3,8 +3,8 @@
 and after the 11-12 cuts, and what the next cuts would bring.
 
 The figures are an ESTIMATE (usage x list price, steady state 11-08 to 11-12): there is no
-billing export, and BigQuery job history and Logging ingestion are not readable with our
-accounts. Source and method: docs/COST_ANALYSIS.md. build_hub.py injects the tab like
+billing export. BigQuery queries are MEASURED since 12-02 (Cloud Monitoring bytes billed + the
+BigQuery audit logs, scripts/bq_cost_audit.py); Logging ingestion is still not readable. Source and method: docs/COST_ANALYSIS.md. build_hub.py injects the tab like
 reliability_tab.py and label_api_tab.py; update the numbers here and in that doc together.
 """
 from __future__ import annotations
@@ -27,7 +27,10 @@ SERVICES = [
     ("Cloud Scheduler", 3.0, 2.0, "33 jobs to 23 (12 retries removed, 2 weekend schedulers added; 3 free)"),
     ("Artifact Registry", 1.2, 1.2, "no change yet (cleanup policy is next)"),
     ("Secret Manager", 0.75, 0.8, "a few more reads: the alerts now ask Plex's API"),
-    ("BigQuery storage and queries", 0.0, 0.0, "1.85 GiB stored (10 free); queries likely under 1 TiB free"),
+    ("BigQuery queries", 7.1, 16.8,
+     "MEASURED 12-02: 2.1 TiB/month before 11-12, 3.4-4.0 TiB since (1 TiB free, then $6.25/TiB). "
+     "Looker Studio dashboards, hub builds, watchdog, dispatcher; see the BigQuery section"),
+    ("BigQuery storage", 0.0, 0.0, "2.0 GiB stored on 12-02 (10 GiB free); plex_mirror 1.1, PlexProd 0.3, PlexTest 0.3, Backups 0.2"),
     ("Cloud Functions, GCS, Logging", 0.0, 0.0, "within free tiers"),
 ]
 
@@ -43,7 +46,10 @@ DONE = [
 ]
 
 NEXT = [
-    ("Decide \"skip\" before a container starts (Label Design: 78% of runs skip after an ~80 s boot)", "2-5", "medium", "low-medium"),
+    ("Looker Studio: materialize the scorecard views it reads (VoxScorecardsLive vw_sc_*) once per ETL run, or raise the report's data freshness to 12 h", "3-6", "Jennilyn's views", "low"),
+    ("Hub build: sample raw tables with the free table-read API and views from one dataset (a build scans 50-62 GiB now)", "1.5-3", "snapshot_data.py", "low"),
+    ("Watchdog: read freshness and Label Design coverage from small tables, not the data_freshness / label_design_report views (125 GiB a week)", "1.5-2.5", "watchdog.py + ETL", "low-medium"),
+    ("Dispatcher: one query per 5-minute tick instead of four (each pays BigQuery's 10 MiB minimum)", "1.5", "etl_dispatcher", "low"),
     ("Screens job at 1 vCPU / 2 GiB (now 2 / 4)", "1.7", "1 Terraform line", "medium: watch timeouts"),
     ("Artifact Registry cleanup policy (keep ~10 images); delete the unused cloud-run-source-deploy repository", "1.1", "policy JSON", "low"),
     ("Watchdog hourly at night on weekdays too", "0.4", "cron", "low"),
@@ -70,14 +76,46 @@ def bar(v, top):
     return f'<div class="hbar"><i style="width:{w:.0f}%"></i><span>{money(v)}</span></div>'
 
 
+# BigQuery queries by system, 7 days to 2026-12-02 (scripts/bq_cost_audit.py --days 7).
+# (system, GiB a week, jobs, share of jobs at the 10 MiB minimum %, biggest queries)
+BQ_WEEK = [
+    ("Looker Studio dashboards (bizops@ credentials)", 243.4, 1497, 13,
+     "scorecard tiles on VoxScorecardsLive vw_sc_* views; each tile re-runs the views (~11 GiB a week per tile)"),
+    ("Hub builds (snapshot_data.py, Emilio's login)", 173.5, 1326, 7,
+     "50-62 GiB per build: SELECT * ... LIMIT 25 on every view and raw table in both datasets runs each view in full"),
+    ("Watchdog, screens and alerts", 124.9, 2516, 79,
+     "odbc_vs_plex on data_freshness 45 GiB; label_design_coverage dedupe counts 49 GiB"),
+    ("Dispatcher (every 5 min, 24/7)", 80.3, 7940, 100,
+     "4 small queries a tick on etl_dispatch_log / etl_schedule, each billed BigQuery's 10 MiB minimum"),
+    ("Jennilyn (console, plex_mirror)", 47.7, 764, 31, "plex_mirror lookups"),
+    ("Label Design push", 41.7, 178, 17, "label_design_report read in full several times per push"),
+    ("ETL bookkeeping and other", 31.7, 2554, 99, "probe_log, job_run_log reads; each at the 10 MiB minimum"),
+    ("Scheduled queries", 22.3, 62, 1, "vw_approaching_msl_with_held rebuild 17.6 GiB (Jennilyn's), msl_demand_daily, snapshots"),
+    ("Claude and others", 7.2, 152, 50, ""),
+]
+
+
+def bq_block() -> str:
+    total = sum(g for _, g, _, _, _ in BQ_WEEK)
+    rows = [(esc(n), f"{g:,.1f}", f"{100 * g / total:.0f}%", f"${g * 4.35 / 1024 * 6.25:,.2f}", f"{j:,}", f"{m}%", esc(w))
+            for n, g, j, m, w in BQ_WEEK]
+    rows.append(("<b>Total</b>", f"<b>{total:,.1f}</b>", "100%", f"<b>${total * 4.35 / 1024 * 6.25:,.2f}</b>", "", "", esc("before the 1 TiB free tier")))
+    t = table(["System", "GiB a week", "Share", "$ a month (marginal)", "Jobs", "At 10 MiB min", "Where it goes"], rows, num_cols=(1, 2, 3, 4, 5))
+    return f"""<div class="block"><h2>BigQuery queries: who scans what (measured 12-02)</h2>
+<p class="lede">Daily bytes billed (Cloud Monitoring) grew from about 10 GiB a day before go-live to 100-400 GiB a day: 2.1 TiB in the
+30 days to 11-11, 4.0 TiB a month since. The first TiB each month is free; the rest costs $6.25 per TiB, so each GiB saved is worth
+about $0.006. Storage (2.0 GiB) stays inside the free 10 GiB. Re-measure with <code>python scripts/bq_cost_audit.py --days 7</code>
+(Monitoring and audit logs; BigQuery's own job history needs bigquery.jobs.listAll, which no account of ours has).</p>{t}</div>"""
+
+
 def render_tab() -> str:
     before = sum(b for _, b, _, _ in SERVICES)
     after = sum(a for _, _, a, _ in SERVICES)
     done = sum(v for _, v in DONE)
-    stats = [(f"${before:,.0f}", "a month before 11-12 (estimate; range $18-24)"),
-             (f"${after:,.0f}", "a month projected now (range $10-16)"),
+    stats = [(f"${before:,.0f}", "a month before 11-12 (estimate; BigQuery queries measured)"),
+             (f"${after:,.0f}", "a month now (range $24-31; BigQuery queries are the largest line)"),
              (f"${done:,.1f}", "a month cut on 11-12 (all shipped: PRs #147 and #149)"),
-             ("$6-10", "a month if the next cuts are made"),
+             ("$15-21", "a month if the next cuts are made"),
              ("~55%", "of Cloud Run time is container start-up")]
     stats_html = "".join(f'<div class="stat"><b>{esc(v)}</b><span>{esc(l)}</span></div>' for v, l in stats)
     top = max(b for _, b, _, _ in SERVICES)
@@ -91,7 +129,7 @@ def render_tab() -> str:
     runs = table(["Cloud Run job", "Wall seconds a month", "Note"], [
         (esc("Prod ETL (14 dispatcher jobs)"), "~218k", esc("about 80 s of start-up per run (boot, ODBC driver, connect, probe)")),
         (esc("Watchdog"), "~122k", esc("48 runs a weekday x 85 s; 24 a weekend day since 11-12")),
-        (esc("Label Design"), "~117k", esc("40 runs a weekday x 96 s; 78% skip")),
+        (esc("Label Design"), "~117k", esc("52 runs a weekday x ~100 s; 91% skip (12-02). Measured ~$2/month in all: skipped runs still run the API trigger and feed the watchdog's ODBC checks, so gating them is not worth it")),
         (esc("Test cascade"), "~107k", esc("weekdays only since 11-12; retries removed")),
         (esc("Plex screens"), "~93k", esc("2 vCPU / 4 GiB, so 186k vCPU-s: the most expensive per second")),
         (esc("Label Design test"), "~27k", esc("paused since 11-12")),
@@ -107,9 +145,10 @@ billing export to BigQuery is free and would make these exact. Method and eviden
 <div class="two"><div class="panel"><h3>Cut on 11-12</h3>{done_t}</div>
 <div class="panel"><h3>Where Cloud Run time goes</h3>{runs}</div></div>
 <div class="block"><h2>Next cuts, ranked</h2>{next_t}
-<p class="lede">The biggest lever is the first: most runs end "nothing changed" after paying for a full container start. Deciding that
-before starting the container (a cheap check in the dispatcher, or the Plex API trigger planned for Label Design, D38) removes most
-of that cost.</p></div>
+<p class="lede">Since 12-02 the BigQuery cuts come first: queries are now the largest line. Gating Label Design before its container
+starts was measured on 12-02 and dropped: all its skipped runs cost about $2 a month, and each still runs the Plex API trigger (new
+lines reach Monday in 15-25 min) and gives the watchdog its ODBC checks.</p></div>
+{bq_block()}
 <div class="block"><h2>Getting actual costs instead of estimates</h2>
 <p class="lede">Checked 11-12 (read-only): no billing data is readable. The Cloud Billing API is disabled on voxdatalake, there is
 no billing export, and the billing account is not visible to our accounts. To turn this tab into actual figures, a billing admin can:</p>
@@ -120,7 +159,7 @@ no billing export, and the billing account is not visible to our accounts. To tu
 <li>Meanwhile: a CSV from Billing &gt; Reports, grouped by SKU, last 3 months, project voxdatalake (Date, Service, SKU, Cost, Credits, Subtotal), plus a Group-by-Project view, which shows whether other projects use the free tier (Cloud Run $10.4 vs $15.7 before the cuts).</li>
 </ol></div>
 <div class="block"><h2>What is not counted</h2><ul class="plain">
-<li>BigQuery queries from Looker Studio dashboards (VoxScorecardsLive, plex_mirror): not readable; likely inside the 1 TiB free.</li>
+<li>BigQuery queries are measured since 12-02 (Monitoring + audit logs), not billed figures; the billing export would confirm them.</li>
 <li>Cloud Logging ingestion: not readable; likely inside 50 GiB free.</li>
 <li>Free tiers are per billing account: if other projects use them, Cloud Run is nearer $15.7 before and $11 now.</li>
 </ul></div>

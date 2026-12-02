@@ -1,8 +1,9 @@
 # What the Plex ETL costs, and what was cut (2026-11-12)
 
-The numbers below are an **estimate from usage × list price.** There is no billing export, and BigQuery
-job history and Logging ingestion are not readable with our accounts. Turning on the billing export
-to BigQuery is free and would make this exact.
+The numbers below are an **estimate from usage × list price.** There is no billing export, and Logging
+ingestion is not readable with our accounts. Turning on the billing export to BigQuery is free and would
+make this exact. **Update 2026-12-02: BigQuery queries are measured** (see "BigQuery queries", below):
+they are about $15-19 a month, the largest line, not $0.
 
 ## Where the money goes (per month, steady state 11-08 to 11-12)
 
@@ -14,7 +15,7 @@ to BigQuery is free and would make this exact.
 | Artifact Registry | 11.6 GB plex-pipeline + 1.2 GB cloud-run-source-deploy, no cleanup policy | ~$1.2 |
 | Secret Manager | ~15 secrets, ~40k accesses | ~$0.5-1 |
 | BigQuery storage | 1.85 GiB (plex_mirror 1.14) | $0 (10 GiB free) |
-| BigQuery queries | not readable; the largest table is 0.24 GiB | likely $0 (Looker Studio is the unknown) |
+| BigQuery queries | **measured 12-02:** 2.1 TiB in the 30 days to 11-11 | ~$7 (was assumed $0; see below) |
 | Cloud Functions, GCS, Logging | dispatcher every 5 min; screenshots 3 MB, already deleted after 365 days | ~$0 |
 | Picking app (Cloud Run service, since 2026-11-20) | pay per use, working-hours keep-warm ping; ~20k vCPU-s, 1 scheduler job, ~1.5 GB image | ~$1 (estimate; `docs/PICKING_STAGING_APP.md`, "Cost") |
 | **Total** | | **~$18-24** |
@@ -82,13 +83,46 @@ With the four cuts below, about $6-10 a month. Keep this table and `budget_tab.p
 
 ## Not done yet, ranked
 
-1. **Decide "skip" before starting a container** (~$2-5). The dispatcher, or a Plex API check, would
-   do this for Label Design and the probes that skip, instead of paying ~80 s of boot first. The
-   Label Design API trigger (D38) is the same idea.
-2. **Screens job at 1 vCPU / 2 GiB** (~$1.7). Watch for timeouts and running out of memory.
-3. **Artifact Registry cleanup policy** (keep the last ~10 images) and delete the unused
+1. **BigQuery queries** (~$8-13 together; detail in the next section): Looker Studio materialized
+   views or longer freshness ($3-6), hub build sampling ($1.5-3), watchdog reading small tables
+   ($1.5-2.5), dispatcher one query per tick ($1.5).
+2. ~~Decide "skip" before starting a container~~ **Dropped 2026-12-02 after measuring:** Label Design's
+   skipped runs (508 of 558 in 14 days, ~100 s each at 1 vCPU / 512 MiB) cost about $2 a month in all, and
+   each still runs the Plex API trigger and feeds the watchdog's `odbc_connect` / `odbc_vs_plex` checks.
+   A safe gate (API check, forced runs after each ODBC refresh and hourly) would save ~$1.
+3. **Screens job at 1 vCPU / 2 GiB** (~$1.7). Watch for timeouts and running out of memory.
+4. **Artifact Registry cleanup policy** (keep the last ~10 images) and delete the unused
    `cloud-run-source-deploy` repository (~$1.1).
-4. **Watchdog hourly at night on weekdays too** (~$0.4).
+5. **Watchdog hourly at night on weekdays too** (~$0.4).
+
+## BigQuery queries (measured 2026-12-02)
+
+Sources, both readable by claude-readonly: Cloud Monitoring `bigquery.googleapis.com/query/scanned_bytes_billed`
+(daily totals) and the BigQuery data-access audit logs (every billed job, its principal and SQL).
+`INFORMATION_SCHEMA.JOBS_BY_PROJECT` is not readable (needs `bigquery.jobs.listAll`; claude-operator lacks it
+too). Re-run: `python scripts/bq_cost_audit.py --days 7`.
+
+- **Volume:** about 10 GiB a day before go-live, 100-400 GiB a day since. 2.14 TiB in the 30 days to 11-11
+  (~$7), 4.0 TiB a month for 11-12 to 12-01 (~$19); the 7 days to 12-02 were 773 GiB (3.4 TiB a month, ~$15).
+  On-demand: the first TiB a month is free (per billing account), then $6.25 per TiB, so a GiB saved is
+  worth ~$0.006.
+- **Storage:** 2.03 GiB (plex_mirror 1.14, PlexProd 0.28, PlexTest 0.28, Backups 0.24): free.
+
+| System (7 days to 12-02) | GiB a week | $ a month (marginal) | Jobs | Notes |
+|---|---|---|---|---|
+| Looker Studio (bizops@ credentials) | 243 | ~$6.5 | 1,497 | scorecard tiles on VoxScorecardsLive `vw_sc_*`; each tile re-runs the views, ~11 GiB a week per tile |
+| Hub builds (`snapshot_data.py`, runs as Emilio) | 174 | ~$4.6 (3 builds that week) | 1,326 | 50-62 GiB per build: `SELECT * ... LIMIT 25` on every view runs it in full; raw tables too |
+| Watchdog, screens and alerts | 125 | ~$3.3 | 2,516 | `odbc_vs_plex` on `data_freshness` 45 GiB; Label Design coverage dedupe counts 49 GiB |
+| Dispatcher (every 5 min) | 80 | ~$2.1 | 7,940 | 4 queries a tick, all billed the 10 MiB minimum |
+| Jennilyn (console, plex_mirror) | 48 | ~$1.3 | 764 | |
+| Label Design push | 42 | ~$1.1 | 178 | `label_design_report` read in full several times a push |
+| ETL bookkeeping | 32 | ~$0.8 | 2,554 | probe_log / job_run_log reads at the 10 MiB minimum |
+| Scheduled queries | 22 | ~$0.6 | 62 | Jennilyn's `vw_approaching_msl_with_held` rebuild 17.6 GiB |
+
+Levers (none done yet): materialize the scorecard views Looker reads, or raise the report's data
+freshness; sample raw tables in the hub build with the free table-read API (tables cost nothing to
+list; only views need a query); have the watchdog read a small freshness table the ETL writes instead of
+the `data_freshness` view; one dispatcher query per tick.
 
 ## Evidence (read-only)
 

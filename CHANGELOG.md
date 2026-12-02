@@ -14,6 +14,17 @@ infrastructure, or a deployed report gets a matching entry here, added in
 the same commit. Pure doc-typo fixes and this file's own housekeeping
 don't need an entry.
 
+## 2026-12-02 - Budget: BigQuery queries measured (~$15-19 a month, the largest line)
+
+### Changed
+- **Budget tab and `docs/COST_ANALYSIS.md`:** BigQuery queries were assumed $0; measured with Cloud Monitoring
+  bytes billed and the BigQuery audit logs (new `scripts/bq_cost_audit.py`, read-only) they are 3.4-4.0 TiB a
+  month since 11-12 (2.1 TiB before), about $15-19 after the free TiB. By system (7 days): Looker Studio 243
+  GiB, hub builds 174 (50-62 GiB each), watchdog/screens 125, dispatcher 80 (all at the 10 MiB minimum),
+  Jennilyn 48, Label Design push 42. Four BigQuery levers ranked first (~$8-13 together). The Label Design
+  "skip before the container starts" item was dropped after measuring (~$2 a month in all; its skipped runs
+  still run the API trigger and feed the watchdog).
+
 ## 2026-12-02 - Sales orders jobs get 1 GiB (headroom)
 
 ### Changed

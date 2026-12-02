@@ -81,6 +81,15 @@
 -- how current that data is (ODBC: newest change delivered; live: when the screens were
 -- read). Terraform defines that view. The query below is the report itself, unchanged;
 -- its ORDER BY no longer guarantees row order (sort in the reader).
+--
+-- MANUAL REVENUE-DATE DEVIATIONS (2026-12-02, Jennilyn): revenue is dated by the
+-- shipment (REV-02), but an invoice listed in revenue_date_deviation below counts on
+-- its revenue_date instead. INV0000433 (SH00543) and INV0000437 (SH00553) shipped
+-- 12-01; accounting re-dated both invoices to 11-30, and Jennilyn asked to count them
+-- in November while the team backdates the shippers. A deviation only ever moves a
+-- line EARLIER than its ship date, so once a shipper is backdated it changes nothing
+-- and the entry can be deleted. ship_date then holds the date revenue counts on; the
+-- revenue_date_deviation column says which lines moved and from what date.
 
 SELECT __b.*, __src.data_as_of, __src.data_label
 FROM (
@@ -196,14 +205,33 @@ LEFT JOIN `{gcp_project}.{dataset}.raw_Part_v_Part_Group` pgrp
   ON SAFE_CAST(p.Part_Group_Key AS INT64) = SAFE_CAST(pgrp.Part_Group_Key AS INT64)
 
 WHERE SAFE_CAST(ss.Shipped AS INT64) = 1
+),
+
+revenue_date_deviation AS (
+  -- Business rule REV-04 (docs/hub/business_rules.json). Delete an entry once its shipper is backdated.
+  SELECT * FROM UNNEST([
+    STRUCT('INV0000433' AS invoice_no, DATE '2026-11-30' AS revenue_date,
+           'Jennilyn 2026-12-02: invoice re-dated to 11-30, count in November' AS reason),
+    STRUCT('INV0000437', DATE '2026-11-30',
+           'Jennilyn 2026-12-02: invoice re-dated to 11-30, count in November')
+  ])
 )
 
-SELECT * EXCEPT (data_source), data_source FROM (
+SELECT
+  u.* EXCEPT (data_source)
+    REPLACE (IF(dev.revenue_date < u.ship_date, dev.revenue_date, u.ship_date) AS ship_date),
+  IF(dev.revenue_date < u.ship_date,
+     FORMAT('Shipped %t, counted %t. %s', u.ship_date, dev.revenue_date, dev.reason),
+     CAST(NULL AS STRING))                              AS revenue_date_deviation,
+  u.data_source
+FROM (
   SELECT o.* FROM odbc_lines AS o CROSS JOIN live_switch AS sw WHERE NOT sw.use_live
   UNION ALL
   SELECT v.* FROM live_lines AS v CROSS JOIN live_switch AS sw WHERE sw.use_live
-)
-ORDER BY invoice_date DESC
+) AS u
+LEFT JOIN revenue_date_deviation AS dev
+  ON dev.invoice_no = u.invoice_no
+ORDER BY u.invoice_date DESC
 ) AS __b
 LEFT JOIN (
   SELECT f.data_source, f.data_as_of, f.data_label

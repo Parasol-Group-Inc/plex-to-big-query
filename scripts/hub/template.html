@@ -728,11 +728,14 @@ function dataFor(name) {
       if (raw) return `<details class="env"><summary>${nm} ${rowsPill(raw.rows)} <span class="tag">changed ${esc(raw.modified)}</span></summary></details>`;
       if (!v) return `<details class="env"><summary>${nm} <span class="pill none">not in ${esc(env)}</span></summary></details>`;
       if (v.error) return `<details class="env" open><summary>${nm} <span class="pill bad">query failed</span></summary><div class="note" style="margin-top:10px">${esc(v.error)}</div></details>`;
+      if (v.sampled === false) return `<details class="env" ${i ? "" : "open"}><summary>${nm} <span class="tag">${v.columns.length} cols</span> <span class="tag">not sampled</span></summary>` +
+        `<p style="font-size:13px;margin:8px 0 6px">Columns: ${v.columns.map(c => `<code>${esc(c)}</code>`).join(" ")}</p>` +
+        `<p style="font-size:12px;color:var(--muted);margin:0">The hub is documentation and does not query views (a read runs and bills the whole view). To see rows: <code>SELECT * FROM \`voxdatalake.${esc(env)}.${esc(name)}\` LIMIT 25</code> in BigQuery.</p></details>`;
       return `<details class="env" ${i ? "" : "open"}><summary>${nm} ${rowsPill(v.rows)} <span class="tag">${v.columns.length} cols</span></summary>` +
         (v.sample.length ? `<div class="tbl-wrap"><table class="data">${tbl(v.columns.map((c, j) => [j, c]), v.sample)}</table></div><p style="font-size:12px;color:var(--muted);margin:6px 0 0">First ${v.sample.length} of ${Number(v.rows).toLocaleString("en-US")} rows, in no particular order.</p>` : `<div class="empty">The view returns no rows.</div>`) + `</details>`;
     }).join("");
 }
-const countsFor = name => ENVS.map(env => { const e = SNAP.envs[env], x = e.views[name] || e.raw[name]; return `<span class="tag">${esc(ENV_LABEL[env] || env)}: ${x ? (x.error ? "error" : Number(x.rows).toLocaleString("en-US")) : "—"}</span>`; }).join(" ");
+const countsFor = name => ENVS.map(env => { const e = SNAP.envs[env], x = e.views[name] || e.raw[name]; return `<span class="tag">${esc(ENV_LABEL[env] || env)}: ${x ? (x.error ? "error" : x.rows == null ? "not counted" : Number(x.rows).toLocaleString("en-US")) : "—"}</span>`; }).join(" ");
 function renderBoard() {
   $("#vb-lede").innerHTML = `The Looker Studio scorecard as it looked on 31 Jul 2026, with the chart-level audit from the Lineage Navigator (<code>score-card-reference/vox_scorecard_navigator.html</code>). The numbers are a picture of that day, not live data. Click a figure for its Looker source and audit verdict, then the Plex tile and view that replace it.`;
   const stage = (name, key, act, goal, pct, yday, toGoal) => `<div class="stage"><b>${name}</b>
@@ -758,11 +761,13 @@ function renderBoard() {
 const EXP = {};  // the Looker value each figure shows, read off the board markup
 const bstate = { mode: "exp", env: ENVS[0] || "PlexProd" };
 try { Object.assign(bstate, JSON.parse(localStorage.getItem("hub-board") || "{}")); } catch (e) {}
-if (!ENVS.includes(bstate.env)) bstate.env = ENVS[0] || "PlexProd";
+// figures are measured in Prod only since 2026-12-02 (snapshot_data.py FIGURE_ENV)
+const FIG_ENVS = ENVS.filter(e => Object.keys((SNAP.envs[e] || {}).figures || {}).length);
+if (!FIG_ENVS.includes(bstate.env)) bstate.env = FIG_ENVS[0] || ENVS[0] || "PlexProd";
 function boardTools() {
   const seg = (k, opts) => `<span class="seg" data-seg="${k}">${opts.map(([v, l]) => `<button data-v="${v}" aria-pressed="${bstate[k] === v}">${l}</button>`).join("")}</span>`;
   $("#vb-tools").innerHTML = seg("mode", [["exp", "Expected value"], ["cur", "Current value"]]) +
-    (bstate.mode === "cur" ? seg("env", ENVS.map(e => [e, ENV_LABEL[e] || e])) : "") +
+    (bstate.mode === "cur" && FIG_ENVS.length > 1 ? seg("env", FIG_ENVS.map(e => [e, ENV_LABEL[e] || e])) : "") +
     `<span class="count">${bstate.mode === "exp" ? "Looker Studio, 31 Jul 2026" : ENVS.length ? `${esc(bstate.env)} report views, snapshot ${esc(snapAt)}` : "no snapshot in this build"}</span>`;
   document.querySelector("#s-board .vb").classList.toggle("cur", bstate.mode === "cur");
 }
@@ -796,7 +801,7 @@ function figModal(f) {
   const values = () => `<p class="lede">Expected is what Looker Studio showed on 31 Jul 2026. Current is the same figure computed from our report views at the snapshot (${esc(snapAt || "none in this build")}). Test reads the Plex test host, so its numbers prove the query, not the business.</p>` +
     `<div class="tbl-wrap"><table>${tbl([["w", "Where"], ["v", "Value", "", v => v], ["x", "Detail"]], [
       { w: "Expected (Looker)", v: `<b>${esc(EXP[f.id] || "—")}</b>`, x: f.source || "" },
-      ...ENVS.map(env => { const n = figNow(f.id, env); return { w: `Current · ${ENV_LABEL[env] || env}`, v: n.err ? `<span class="pill bad">n/a</span>` : `<b>${esc(n.text)}</b>`, x: n.err || n.extra || "" }; }),
+      ...FIG_ENVS.map(env => { const n = figNow(f.id, env); return { w: `Current · ${ENV_LABEL[env] || env}`, v: n.err ? `<span class="pill bad">n/a</span>` : `<b>${esc(n.text)}</b>`, x: n.err || n.extra || "" }; }),
     ])}</table></div>` +
     (spec.note ? `<div class="callout why" style="margin-top:12px"><b class="l">How the current value is computed</b>${esc(spec.note)}</div>` : "") +
     (spec.view ? `<div class="links" style="margin:12px 0">${viewLink(spec.view)}</div>` : "") +
@@ -1013,7 +1018,7 @@ function pipelineModal(p) {
 }
 function pipeData(p) {
   if (!ENVS.length) return dataFor("");
-  const cnt = (env, n) => { const e = SNAP.envs[env], x = e.views[n] || e.raw[n]; return x ? (x.error ? `<span class="pill bad" title="${esc(x.error)}">error</span>` : Number(x.rows).toLocaleString("en-US")) : "—"; };
+  const cnt = (env, n) => { const e = SNAP.envs[env], x = e.views[n] || e.raw[n]; return x ? (x.error ? `<span class="pill bad" title="${esc(x.error)}">error</span>` : x.rows == null ? "—" : Number(x.rows).toLocaleString("en-US")) : "—"; };
   const rows = [...p.views.map(n => ({ k: "report", n })), ...p.tables.map(n => ({ k: "table", n }))]
     .map(x => ({ ...x, ...Object.fromEntries(ENVS.map(e => [e, cnt(e, x.n)])), mod: (SNAP.envs[ENVS[0]].raw[x.n] || {}).modified || "" }));
   const jobs = new Set(jobsFor(p.name).map(j => j.job));

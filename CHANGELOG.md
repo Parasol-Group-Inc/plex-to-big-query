@@ -14,6 +14,16 @@ infrastructure, or a deployed report gets a matching entry here, added in
 the same commit. Pure doc-typo fixes and this file's own housekeeping
 don't need an entry.
 
+## 2026-12-02 - Hub build: ~0 GiB instead of 50-62 GiB per build
+
+### Changed
+- **`scripts/hub/snapshot_data.py` no longer queries views** (each `SELECT * ... LIMIT 25` and `COUNT(*)` ran the
+  whole view, in both datasets): view columns come from table metadata, raw-table counts from `__TABLES__`.
+  Scorecard figures are measured in PlexProd only and carried over for 24 h; business-rule measures for 7 days;
+  every query is capped at 2 GiB billed; `--refresh` forces both. Measured: refresh run 18.6 GiB (was ~62), rebuild
+  within the TTLs 0.02 GiB. The page's Data tab shows view columns and the query to run ("not sampled"); the
+  Scorecard view offers only environments with figure values. Page 6.5 MB -> 5.7 MB.
+
 ## 2026-12-02 - Budget: BigQuery queries measured (~$15-19 a month, the largest line)
 
 ### Changed

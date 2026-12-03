@@ -58,7 +58,7 @@
       <td><span data-check>{% if m.covered %}<span class="pill s-Done">Covered{% if m.over %} · {{ m.over|q }} over{% endif %}</span>{% else %}<span class="pill s-short">Short {{ (m.need - m.planned_qty)|q }}</span>{% endif %}</span>
         <div class="small" data-notes style="margin-top:4px">{% if m.lot_count >= 3 %}<span class="pill s-short">Uses {{ m.lot_count }} lots</span> {% endif %}{% if m.no_lot %}<span class="muted">No lot on {{ m.no_lot }}: expiry not checked</span>{% endif %}</div></td>
     </tr>
-    {% else %}<tr><td colspan="7" class="muted">Plex has no active BOM lines for {{ job.partNumber }}.</td></tr>{% endfor %}</tbody>
+    {% else %}<tr><td colspan="7"><div class="note">Nothing to pick: Plex has no active BOM lines for {{ job.partNumber }}, so the app cannot tell which materials this job needs. Check the part's BOM in Plex (it may be inactive or not set up yet), then look the job up again.</div></td></tr>{% endfor %}</tbody>
   </table>
   {% for m in mats %}{% if not m.covered %}<div class="note" style="border-radius:0;display:flex;gap:12px;align-items:center;flex-wrap:wrap" data-banner>
     <span class="grow"><strong>{{ 'Unit mismatch on' if m.mismatch else 'Short on' }} {{ m.part_no }}:</strong>
@@ -71,7 +71,7 @@
   <div class="muted small grow" style="max-width:760px">Suggested only: status OK or Released, not past best-by / use-by, not on another open pick, not at a line, not in a Retains or Quality Holding location, and not in the excluded locations (Admin). Oldest first: an older lot that cannot cover the need is used up first, then the smallest container or pallet that covers the rest. Not in Retains, Quality Holding, Sample Room or Quarantine. Every short line needs Pick partial or Leave off; a line you pick partial is approved short in your name and the picker sees it.</div>
   <a class="btn ghost" href="{{ url_for('board') }}">Cancel</a>
   <span class="muted small" id="undecided" style="display:none">Choose Pick partial or Leave off for each short line</span>
-  <button type="submit" id="create">Create pick</button>
+  <button type="submit" id="create" {{ 'disabled' if not mats }}>Create pick</button>
 </div>
 </form>
 <script>
@@ -113,7 +113,7 @@
     if(!tr.dataset.checkHtml)tr.dataset.checkHtml=cell.innerHTML;
     var undecided=tr.dataset.short==='1'&&!tr.querySelector('[data-choice]').value;
     cell.innerHTML=(cb.checked||undecided)?tr.dataset.checkHtml:'<span class="pill s-Not-started">Left off</span>';}
-  function gate(){var open=[].some.call(f.querySelectorAll('tr[data-short="1"]'),function(tr){return !tr.querySelector('[data-choice]').value;});
+  function gate(){if(!f.querySelector('tr[data-line]'))return;var open=[].some.call(f.querySelectorAll('tr[data-short="1"]'),function(tr){return !tr.querySelector('[data-choice]').value;});
     document.getElementById('create').disabled=open;document.getElementById('undecided').style.display=open?'inline':'none';}
   f.addEventListener('click',function(e){var b=e.target.closest('[data-partial],[data-leaveoff]');if(!b)return;
     choose(b.dataset.partial||b.dataset.leaveoff,b.dataset.partial?'partial':'off');});

@@ -31,7 +31,10 @@ don't need an entry.
 - **Create pick** (decisions 2, 3, 5): a short line starts undecided and Create pick stays disabled until each has
   Pick partial or Leave off (the server refuses too); a line notes "No lot on N: expiry not checked" and warns "Uses N
   lots" at 3 or more; an unticked line says "Left off", not "Covered".
-- Tests: the two tests of the old order replaced by `test_decision1/3/4/5/6_*` (36 pass).
+- **Flagged items fixed:** the board's "…" menu opens over the table instead of being cut off; Leave off / put back
+  on and picker Hide / Show confirm; a job with no BOM explains why there is nothing to pick and Create pick is off.
+- Tests: the two tests of the old order replaced by `test_decision1/3/4/5/6_*`, plus `test_leave_off_and_hide_say_so`
+  (37 pass).
 ## 2026-12-03 - Picking tracker: last-seen screens while the app starts
 
 ### Added

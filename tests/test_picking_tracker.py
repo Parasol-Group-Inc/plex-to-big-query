@@ -549,3 +549,16 @@ def test_decision5_a_short_line_needs_an_explicit_choice(client):
     r = create(client, tok, short_2="off")               # Leave off: saved without the labels line
     (pid, p), = client.mod.store.picks.items()
     assert not p["items"][2]["include"] and not p["items"][2]["approved_short"]
+
+
+def test_leave_off_and_hide_say_so(client):
+    # 12-03 flagged items: these two saved without a message.
+    tok = token(client, "/new?job=897")
+    create(client, tok)
+    (pid, p), = client.mod.store.picks.items()
+    r = client.post(f"/picks/{pid}/items/0/leave_off", data={"csrf": tok, "off": "1"}, follow_redirects=True)
+    assert "left off this pick: its containers are free for other picks" in r.get_data(as_text=True)
+    r = client.post(f"/picks/{pid}/items/0/leave_off", data={"csrf": tok, "off": "0"}, follow_redirects=True)
+    assert "is back on this pick" in r.get_data(as_text=True)
+    r = client.post("/admin/picker", data={"csrf": tok, "id": "e-marian", "active": "0"}, follow_redirects=True)
+    assert "is hidden from the tablet" in r.get_data(as_text=True)

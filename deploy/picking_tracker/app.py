@@ -798,7 +798,8 @@ def item_leave_off(pid, n):
     if held:
         flash(f"Not put back on. {held_message(held)}", "error")
         return redirect(request.form.get("next") or url_for("pick_detail", pid=pid))
-    _write(lambda: store.add(pid, "item_leave_off", {"off": off}, actor=who(), item=n))
+    if _write(lambda: store.add(pid, "item_leave_off", {"off": off}, actor=who(), item=n)):
+        flash(f"{it['part_no']} {'left off this pick: its containers are free for other picks' if off else 'is back on this pick'}.", "ok")
     return redirect(request.form.get("next") or url_for("pick_detail", pid=pid))
 
 
@@ -1188,9 +1189,10 @@ def admin_picker():
     if not pp:
         abort(400)
     active = request.form.get("active", "1") == "1"
-    _write(lambda: store.add(tracker.CONFIG_PICK, "config", {"list": "picker", "key": pp["id"], "active": active,
-                                                            "value": {"name": pp["name"], "source": _form("source") or "Other"}},
-                             actor=who()))
+    if _write(lambda: store.add(tracker.CONFIG_PICK, "config", {"list": "picker", "key": pp["id"], "active": active,
+                                                               "value": {"name": pp["name"], "source": _form("source") or "Other"}},
+                                actor=who())):
+        flash(f"{pp['name']} {'is shown on the tablet again' if active else 'is hidden from the tablet and the picker lists'}.", "ok")
     return redirect(url_for("admin"))
 
 

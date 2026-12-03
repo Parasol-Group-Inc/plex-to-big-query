@@ -153,6 +153,19 @@ window.voxToast=(function(){
 })();
 </script>
 <script>
+// Row menus ("…" on the board) open over everything: placed against the window, not inside the scrolling table that
+// cut them off (12-03 flagged item); upward when there is no room below.
+document.addEventListener('toggle',function(e){
+  var d=e.target;if(!d.matches||!d.matches('details[data-menu]')||!d.open)return;
+  var box=d.querySelector(':scope>div'),r=d.querySelector('summary').getBoundingClientRect();if(!box)return;
+  box.style.position='fixed';box.style.right=Math.max(8,innerWidth-r.right)+'px';box.style.left='auto';
+  box.style.top='auto';box.style.bottom='auto';
+  var below=innerHeight-r.bottom;
+  if(below<box.offsetHeight+16&&r.top>below)box.style.bottom=(innerHeight-r.top+4)+'px';else box.style.top=(r.bottom+4)+'px';
+},true);
+window.addEventListener('scroll',function(){document.querySelectorAll('details[data-menu][open]').forEach(function(d){d.open=false});},{passive:true});
+</script>
+<script>
 // Last-seen screens (sw.js, since 2026-12-03). A copy shown while the app starts is marked data-cached: nothing on it
 // can be clicked, and it reloads as soon as the app answers. Otherwise register the worker (it keeps the copies).
 (function(){

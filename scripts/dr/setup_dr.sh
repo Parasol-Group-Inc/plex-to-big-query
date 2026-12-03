@@ -54,12 +54,18 @@ gcloud services enable bigquery.googleapis.com bigquerydatatransfer.googleapis.c
   cloudscheduler.googleapis.com artifactregistry.googleapis.com iam.googleapis.com --project="$DR"
 
 step "2. Deletion liens"
+# REST, not `gcloud alpha resource-manager liens`: the alpha component is often not installed and
+# gcloud then waits on a hidden install prompt (12-03, the first run stopped here).
+TOKEN=$(gcloud auth print-access-token)
 for p in "$SRC" "$DR"; do
-  if gcloud alpha resource-manager liens list --project="$p" --format='value(reason)' 2>/dev/null | grep -q "DR lien"; then
+  if curl -s -H "Authorization: Bearer $TOKEN" \
+       "https://cloudresourcemanager.googleapis.com/v1/liens?parent=projects/${p}" | grep -q "DR lien"; then
     echo "lien already on $p"
   else
-    gcloud alpha resource-manager liens create --project="$p" --restrictions=resourcemanager.projects.delete \
-      --reason="DR lien: holds data or its only off-project copy (docs/DISASTER_RECOVERY.md)" --origin=plex-to-big-query
+    curl -s -f -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+      "https://cloudresourcemanager.googleapis.com/v1/liens" \
+      -d "{\"parent\":\"projects/${p}\",\"restrictions\":[\"resourcemanager.projects.delete\"],\"reason\":\"DR lien: holds data or its only off-project copy (docs/DISASTER_RECOVERY.md)\",\"origin\":\"plex-to-big-query\"}" \
+      >/dev/null && echo "lien added on $p" || echo "WARN: could not add the lien on $p (needs resourcemanager.projects.updateLiens)"
   fi
 done
 

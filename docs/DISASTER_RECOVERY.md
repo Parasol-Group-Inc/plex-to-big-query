@@ -58,7 +58,7 @@ an Owner: `./scripts/dr/setup_dr.sh` (safe to re-run; reads only, never changes 
 (and no key from it) can write to or delete the copies.
 
 **Deletion liens** on both projects: `gcloud projects delete` fails until an Owner removes the lien
-(`gcloud alpha resource-manager liens list --project=...`). An accidental or malicious project
+(list: `curl -H "Authorization: Bearer $(gcloud auth print-access-token)" "https://cloudresourcemanager.googleapis.com/v1/liens?parent=projects/<id>"`). An accidental or malicious project
 delete is the scenario this whole section exists for.
 
 **Watched:** the watchdog's `dr_copy` check (needs `dr_project = "voxdatalake-dr"` in tfvars) mails

@@ -21,6 +21,19 @@ don't need an entry.
 
 
 
+
+## 2026-12-03 - Picking tracker: fail-safe (logs, daily backup, undo)
+
+### Added
+- **Undo for us, not in the app:** `scripts/picking_admin.py` (history / show / void / restore / restart). A `void`
+  event names earlier events; `tracker.active` makes the app (and `PlexOps.picks_done`) skip them; nothing is deleted.
+  Tests `test_admin_void_undoes_a_creator_action_and_keeps_the_rows`, `test_void_also_undoes_admin_config` (41 pass);
+  dry-run of `restore` on a real TEST pick (job 5777) shows the state before and after.
+- **A log line per change** (`pick event <kind>` with event id, pick, actor, picker) and the tick path now logs write
+  failures like the rest.
+- Terraform: `backup_pick_events_daily` (snapshot 00:30 MT, 35 days); log metric `picking_app_write_failures` +
+  alert "Picking app could not save a change" (ops email). `picks_done` skips voided events (same 13 rows today).
+- docs/PICKING_TRACKER.md "Fail-safe".
 ## 2026-12-03 - Picking tracker: Plex PROD / TEST banner with the copy refresh time
 
 ### Added

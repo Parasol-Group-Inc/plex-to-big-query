@@ -896,6 +896,7 @@ def select(pid, n):
     try:
         store.add(pid, "select", {"serials": serials, "locs": locs}, actor=who(), picker=_tablet_picker(), item=n)
     except Exception as e:  # noqa: BLE001
+        app.logger.error("pick event write failed: %s", e)        # the write-failure alert watches this line
         return {"ok": False, "error": f"Not saved: {e}"}, 500
     return {"ok": True, "v": store.version}
 

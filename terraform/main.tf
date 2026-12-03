@@ -6993,6 +6993,62 @@ resource "google_bigquery_table" "pick_events" {
   ])
 }
 
+# ── Picking app fail-safe (2026-12-03, docs/PICKING_TRACKER.md "Fail-safe") ──────────
+# Daily snapshot of the picking record, kept 35 days, on top of time travel (7 days), the weekly snapshot (90 days)
+# and the weekly off-project copy (voxdatalake-dr). 07:30 UTC = 00:30 MT, after the day's picking.
+resource "google_bigquery_data_transfer_config" "backup_pick_events_daily" {
+  display_name         = "backup_pick_events_daily"
+  location             = "US"
+  data_source_id       = "scheduled_query"
+  schedule             = "every day 07:30"
+  service_account_name = google_service_account.etl.email
+  params = {
+    query = <<-SQL
+      EXECUTE IMMEDIATE FORMAT("""
+        CREATE SNAPSHOT TABLE IF NOT EXISTS `voxdatalake.Backups.PlexOps__pick_events_daily_%s`
+        CLONE `voxdatalake.PlexOps.pick_events`
+        OPTIONS (expiration_timestamp = TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL 35 DAY))""",
+        FORMAT_DATE('%Y%m%d', CURRENT_DATE('America/Denver')));
+    SQL
+  }
+}
+
+# Email when the picking app could not save a change (the floor would see "Not saved"): BigQuery refused or timed out.
+resource "google_logging_metric" "picking_write_failures" {
+  name   = "picking_app_write_failures"
+  filter = "resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"picking-app\" AND textPayload:\"pick event write failed\""
+  metric_descriptor {
+    metric_kind = "DELTA"
+    value_type  = "INT64"
+  }
+}
+
+resource "google_monitoring_alert_policy" "picking_write_failures" {
+  display_name          = "Picking app could not save a change"
+  combiner              = "OR"
+  notification_channels = [google_monitoring_notification_channel.ops_email.id]
+  documentation {
+    content = "picking-app failed to write to PlexOps.pick_events: a creator or picker saw 'Not saved'. Check the service logs (\"pick event write failed\") and BigQuery. docs/PICKING_TRACKER.md, \"Fail-safe\"."
+  }
+  conditions {
+    display_name = "pick event write failures"
+    condition_threshold {
+      filter          = "metric.type=\"logging.googleapis.com/user/${google_logging_metric.picking_write_failures.name}\" AND resource.type=\"cloud_run_revision\""
+      comparison      = "COMPARISON_GT"
+      threshold_value = 0
+      duration        = "0s"
+      aggregations {
+        alignment_period     = "300s"
+        per_series_aligner   = "ALIGN_SUM"
+        cross_series_reducer = "REDUCE_SUM"
+      }
+    }
+  }
+  alert_strategy {
+    auto_close = "86400s"
+  }
+}
+
 # ── Picking app shift hours (Jennilyn 12-03, decision 7) ─────────────────────────
 # One instance of picking-app is kept running on weekdays 5:30 AM - 3:30 PM Mountain, so the floor never waits for a
 # cold start (6.3 s of blank page measured 12-03). Outside those hours it scales to zero as before (the list screens
@@ -7076,16 +7132,25 @@ resource "google_bigquery_table" "picks_done_view" {
   view {
     use_legacy_sql = false
     query          = <<-SQL
-      WITH created AS (
+      WITH voided AS (   -- admin fail-safe (scripts/picking_admin.py): void events undo earlier events
+        SELECT id FROM `${google_bigquery_table.pick_events.project}.${google_bigquery_dataset.ops.dataset_id}.pick_events`,
+          UNNEST(JSON_VALUE_ARRAY(data, '$.event_ids')) AS id
+        WHERE kind = 'void'
+      ),
+      events AS (
+        SELECT * FROM `${google_bigquery_table.pick_events.project}.${google_bigquery_dataset.ops.dataset_id}.pick_events`
+        WHERE kind != 'void' AND event_id NOT IN (SELECT id FROM voided)
+      ),
+      created AS (
         SELECT pick_id, event_at AS created_at, actor AS created_by,
                JSON_VALUE(data, '$.job_no') AS job_no, JSON_VALUE(data, '$.part_no') AS job_part_no,
                JSON_VALUE(data, '$.name') AS pick_name, JSON_VALUE(data, '$.area') AS area,
                JSON_VALUE(data, '$.dest') AS destination, env
-        FROM `${google_bigquery_table.pick_events.project}.${google_bigquery_dataset.ops.dataset_id}.pick_events`
+        FROM events
         WHERE kind = 'create'
       ),
       item_last AS (
-        SELECT * FROM `${google_bigquery_table.pick_events.project}.${google_bigquery_dataset.ops.dataset_id}.pick_events`
+        SELECT * FROM events
         WHERE kind IN ('item_done', 'item_short', 'item_reopen')
         QUALIFY ROW_NUMBER() OVER (PARTITION BY pick_id, item ORDER BY event_at DESC) = 1
       )

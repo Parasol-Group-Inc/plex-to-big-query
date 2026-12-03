@@ -374,6 +374,17 @@ ITEM_OPEN, ITEM_DONE, ITEM_SHORT, ITEM_OFF = "open", "done", "short", "left off"
 CONFIG_PICK = "_config"
 
 
+VOID = "void"
+
+
+def active(events: list[dict]) -> list[dict]:
+    """The events that count: every event except `void` events and the events they void (since 2026-12-03, the admin
+    fail-safe scripts/picking_admin.py). Nothing is ever deleted: a mistaken creator action is undone by a void event
+    naming its event_id, written by an admin outside the app; the app folds `active(events)`."""
+    voided = {i for e in events if e.get("kind") == VOID for i in ((e.get("data") or {}).get("event_ids") or [])}
+    return [e for e in events if e.get("kind") != VOID and e.get("event_id") not in voided]
+
+
 def fold(events: list[dict]) -> "OrderedDict[str, dict]":
     """Events (in time order) -> picks by id. Config events (pick_id _config) are skipped here."""
     picks: "OrderedDict[str, dict]" = OrderedDict()

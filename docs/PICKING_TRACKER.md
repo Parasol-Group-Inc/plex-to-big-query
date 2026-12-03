@@ -256,6 +256,33 @@ service itself; applied by an Owner, since setting a service's IAM needs run.ser
 the setting. Check: `curl -H "Authorization: Bearer $(gcloud auth print-access-token)"
 https://run.googleapis.com/v2/projects/voxdatalake/locations/us-central1/services/picking-app` → `scaling`.
 
+### Fail-safe: logs, backups, undo (since 2026-12-03; for Emilio / Claude, not in the app)
+
+Not in Jennilyn's requirements: our plan B if a creator action goes wrong.
+
+| Layer | What it gives | How |
+|---|---|---|
+| Every change is a row | `PlexOps.pick_events` is append-only, with who (`actor`), on which tablet name (`picker`), when, and the event id | The app never updates or deletes a row; `deletion_protection` on the table |
+| A log line per change | Cloud Logging: `pick event <kind>` with `pick_event.{event_id, pick_id, actor, picker, item, env}` | `store.add`; search the service logs by pick or actor |
+| Email when a save fails | "Picking app could not save a change" (Monitoring, ops email) | Log metric `picking_app_write_failures` on "pick event write failed" (every write path logs it) |
+| Undo a creator action | A `void` event names the events to undo; the app and `picks_done` skip them, the originals stay | `scripts/picking_admin.py` (below) |
+| Point in time, the whole table | Time travel 7 days; daily snapshot `Backups.PlexOps__pick_events_daily_<YYYYMMDD>` (35 days); weekly snapshot (90 days); weekly copy in `voxdatalake-dr` (120 days) | Scheduled query `backup_pick_events_daily` (00:30 MT) and the backups of D48 |
+
+**Undo a mistake** (writes impersonate claude-operator; without `--yes` nothing is written):
+```
+python scripts/picking_admin.py history --pick <id>                     # what happened, with event ids
+python scripts/picking_admin.py show --pick <id> --as-of 2026-12-04T09:30
+python scripts/picking_admin.py void --event <event_id> --reason "cancelled by mistake" --yes
+python scripts/picking_admin.py restore --pick <id> --as-of 2026-12-04T09:30 --reason "..." --yes
+python scripts/picking_admin.py restart --yes                           # the app reads the table again
+```
+Admin settings (rules, creators, pickers: `pick_id _config`) are undone the same way. The app reads the table once at
+start, so `restart` (a new revision, same image) is what makes a void take effect; it takes seconds and the list screens
+show their last copy meanwhile. **The whole table back to a time:** `bq cp voxdatalake:PlexOps.pick_events@<ms-epoch>
+voxdatalake:PlexOps.pick_events_restored` (or a daily snapshot), compare, then swap with the app stopped
+(`gcloud run services update picking-app --max-instances=0` is not allowed; set traffic to the move app revision or
+deploy with `PICK_STORE=file` briefly). Ask before doing that: picks made after the time would be lost.
+
 ### Going live (Plex production)
 
 The app stays on Plex TEST until the managers (Nick, Diego) approve. There is **no switch inside the app**, on purpose:

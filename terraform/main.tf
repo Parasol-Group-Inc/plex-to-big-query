@@ -6993,6 +6993,79 @@ resource "google_bigquery_table" "pick_events" {
   ])
 }
 
+# ── Picking app shift hours (Jennilyn 12-03, decision 7) ─────────────────────────
+# One instance of picking-app is kept running on weekdays 5:30 AM - 3:30 PM Mountain, so the floor never waits for a
+# cold start (6.3 s of blank page measured 12-03). Outside those hours it scales to zero as before (the list screens
+# then show their last-seen copy, sw.js). About $4 a month. The "on" job re-applies the setting every hour of the shift,
+# because a redeploy (deploy/picking_tracker/deploy.sh) may reset it. A SERVICE-level minimum: no new revision.
+# The scaler account can only read and update picking-app (custom role, conditional binding) and act as its runtime
+# account (plex-etl-sa), which an update of the service requires.
+resource "google_service_account" "picking_scaler" {
+  account_id   = "picking-scaler"
+  display_name = "Picking app shift hours (sets picking-app's minimum instances)"
+}
+
+resource "google_project_iam_custom_role" "picking_scaler" {
+  role_id     = "pickingAppScaler"
+  title       = "Picking app scaler"
+  description = "Read and update one Cloud Run service's settings (granted only on picking-app, by condition)."
+  permissions = ["run.services.get", "run.services.update", "run.operations.get"]
+}
+
+resource "google_project_iam_member" "picking_scaler" {
+  project = var.gcp_project
+  role    = google_project_iam_custom_role.picking_scaler.name
+  member  = "serviceAccount:${google_service_account.picking_scaler.email}"
+  condition {
+    title      = "picking-app only"
+    expression = "resource.name == \"projects/${var.gcp_project}/locations/${var.gcp_region}/services/picking-app\""
+  }
+}
+
+resource "google_service_account_iam_member" "picking_scaler_acts_as_runtime" {
+  service_account_id = google_service_account.etl.name
+  role               = "roles/iam.serviceAccountUser"
+  member             = "serviceAccount:${google_service_account.picking_scaler.email}"
+}
+
+locals {
+  picking_app_scaling_uri = "https://run.googleapis.com/v2/projects/${var.gcp_project}/locations/${var.gcp_region}/services/picking-app?updateMask=scaling.minInstanceCount"
+}
+
+resource "google_cloud_scheduler_job" "picking_app_shift_on" {
+  name        = "picking-app-shift-on"
+  description = "Keep one picking-app instance running in shift hours (weekdays 5:30 AM - 3:30 PM MT; re-applied hourly). docs/PICKING_TRACKER.md"
+  schedule    = "30 5-14 * * 1-5"
+  time_zone   = "America/Denver"
+  region      = var.gcp_region
+  http_target {
+    http_method = "PATCH"
+    uri         = local.picking_app_scaling_uri
+    body        = base64encode(jsonencode({ scaling = { minInstanceCount = 1 } }))
+    headers     = { "Content-Type" = "application/json" }
+    oauth_token {
+      service_account_email = google_service_account.picking_scaler.email
+    }
+  }
+}
+
+resource "google_cloud_scheduler_job" "picking_app_shift_off" {
+  name        = "picking-app-shift-off"
+  description = "End of shift: picking-app scales to zero again (weekdays 3:30 PM MT). docs/PICKING_TRACKER.md"
+  schedule    = "30 15 * * 1-5"
+  time_zone   = "America/Denver"
+  region      = var.gcp_region
+  http_target {
+    http_method = "PATCH"
+    uri         = local.picking_app_scaling_uri
+    body        = base64encode(jsonencode({ scaling = { minInstanceCount = 0 } }))
+    headers     = { "Content-Type" = "application/json" }
+    oauth_token {
+      service_account_email = google_service_account.picking_scaler.email
+    }
+  }
+}
+
 # One row per material line that was marked done or short: what went where, for which job, by whom.
 resource "google_bigquery_table" "picks_done_view" {
   dataset_id          = google_bigquery_dataset.ops.dataset_id

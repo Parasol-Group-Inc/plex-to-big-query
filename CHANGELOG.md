@@ -17,6 +17,28 @@ don't need an entry.
 
 
 
+
+## 2026-12-03 - Picking tracker: Jennilyn's 12-03 decisions
+
+### Changed
+- **Suggestion order** (`tracker.suggest`, decisions 1, 3, 4): oldest lot first; a lot that cannot cover what is
+  still needed is used up whole (her "use up that two kilos first"); in the lot that covers the rest, the smallest
+  container or pallet that covers it, else the largest first. "Usual pallet" is gone (pallet sizes are not standard);
+  a pallet holding two lots is one unit per lot. Live on Plex TEST: job 3240's product line 9,159 → 1,801; job 127 lids
+  1,612 → 900.
+- **Excluded location groups** (decision 6): + Sample Room (Component Sample Room, Sample Room, SR-A/B …) and
+  Quarantine. Supply Crib, Subcontractor and Bottling Return stay.
+- **Create pick** (decisions 2, 3, 5): a short line starts undecided and Create pick stays disabled until each has
+  Pick partial or Leave off (the server refuses too); a line notes "No lot on N: expiry not checked" and warns "Uses N
+  lots" at 3 or more; an unticked line says "Left off", not "Covered".
+- **Shift hours** (decision 7, Terraform): `picking-app-shift-on` (weekdays 5:30-14:30 MT, hourly) and
+  `picking-app-shift-off` (15:30) set picking-app's service-level minimum instances to 1 / 0 through the Cloud Run API,
+  as the new `picking-scaler` account (custom role `pickingAppScaler`, conditional to picking-app, plus actAs on the
+  runtime account). About $4 a month; no new revision (tested 12-03 with minInstanceCount 0).
+- **Flagged items fixed:** the board's "…" menu opens over the table instead of being cut off; Leave off / put back
+  on and picker Hide / Show confirm; a job with no BOM explains why there is nothing to pick and Create pick is off.
+- Tests: the two tests of the old order replaced by `test_decision1/3/4/5/6_*`, plus `test_leave_off_and_hide_say_so`
+  (37 pass).
 ## 2026-12-03 - Picking tracker: last-seen screens while the app starts
 
 ### Added

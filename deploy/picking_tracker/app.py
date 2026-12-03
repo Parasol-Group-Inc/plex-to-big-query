@@ -384,6 +384,10 @@ def material(m: dict, need: float, lock: dict | None, except_pick: str | None = 
             "describe": f"Unit mismatch: {mismatch}" if mismatch else tracker.describe(cs, plan),
             "mismatch": mismatch, "covered": not mismatch and planned + 1e-9 >= need, "hidden": hidden,
             "lots": sorted({c["lot"] for c in cs if c["serial"] in sel}),
+            # 12-03 decisions 2 and 3: say when a suggestion holds containers with no lot (expiry not checked), and
+            # count the lots it uses (Create pick warns at 3 or more; two is normal when an older lot is used up).
+            "no_lot": sum(1 for c in cs if c["serial"] in sel and not c["lot"]),
+            "lot_count": len(tracker.lots_in(cs, plan)),
             "eligible_lots": sorted({c["lot"] for c in cs if c["eligible"] and c["lot"]})}
 
 
@@ -625,7 +629,7 @@ def new_line():
     r = material({**m, "part_name": part(m["part_id"]).get("name") or ""}, need, lock_from(request.args, i))
     return {"ok": True, "describe": r["describe"], "planned": tracker.fmt(r["planned_qty"]), "eligible": tracker.fmt(r["eligible_qty"]),
             "covered": r["covered"], "over": tracker.fmt(r.get("over") or 0) if r.get("over") else "", "gap": tracker.fmt(max(0, need - r["planned_qty"])), "lots": ", ".join(r["lots"]),
-            "mismatch": r["mismatch"]}
+            "mismatch": r["mismatch"], "no_lot": r["no_lot"], "lot_count": r["lot_count"]}
 
 
 @app.post("/picks")
@@ -647,8 +651,16 @@ def create_pick():
     mats = materials(job, needs, locks)
     me = creator_name(who())
     items = []
+    undecided = []
     for i, m in enumerate(mats):
         include = request.form.get(f"include_{i}") == "1"
+        if not m["covered"]:
+            # 12-03 decision 5: every short line needs an explicit Pick partial or Leave off (the page asks; this is
+            # the backstop for a line that became short after the page was read).
+            choice = request.form.get(f"short_{i}")
+            if choice not in ("partial", "off"):
+                undecided.append(m["part_no"])
+            include = choice == "partial"
         short = include and not m["covered"]
         items.append({"part_id": m["part_id"], "part_no": m["part_no"], "part_name": m["part_name"], "uom": m["uom"],
                       "need": m["need"], "bom_need": lines[i]["need"], "eligible_qty": m["eligible_qty"], "include": include,
@@ -656,6 +668,10 @@ def create_pick():
                       "plan_lps": m.get("plan_lps", {}) if include else {},
                       "describe": m["describe"], "mismatch": m["mismatch"], "approved_short": short,
                       "approved_by": me if short else None, "available_qty": m["planned_qty"]})
+    if undecided:
+        flash("Choose Pick partial or Leave off for each short material before creating the pick: "
+              + ", ".join(undecided) + ".", "error")
+        return redirect(url_for("new_pick", job=job["jobNumber"]))
     dest = _form("dest") or None
     if not dest:          # audit 12-02: the form marks it required; the server did not check
         flash("Choose where the material goes (destination) before creating the pick.", "error")
@@ -782,7 +798,8 @@ def item_leave_off(pid, n):
     if held:
         flash(f"Not put back on. {held_message(held)}", "error")
         return redirect(request.form.get("next") or url_for("pick_detail", pid=pid))
-    _write(lambda: store.add(pid, "item_leave_off", {"off": off}, actor=who(), item=n))
+    if _write(lambda: store.add(pid, "item_leave_off", {"off": off}, actor=who(), item=n)):
+        flash(f"{it['part_no']} {'left off this pick: its containers are free for other picks' if off else 'is back on this pick'}.", "ok")
     return redirect(request.form.get("next") or url_for("pick_detail", pid=pid))
 
 
@@ -1172,9 +1189,10 @@ def admin_picker():
     if not pp:
         abort(400)
     active = request.form.get("active", "1") == "1"
-    _write(lambda: store.add(tracker.CONFIG_PICK, "config", {"list": "picker", "key": pp["id"], "active": active,
-                                                            "value": {"name": pp["name"], "source": _form("source") or "Other"}},
-                             actor=who()))
+    if _write(lambda: store.add(tracker.CONFIG_PICK, "config", {"list": "picker", "key": pp["id"], "active": active,
+                                                               "value": {"name": pp["name"], "source": _form("source") or "Other"}},
+                                actor=who())):
+        flash(f"{pp['name']} {'is shown on the tablet again' if active else 'is hidden from the tablet and the picker lists'}.", "ok")
     return redirect(url_for("admin"))
 
 

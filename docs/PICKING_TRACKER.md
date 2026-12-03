@@ -116,14 +116,16 @@ The three views were checked in TEST's SQL screen on 12-01. Until the part_routi
 location-group rule is skipped (the name rules still apply), the job set shows "—", and `/health` says
 `location_groups: false`.
 
-## The rules (defaults = her doc; change them on the Admin page)
+## The rules (defaults = her doc and her 12-03 decisions; change them on the Admin page)
 
 Eligible only if every check passes. Otherwise the container is hidden, and counted under "not eligible" with
 its reason:
 
 1. **Status OK or Released.** Hold, Lot Hold, Quarantine and Allocated are out.
 2. **Not a workcenter location** (Type = Workcenter: any line, Roll Compaction).
-3. **Not in location group Retains or Quality Holding** (R5-1 … R8-4, Receiving Inspection ...).
+3. **Not in location group Retains, Quality Holding, Sample Room or Quarantine** (R5-1 … R8-4, Receiving Inspection,
+   Component Sample Room, Sample Room, SR-A/B …, the 205 Quarantine locations). Sample Room and Quarantine since 12-03
+   (decision 6); Supply Crib, Subcontractor and Bottling Return stay eligible on purpose.
 4. **Not named** R and D, Receiving, Receiving Dock, Receiving Inspection, Reefer Truck, Quarantine Labels,
    Inspection Samples Room, Warehouse Office, WIP - CSR, `z**DO NOT USE**`, Pre-Weigh Waste or Pre-Weigh
    Returns (the exact Plex names; her open question).
@@ -132,16 +134,21 @@ its reason:
 7. **Not on another open pick.**
 8. **Matches the line's lock**, if any: a specific lot, or expiring on or after a date.
 
-**Order** (`suggest`):
-1. **One lot when it can cover the need.** Take the oldest lot that covers the need on its own, after the
-   **partials of older lots** are used up ("always use up the last partials of an older lot, even if that
-   means two lots").
-2. If no lot covers it, everything in date order until covered, or all of it (short).
-3. **Within a lot:** partial containers and **partial pallets** first (a pallet holding less than the part's
-   usual pallet), then whole pallets, then loose full containers.
-4. A pallet is taken whole while what's still needed is at least the pallet. Otherwise containers come off it,
-   smallest first.
-5. A container is never split. Stop as soon as the need is covered.
+**Order** (`suggest`), as decided by Jennilyn on 2026-12-03 (the meeting, `meetings-reference/dec-3/`):
+1. **Oldest first (FIFO).** Lots in date order. A lot that cannot cover what is still needed is used up whole, so a
+   small older remainder never goes to waste: "we might have two kilos of one lot and 500 of another... use up that
+   two kilos first". Two lots are normal; Create pick warns "Uses N lots" at 3 or more ("it would be a problem if it was
+   suggesting like four lots").
+2. **In the lot that covers the rest:** the **smallest** container or pallet that covers it; if none does, the largest
+   first, then look again. A pallet bigger than what is left gives up containers, chosen the same way. (Before: location
+   order, which sent 9,159 for 544 on job 3240; now 1,801.)
+3. **A pallet holding two lots** is one unit per lot, so its older-lot containers go first.
+4. **No "usual pallet"**: pallet sizes are not standard (12-03), so no pallet is called partial.
+5. A container is never split. Not enough eligible stock: everything (short).
+
+**No lot** (decision 2): containers without a lot (in Plex TEST almost only 7-series label-cage parts) are suggested;
+the line says "No lot on N: expiry not checked". **Short lines** (decision 5): Create pick asks Pick partial or Leave
+off on every short line before it saves; the server refuses a pick without that choice.
 
 Area specifics (her doc):
 - **Bottling:** usually 3 lines (bottle, lid, product), often whole pallets.
@@ -238,7 +245,28 @@ Deploy, after the merge, from the primary folder:
    - One instance, 512 MiB, scales to zero.
    - Secrets: the Plex API key.
    - Env: `PICK_BOOTSTRAP_CREATORS`.
-3. For the pilot: the same with `PLEX_ENV_FOR_APP=prod`.
+3. For the pilot: the same with `PLEX_ENV_FOR_APP=prod` (see "Going live" below).
+
+### Shift hours (decision 7, since 2026-12-03)
+
+Cloud Scheduler `picking-app-shift-on` (weekdays 5:30 AM to 2:30 PM MT, every hour) sets picking-app's
+**service-level** minimum instances to 1 through the Cloud Run API, and `picking-app-shift-off` (3:30 PM) sets it to 0.
+They run as `picking-scaler`, which can only read and update picking-app (custom role `pickingAppScaler` with a condition
+on the service) and act as its runtime account. No new revision; about $4 a month. Hourly because a redeploy may reset
+the setting. Check: `curl -H "Authorization: Bearer $(gcloud auth print-access-token)"
+https://run.googleapis.com/v2/projects/voxdatalake/locations/us-central1/services/picking-app` → `scaling`.
+
+### Going live (Plex production)
+
+The app stays on Plex TEST until the managers (Nick, Diego) approve. There is **no switch inside the app**, on purpose:
+TEST and production picks are kept apart (`env` on every event), and a switch on a shared tablet could have someone
+picking against the wrong Plex. Going live is one redeploy:
+1. The managers' test on TEST is done and Jennilyn says go.
+2. Creators are on the Admin page **while on prod** (config events are per environment: add them again after the switch).
+3. From the primary folder on a clean main: `PLEX_ENV_FOR_APP=prod ./deploy/picking_tracker/deploy.sh` (about 3 min).
+4. Check: the badge in the header disappears (it shows only on TEST), `/health` says `"env": "prod"`, a real job number
+   looks up, the board is empty (no TEST picks).
+5. Back to TEST at any time: the same command with `PLEX_ENV_FOR_APP=test`.
 
 **Rollback to the move app:** `gcloud run services update-traffic picking-app --region=us-central1
 --to-revisions=picking-app-00005-jc7=100` (image `picking-app:0341cce`, Plex TEST).
@@ -265,8 +293,8 @@ Ours:
 6. Run her acceptance tests in TEST with Diego (the code passes AT1-AT9 against a fake Plex, and the 12-02 audit ran them
    against live TEST data: see [PICKING_AUDIT_2026-12-02.md](PICKING_AUDIT_2026-12-02.md)).
 7. ~~After the next part_routing run, `/health` shows `location_groups: true`~~: true since 12-02, and job sets show.
-8. Her decisions from the audit: ties between partials, lot-less stock, mixed-lot pallets, the usual pallet, short-line
-   defaults, Quarantine / Supply Crib / sample-room locations.
+8. ~~Her decisions from the audit~~: all seven decided 2026-12-03 and built (see "The rules", "Shift hours").
+9. The managers' test on Plex TEST (Nick, Diego), then "Going live".
 
 ## Compared with the move app
 

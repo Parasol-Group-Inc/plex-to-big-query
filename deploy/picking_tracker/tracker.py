@@ -27,7 +27,9 @@ from collections import Counter, OrderedDict
 DEFAULT_RULES = {
     "statuses": ["OK", "Released"],
     "exclude_types": ["Workcenter"],
-    "exclude_groups": ["Retains", "Quality Holding"],
+    # Sample Room (Component Sample Room, Sample Room, SR-A/B ...) and Quarantine: out since 12-03 (Jennilyn, decision 6).
+    # Supply Crib, Subcontractor and Bottling Return stay in ("it would encourage them to put that stuff away or use it").
+    "exclude_groups": ["Retains", "Quality Holding", "Sample Room", "Quarantine"],
     "exclude_locations": ["R and D", "Receiving", "Receiving Dock", "Receiving Inspection", "Reefer Truck",
                           "Quarantine Labels", "Inspection Samples Room", "Warehouse Office", "WIP - CSR",
                           "z**DO NOT USE**", "Pre-Weigh Waste", "Pre-Weigh Returns"],
@@ -252,75 +254,84 @@ def unit_mismatch(need_uom: str, cands: list[dict]) -> str | None:
 
 
 def units(cands: list[dict]) -> list[dict]:
-    """Eligible containers as pick units: a pallet (its eligible containers) or one loose container. Pick order:
-    oldest date, then lot; within it partial containers and partial pallets, then full pallets, then loose
-    full containers. A pallet is partial when it holds less than the part's usual pallet."""
+    """Eligible containers as pick units: one loose container, or a pallet's containers OF ONE LOT. A pallet holding two
+    lots is two units, one per lot, so oldest-first uses the older lot's containers first (Jennilyn 12-03: a pallet with
+    two lots is fine when one of them gets used up). There is no "usual pallet" any more (12-03: pallet sizes are not
+    standard). Sorted oldest date, then lot, location, pallet."""
     pallets: dict = OrderedDict()
     loose = []
     for c in cands:
         if not c["eligible"]:
             continue
         if c["lp"]:
-            pallets.setdefault(c["lp"], []).append(c)
+            pallets.setdefault((c["lp"], c["lot"]), []).append(c)
         else:
             loose.append({"kind": "container", "lp": None, "items": [c]})
     out = loose + [{"kind": "pallet", "lp": lp, "items": sorted(items, key=lambda c: (c["qty"], natural(c["serial"])))}
-                   for lp, items in pallets.items()]
-    usual_pallet = _mode(round(sum(c["qty"] for c in u["items"]), 6) for u in out if u["kind"] == "pallet")
+                   for (lp, _lot), items in pallets.items()]
     for u in out:
         its = u["items"]
         u["qty"] = sum(c["qty"] for c in its)
         u["exp"] = min((c["exp"] or "9999-12-31") for c in its)
-        u["lot"] = its[0]["lot"] if len({c["lot"] for c in its}) == 1 else "mixed"
+        u["lot"] = its[0]["lot"]
         u["loc"] = its[0]["loc"] if len({c["loc"] for c in its}) == 1 else "several"
-        if u["kind"] == "container":
-            u["partial"] = its[0]["partial"]
-        else:
-            u["partial"] = bool(usual_pallet) and u["qty"] < usual_pallet - 1e-9
-        rank = 0 if u["partial"] else (1 if u["kind"] == "pallet" else 2)
-        u["key"] = (u["exp"], u["lot"], rank, natural(u["loc"]), natural(u["lp"] or its[0]["serial"]))
+        u["partial"] = its[0]["partial"] if u["kind"] == "container" else False
+        u["key"] = (u["exp"], u["lot"], natural(u["loc"]), natural(u["lp"] or its[0]["serial"]))
     return sorted(out, key=lambda u: u["key"])
 
 
-def _fill(us: list[dict], need: float) -> tuple[list[str], float]:
-    """Walk units in order: a pallet goes whole while what is still needed is at least the pallet, else containers
-    come off it (smallest first); a container always goes whole. Returns (serials, still needed)."""
-    picked, left = [], need
-    for u in us:
-        if left <= 1e-9:
-            break
-        if u["kind"] == "pallet" and u["qty"] > left:
-            for c in u["items"]:
-                if left <= 1e-9:
-                    break
-                picked.append(c["serial"])
-                left -= c["qty"]
-        else:
-            picked += [c["serial"] for c in u["items"]]
-            left -= u["qty"]
+def _fill_lot(us: list[dict], need: float) -> tuple[list[str], float]:
+    """Within one lot (Jennilyn 12-03, decision 1): when one unit covers what is still needed, take the SMALLEST such
+    unit; otherwise take the largest and look again. A pallet bigger than what is left gives up containers, chosen
+    the same way. A container is never split. Returns (serials, still needed)."""
+    picked, left, pool = [], need, list(us)
+    while left > 1e-9 and pool:
+        cover = [u for u in pool if u["qty"] + 1e-9 >= left]
+        if cover:
+            u = min(cover, key=lambda u: (u["qty"], u["key"]))
+            if u["kind"] == "pallet" and u["qty"] > left + 1e-9 and len(u["items"]) > 1:
+                singles = [{"kind": "container", "qty": c["qty"], "items": [c], "key": (natural(c["serial"]),)}
+                           for c in u["items"]]
+                more, left = _fill_lot(singles, left)
+                return picked + more, left
+            return picked + [c["serial"] for c in u["items"]], left - u["qty"]
+        u = max(pool, key=lambda u: u["qty"])          # ties: the first in date / lot / location order
+        pool.remove(u)
+        picked += [c["serial"] for c in u["items"]]
+        left -= u["qty"]
     return picked, left
 
 
 def suggest(cands: list[dict], need: float) -> list[str]:
-    """Serials to pick for `need`.
-    1. Stay on one lot: the oldest lot that, after the partials of OLDER lots are used up, covers the rest alone.
-       Those older partials come first ("always use up the last partials of an older lot"), then that lot.
-    2. No single lot covers it: everything in order (oldest first) until covered, or all of it (short)."""
+    """Serials to pick for `need` (rules decided by Jennilyn on 12-03, docs/PICKING_TRACKER.md "The rules"):
+    1. Oldest first (FIFO): lots in date order. A lot that cannot cover what is still needed is used up whole, so a
+       small older remainder never goes to waste ("use up that two kilos first"), then the next lot.
+    2. The first lot that covers what is left: the smallest unit that covers it, otherwise the largest first.
+    3. Not enough eligible stock: everything (short)."""
     if need <= 0:
         return []
     us = units(cands)
-    lots = list(OrderedDict(((u["exp"], u["lot"]), 1) for u in us))
-    for i, lk in enumerate(lots):
-        older_partials = [u for u in us if (u["exp"], u["lot"]) in lots[:i] and u["partial"]]
+    picked, left = [], need
+    for lk in OrderedDict(((u["exp"], u["lot"]), 1) for u in us):
         mine = [u for u in us if (u["exp"], u["lot"]) == lk]
-        pre = sum(u["qty"] for u in older_partials)
-        if pre + sum(u["qty"] for u in mine) + 1e-9 >= need:
-            picked, left = _fill(older_partials, need)
-            if left > 1e-9:
-                more, _ = _fill(mine, left)
-                picked += more
-            return picked
-    return _fill(us, need)[0]
+        total = sum(u["qty"] for u in mine)
+        if total + 1e-9 < left:
+            for u in mine:
+                picked += [c["serial"] for c in u["items"]]
+            left -= total
+            continue
+        more, left = _fill_lot(mine, left)
+        return picked + more
+    return picked
+
+
+def lots_in(cands: list[dict], serials: list[str]) -> list[str]:
+    """The lots a plan uses, oldest first ('' = no lot). Create pick warns at 3 or more (12-03: two is normal)."""
+    sel = set(serials)
+    seen = OrderedDict()
+    for c in sorted((c for c in cands if c["serial"] in sel), key=lambda c: (c["exp"] or "9999-12-31", c["lot"])):
+        seen.setdefault(c["lot"], 1)
+    return list(seen)
 
 
 def describe(cands: list[dict], serials: list[str]) -> str:

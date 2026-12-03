@@ -9,7 +9,7 @@ A container is suggested only if it passes all eight checks; the app then picks 
 |---|---|---|---|
 | 1 | Status | Not OK or Released (Hold, Lot Hold, Quarantine, Allocated, Defective, Expired) | The status |
 | 2 | Location type | At a line (Plex location type Workcenter) | "at a line" |
-| 3 | Location group | In Retains or Quality Holding | The group |
+| 3 | Location group | In Retains, Quality Holding, Sample Room or Quarantine (the last two since your 12-03 decision) | The group |
 | 4 | Named locations | R and D, Receiving, Receiving Dock, Receiving Inspection, Reefer Truck, Quarantine Labels, Inspection Samples Room, Warehouse Office, WIP - CSR, z\*\*DO NOT USE\*\*, Pre-Weigh Waste, Pre-Weigh Returns | "named location" |
 | 5 | Name patterns | Starts 205 (203 and 204 stay in), or R#-# / R##-# (retains racks) | "205\*" / the pattern |
 | 6 | Dates | Past best-by or use-by, whichever is first, against today in Mountain time | "expired" |
@@ -20,13 +20,13 @@ Hidden containers are still counted: Create pick shows "+ N not eligible", and t
 
 ## Which of them it suggests, in order
 
-1. **One lot when it covers the need.** Take the oldest lot that covers the need on its own, after using up the partials of any older lot ("always use up the last partials of an older lot, even if that means two lots").
-2. **No lot covers it:** everything in date order until covered, or all of it (short).
-3. **Within a lot:** partial containers and partial pallets first, then whole pallets, then loose full containers.
-4. **Pallets:** taken whole while the remaining need is at least the pallet; otherwise containers come off it, smallest first.
-5. **Never split a container.** Stop as soon as the need is covered; any overage goes to the line and is shown.
+Your 12-03 decisions ([Your decisions](#questions)):
 
-Open: how to order ties between partials, "usual pallet" when no size repeats, mixed-lot pallets ([Your decisions](#questions)).
+1. **Oldest first (FIFO).** Lots in date order. A lot that cannot cover what is still needed is used up whole, so a small older remainder never goes to waste, then the next lot.
+2. **In the lot that covers the rest:** the smallest container or pallet that covers it; if none does, the largest first, then look again. A pallet bigger than what is left gives up containers, chosen the same way.
+3. **A pallet holding two lots** counts per lot, older lot first. Two lots in a pick line is normal; Create pick warns "Uses N lots" at 3 or more.
+4. **No "usual pallet":** pallet sizes are not standard.
+5. **Never split a container.** Stop as soon as the need is covered; any overage goes to the line and is shown.
 
 ## By area
 
@@ -45,7 +45,7 @@ Never offered as destinations: Label Approval, Label Design, Label Rework.
 |---|---|
 | Container statuses that can be picked | OK, Released |
 | Location types never picked from | Workcenter |
-| Location groups never picked from | Retains, Quality Holding |
+| Location groups never picked from | Retains, Quality Holding, Sample Room, Quarantine |
 | Locations never picked from | The 12 names in check 4 |
 | Location name patterns | 205\*, R#-#, R##-# |
 | Who counts as a picker | Plex position "Technician / Lead … Warehouse" |

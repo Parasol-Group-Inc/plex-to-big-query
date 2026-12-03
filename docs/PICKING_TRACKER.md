@@ -289,7 +289,7 @@ Ask before doing that: picks made after the time would be lost.
 | Cloud Run service | `picking-app` | `picking-app-prod` |
 | Address | https://picking-app-651304971296.us-central1.run.app | https://picking-app-prod-651304971296.us-central1.run.app |
 | Plex | TEST (a copy of production, refreshed daily) | PROD: the floor's real jobs and stock |
-| Badge | amber "PLEX TEST" | green "PLEX PROD" |
+| Badge | amber "PLEX TEST", and a striped banner under the navigation bar on every screen: "THIS IS A TEST ENVIRONMENT CONNECTED TO PLEX TEST", linking to the production app | green "PLEX PROD", no banner |
 | Picks and Admin settings | its own (`env = test` in `PlexOps.pick_events`) | its own (`env = prod`); started fresh on 12-04, the team adds its creators |
 | Use | steer features, experiments, training | daily picking |
 | Shift hours | none (scales to zero) | one instance weekdays 5:30 AM - 3:30 PM MT |

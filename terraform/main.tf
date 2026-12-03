@@ -6998,7 +6998,7 @@ resource "google_bigquery_table" "pick_events" {
 # cold start (6.3 s of blank page measured 12-03). Outside those hours it scales to zero as before (the list screens
 # then show their last-seen copy, sw.js). About $4 a month. The "on" job re-applies the setting every hour of the shift,
 # because a redeploy (deploy/picking_tracker/deploy.sh) may reset it. A SERVICE-level minimum: no new revision.
-# The scaler account can only read and update picking-app (custom role, conditional binding) and act as its runtime
+# The scaler account can only read and update picking-app (custom role, granted on that service) and act as its runtime
 # account (plex-etl-sa), which an update of the service requires.
 resource "google_service_account" "picking_scaler" {
   account_id   = "picking-scaler"
@@ -7012,14 +7012,15 @@ resource "google_project_iam_custom_role" "picking_scaler" {
   permissions = ["run.services.get", "run.services.update", "run.operations.get"]
 }
 
-resource "google_project_iam_member" "picking_scaler" {
-  project = var.gcp_project
-  role    = google_project_iam_custom_role.picking_scaler.name
-  member  = "serviceAccount:${google_service_account.picking_scaler.email}"
-  condition {
-    title      = "picking-app only"
-    expression = "resource.name == \"projects/${var.gcp_project}/locations/${var.gcp_region}/services/picking-app\""
-  }
+# Granted on the picking-app service itself (12-03): a project-level binding with a resource.name condition never
+# matched (Cloud Run passes no resource attributes to the condition; every call was denied). Setting a service's IAM
+# needs run.services.setIamPolicy, so this one is applied by an Owner (./scripts/deploy.sh as Emilio or Jennilyn).
+resource "google_cloud_run_v2_service_iam_member" "picking_scaler" {
+  project  = var.gcp_project
+  location = var.gcp_region
+  name     = "picking-app"
+  role     = google_project_iam_custom_role.picking_scaler.name
+  member   = "serviceAccount:${google_service_account.picking_scaler.email}"
 }
 
 resource "google_service_account_iam_member" "picking_scaler_acts_as_runtime" {

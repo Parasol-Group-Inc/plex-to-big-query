@@ -27,9 +27,9 @@ SERVICES = [
     ("Cloud Scheduler", 3.0, 2.0, "33 jobs to 23 (12 retries removed, 2 weekend schedulers added; 3 free)"),
     ("Artifact Registry", 1.2, 1.2, "no change yet (cleanup policy is next)"),
     ("Secret Manager", 0.75, 0.8, "a few more reads: the alerts now ask Plex's API"),
-    ("BigQuery queries", 7.1, 16.8,
-     "MEASURED 12-02: 2.1 TiB/month before 11-12, 3.4-4.0 TiB since (1 TiB free, then $6.25/TiB). "
-     "Looker Studio dashboards, hub builds, watchdog, dispatcher; see the BigQuery section"),
+    ("BigQuery queries", 7.1, 8.5,
+     "MEASURED 12-02: 2.1 TiB/month before 11-12, 3.4-4.0 TiB since (~$15-19). Cut 12-02 (hub builds, watchdog, "
+     "dispatcher: ~260 GiB a week) -> ~2.2 TiB/month expected; Looker Studio kept as is. See the BigQuery section"),
     ("BigQuery storage", 0.0, 0.0, "2.0 GiB stored on 12-02 (10 GiB free); plex_mirror 1.1, PlexProd 0.3, PlexTest 0.3, Backups 0.2"),
     ("Cloud Functions, GCS, Logging", 0.0, 0.0, "within free tiers"),
 ]
@@ -46,10 +46,7 @@ DONE = [
 ]
 
 NEXT = [
-    ("Looker Studio: materialize the scorecard views it reads (VoxScorecardsLive vw_sc_*) once per ETL run, or raise the report's data freshness to 12 h", "3-6", "Jennilyn's views", "low"),
-    ("Hub build: sample raw tables with the free table-read API and views from one dataset (a build scans 50-62 GiB now)", "1.5-3", "snapshot_data.py", "low"),
-    ("Watchdog: read freshness and Label Design coverage from small tables, not the data_freshness / label_design_report views (125 GiB a week)", "1.5-2.5", "watchdog.py + ETL", "low-medium"),
-    ("Dispatcher: one query per 5-minute tick instead of four (each pays BigQuery's 10 MiB minimum)", "1.5", "etl_dispatcher", "low"),
+    ("data_freshness: every read of the 16 wrapped reports (Looker tiles included) pays ~150 MiB of 10 MiB minimums for ~15 tables; materialize its facts when the ETL / screens write them", "1-3", "main.py, screen_recon.py, Terraform", "medium: freshness labels and alerts depend on it"),
     ("Screens job at 1 vCPU / 2 GiB (now 2 / 4)", "1.7", "1 Terraform line", "medium: watch timeouts"),
     ("Artifact Registry cleanup policy (keep ~10 images); delete the unused cloud-run-source-deploy repository", "1.1", "policy JSON", "low"),
     ("Watchdog hourly at night on weekdays too", "0.4", "cron", "low"),
@@ -76,7 +73,21 @@ def bar(v, top):
     return f'<div class="hbar"><i style="width:{w:.0f}%"></i><span>{money(v)}</span></div>'
 
 
-# BigQuery queries by system, 7 days to 2026-12-02 (scripts/bq_cost_audit.py --days 7).
+# BigQuery cuts shipped 2026-12-02 (GiB a week before -> expected after).
+BQ_DONE = [
+    ("Hub build: views from metadata (not queried), figures daily in Prod, rule measures weekly, 2 GiB cap per query",
+     174, 20, "measured: refresh 18.6 GiB, rebuild 0.02 GiB (was 50-62 GiB a build)"),
+    ("Watchdog odbc_vs_plex: data_freshness's Label Design row from its 2 sources, not the ~15-table view", 45, 5,
+     "same numbers (checked 12-02)"),
+    ("Watchdog label_design_pending: skip the view while its inputs are unchanged and the last count was 0", 36, 10,
+     "pending lines always re-checked"),
+    ("Dispatcher: one dispatch-log read per tick instead of three", 80, 40, "the schedule read stays: 10 MiB minimum per table"),
+]
+BQ_KEPT = ("Looker Studio scorecard (243 GiB a week, ~$6.5 a month): kept as is on 12-02 (Emilio): executives rely on it. "
+           "Label Design push reads (42 GiB) and the screens job's hourly data_source check (21 GiB) are in the team's "
+           "Label Design flow and were left alone.")
+
+# BigQuery queries by system, 7 days to 2026-12-02 (scripts/bq_cost_audit.py --days 7), BEFORE the cuts.
 # (system, GiB a week, jobs, share of jobs at the 10 MiB minimum %, biggest queries)
 BQ_WEEK = [
     ("Looker Studio dashboards (bizops@ credentials)", 243.4, 1497, 13,
@@ -101,11 +112,18 @@ def bq_block() -> str:
             for n, g, j, m, w in BQ_WEEK]
     rows.append(("<b>Total</b>", f"<b>{total:,.1f}</b>", "100%", f"<b>${total * 4.35 / 1024 * 6.25:,.2f}</b>", "", "", esc("before the 1 TiB free tier")))
     t = table(["System", "GiB a week", "Share", "$ a month (marginal)", "Jobs", "At 10 MiB min", "Where it goes"], rows, num_cols=(1, 2, 3, 4, 5))
+    saved = sum(b - a for _, b, a, _ in BQ_DONE)
+    done = table(["Cut on 12-02", "GiB/week before", "Expected after", "Note"],
+                 [(esc(n), f"{b}", f"~{a}", esc(x)) for n, b, a, x in BQ_DONE] +
+                 [("<b>Total saved</b>", "", f"<b>~{saved} GiB a week (~${saved * 4.35 / 1024 * 6.25:.0f} a month)</b>", "")],
+                 num_cols=(1, 2))
     return f"""<div class="block"><h2>BigQuery queries: who scans what (measured 12-02)</h2>
 <p class="lede">Daily bytes billed (Cloud Monitoring) grew from about 10 GiB a day before go-live to 100-400 GiB a day: 2.1 TiB in the
 30 days to 11-11, 4.0 TiB a month since. The first TiB each month is free; the rest costs $6.25 per TiB, so each GiB saved is worth
 about $0.006. Storage (2.0 GiB) stays inside the free 10 GiB. Re-measure with <code>python scripts/bq_cost_audit.py --days 7</code>
-(Monitoring and audit logs; BigQuery's own job history needs bigquery.jobs.listAll, which no account of ours has).</p>{t}</div>"""
+(Monitoring and audit logs; BigQuery's own job history needs bigquery.jobs.listAll, which no account of ours has).
+The table is the week BEFORE the 12-02 cuts; re-measure a week after they deploy.</p>{t}
+<h3>Cut on 12-02</h3>{done}<p class="lede">{esc(BQ_KEPT)}</p></div>"""
 
 
 def render_tab() -> str:
@@ -145,7 +163,7 @@ billing export to BigQuery is free and would make these exact. Method and eviden
 <div class="two"><div class="panel"><h3>Cut on 11-12</h3>{done_t}</div>
 <div class="panel"><h3>Where Cloud Run time goes</h3>{runs}</div></div>
 <div class="block"><h2>Next cuts, ranked</h2>{next_t}
-<p class="lede">Since 12-02 the BigQuery cuts come first: queries are now the largest line. Gating Label Design before its container
+<p class="lede">The 12-02 BigQuery cuts (hub, watchdog, dispatcher) are in the BigQuery section below. Gating Label Design before its container
 starts was measured on 12-02 and dropped: all its skipped runs cost about $2 a month, and each still runs the Plex API trigger (new
 lines reach Monday in 15-25 min) and gives the watchdog its ODBC checks.</p></div>
 {bq_block()}

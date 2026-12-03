@@ -57,3 +57,36 @@ def test_test_cascade_not_checked_sunday_or_monday_morning():
     den = w.DEN
     assert w.check_test_cascade(None, dt.datetime(2026, 11, 15, 9, 0, tzinfo=den)) == []
     assert w.check_test_cascade(None, dt.datetime(2026, 11, 16, 9, 0, tzinfo=den)) == []
+
+
+# ── label_design_pending skips an unchanged report (2026-12-02, BigQuery cost) ──
+class _Row(dict):
+    __getattr__ = dict.get
+
+
+def _pending_with(prev_detail, fp, n=0):
+    calls = []
+
+    def fake_q(c, sql):
+        calls.append(sql)
+        return [_Row(fp=fp)] if "__TABLES__" in sql else [_Row(n=n)]
+    saved = w.q
+    w.q = fake_q
+    try:
+        out = w.check_label_design_pending(None, dt.datetime(2026, 12, 2, 10, 0, tzinfo=w.DEN),
+                                           {"_details": {"label_design_pending": prev_detail}})
+    finally:
+        w.q = saved
+    return out, calls
+
+
+def test_label_design_pending_skips_when_inputs_unchanged_and_last_was_zero():
+    out, calls = _pending_with("info: 0 lines, inputs at 123", "123")
+    assert out == ["info: 0 lines, inputs at 123"] and len(calls) == 1, (out, calls)
+
+
+def test_label_design_pending_queries_when_inputs_changed_or_lines_were_pending():
+    out, calls = _pending_with("info: 0 lines, inputs at 123", "124", n=0)
+    assert out == ["info: 0 lines, inputs at 124"] and len(calls) == 2
+    out, calls = _pending_with("pending:3", "123", n=3)
+    assert out == ["pending:3"] and len(calls) == 2

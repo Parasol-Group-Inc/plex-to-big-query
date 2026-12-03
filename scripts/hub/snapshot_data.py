@@ -4,17 +4,25 @@
     python scripts/hub/snapshot_data.py      # writes docs/hub/data_snapshot.json
     python scripts/hub/build_hub.py          # then rebuild the page
 
-Read-only. For PlexProd and PlexTest it records every report view's row count,
-columns and first SAMPLE_ROWS rows, every raw_* table's row count and last
-change, the newest probe_log and job_run_log rows, and each scorecard figure's
-current value (scripts/hub/figure_queries.py). From PlexOps it takes the newest
-etl_dispatch_log rows. The page shows the snapshot's timestamp: it is a picture
-of the moment this ran, not live data.
+Read-only. COST (since 2026-12-02): the hub is documentation, so a build should cost
+next to nothing. A build used to scan 50-62 GiB (SELECT * ... LIMIT 25 and COUNT(*) on
+every view in both datasets: LIMIT does not reduce bytes billed, each view ran in full).
+Now:
+  * views: columns from table metadata (free); not queried, not counted ("sampled": false);
+  * raw_* tables: row count and last change from __TABLES__ (free), both datasets;
+  * the newest probe_log / job_run_log / etl_dispatch_log rows (small tables);
+  * scorecard figures (scripts/hub/figure_queries.py): PlexProd only, re-measured when the
+    last snapshot's values are older than FIGURE_TTL (24 h), else carried over;
+  * business-rule measures: re-run when older than MEASURE_TTL (7 days), else carried over.
+Every query is capped at MAX_BYTES (2 GiB billed). --refresh forces figures and measures.
+A same-day rebuild costs ~0; a full refresh ~20 GiB (figures ~6, measures ~14).
+
+The page shows the snapshot's timestamp: it is a picture of the moment this ran.
 """
 import json
 import sys
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 
@@ -26,8 +34,12 @@ from figure_queries import FIGURES  # noqa: E402
 
 PROJECT = "voxdatalake"
 DATASETS = ("PlexProd", "PlexTest")
-SAMPLE_ROWS = 25
 LOG_ROWS = 60
+FIGURE_ENV = "PlexProd"            # scorecard figures are measured in Prod only
+FIGURE_TTL = timedelta(hours=24)
+MEASURE_TTL = timedelta(days=7)
+MAX_BYTES = 2 * 1024 ** 3          # per query; a bigger scan fails instead of billing
+REFRESH = "--refresh" in sys.argv
 OUT = ROOT / "docs" / "hub" / "data_snapshot.json"
 
 
@@ -47,16 +59,16 @@ def cell(v):
 
 
 def rows(client, sql):
-    res = client.query(sql).result()
+    res = client.query(sql, job_config=bigquery.QueryJobConfig(maximum_bytes_billed=MAX_BYTES)).result()
     cols = [f.name for f in res.schema]
     return cols, [[cell(r[c]) for c in cols] for r in res]
 
 
 def view_info(client, ds, name):
+    # metadata only (free): querying a view, even with LIMIT, runs and bills all of it
     try:
-        cols, sample = rows(client, f"SELECT * FROM `{PROJECT}.{ds}.{name}` LIMIT {SAMPLE_ROWS}")
-        n = rows(client, f"SELECT COUNT(*) AS n FROM `{PROJECT}.{ds}.{name}`")[1][0][0]
-        return name, {"rows": n, "columns": cols, "sample": sample}
+        t = client.get_table(f"{PROJECT}.{ds}.{name}")
+        return name, {"rows": None, "columns": [f.name for f in t.schema], "sample": [], "sampled": False}
     except Exception as exc:  # a broken view is worth showing, not fatal
         return name, {"error": str(exc).splitlines()[0][:300]}
 
@@ -79,22 +91,46 @@ def figure_value(client, ds, fid, spec):
         return fid, {"error": str(exc).splitlines()[0][:300]}
 
 
-def snapshot_dataset(client, pool, ds):
+def previous():
+    try:
+        return json.loads(OUT.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def fresh(stamp, ttl):
+    try:
+        return not REFRESH and datetime.now(timezone.utc) - datetime.fromisoformat(stamp) < ttl
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def snapshot_dataset(client, pool, ds, prev):
     tables = list(client.list_tables(f"{PROJECT}.{ds}"))
     views = [t.table_id for t in tables if t.table_type == "VIEW"]
     meta = rows(client, f"SELECT table_id, row_count, last_modified_time FROM `{PROJECT}.{ds}.__TABLES__`")[1]
     raw = {t: {"rows": n, "modified": datetime.fromtimestamp(m / 1000, timezone.utc).isoformat(timespec="minutes")}
            for t, n, m in meta if t.startswith("raw_")}
+    pf = (prev.get("envs") or {}).get(ds) or {}
+    if ds != FIGURE_ENV:
+        figures, figures_at = {}, None
+    elif pf.get("figures") and fresh(pf.get("figures_at"), FIGURE_TTL):
+        figures, figures_at = pf["figures"], pf["figures_at"]
+        print(f"{ds}: scorecard figures carried over from {figures_at}")
+    else:
+        figures = dict(pool.map(lambda kv: figure_value(client, ds, *kv), FIGURES.items()))
+        figures_at = datetime.now(timezone.utc).isoformat(timespec="minutes")
     return {
         "views": dict(pool.map(lambda v: view_info(client, ds, v), views)),
         "raw": raw,
         "probe_log": log_rows(client, f"{PROJECT}.{ds}.probe_log", "probed_at", "* EXCEPT (snapshot)"),
         "job_run_log": log_rows(client, f"{PROJECT}.{ds}.job_run_log", "logged_at"),
-        "figures": dict(pool.map(lambda kv: figure_value(client, ds, *kv), FIGURES.items())),
+        "figures": figures,
+        "figures_at": figures_at,
     }
 
 
-def rule_measures(client):
+def rule_measures(client, prev):
     """Re-run each business rule's measure (docs/hub/business_rules.json, read-only SQL returning
     one row with `value` and optionally `detail`) for the Business rules tab. A failing query is
     recorded, never fatal."""
@@ -102,11 +138,16 @@ def rule_measures(client):
     if not path.exists():
         return {}
     rules = [r for r in json.loads(path.read_text(encoding="utf-8")).get("rules", []) if (r.get("measure") or {}).get("sql")]
+    old = prev.get("rule_measures") or {}
+    if old and fresh(prev.get("rule_measures_at"), MEASURE_TTL) and all(r["id"] in old for r in rules):
+        print(f"rule measures carried over from {prev.get('rule_measures_at')}")
+        return old
     mt = datetime.now(timezone.utc).astimezone(__import__("zoneinfo").ZoneInfo("America/Denver")).strftime("%Y-%m-%d %H:%M MT")
 
     def one(r):
         try:
-            rows = list(client.query(r["measure"]["sql"], job_config=bigquery.QueryJobConfig(use_query_cache=True)).result(timeout=120))
+            rows = list(client.query(r["measure"]["sql"], job_config=bigquery.QueryJobConfig(
+                use_query_cache=True, maximum_bytes_billed=MAX_BYTES)).result(timeout=120))
             row = dict(rows[0].items()) if rows else {}
             return r["id"], {"value": row.get("value"), "detail": row.get("detail"), "as_of": mt}
         except Exception as e:  # noqa: BLE001
@@ -121,19 +162,24 @@ def rule_measures(client):
 
 def main():
     client = bigquery.Client(project=PROJECT)
+    prev = previous()
     with ThreadPoolExecutor(max_workers=8) as pool:
-        envs = {ds: snapshot_dataset(client, pool, ds) for ds in DATASETS}
+        envs = {ds: snapshot_dataset(client, pool, ds, prev) for ds in DATASETS}
+    measures = rule_measures(client, prev)
+    measures_at = prev.get("rule_measures_at") if measures is prev.get("rule_measures") else \
+        datetime.now(timezone.utc).isoformat(timespec="minutes")
     snap = {
         "taken_at": datetime.now(timezone.utc).isoformat(timespec="minutes"),
         "envs": envs,
         "dispatch_log": log_rows(client, f"{PROJECT}.PlexOps.etl_dispatch_log", "dispatched_at"),
         "figure_specs": {k: {x: v.get(x) for x in ("sql", "format", "pct_scale", "view", "note")} for k, v in FIGURES.items()},
-        "rule_measures": rule_measures(client),
+        "rule_measures": measures,
+        "rule_measures_at": measures_at,
     }
     OUT.write_text(json.dumps(snap, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8", newline="\n")
     for ds, e in envs.items():
         bad = [v for v, i in e["views"].items() if "error" in i]
-        print(f"{ds}: {len(e['views'])} views, {len(e['raw'])} raw tables; view errors: {', '.join(bad) or '-'}")
+        print(f"{ds}: {len(e['views'])} views (metadata only), {len(e['raw'])} raw tables; view errors: {', '.join(bad) or '-'}")
     print(f"{OUT.relative_to(ROOT)}: {OUT.stat().st_size // 1024} KB")
 
 

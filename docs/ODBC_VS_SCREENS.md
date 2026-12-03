@@ -63,7 +63,7 @@ waited at `as_of`. A quiet Plex gives 0; a frozen ODBC (11-10) grows minute by m
 
 | Check | ODBC side | as_of | If the API cannot be read |
 |---|---|---|---|
-| Watchdog `odbc_vs_plex` | our copy's newest order change (`data_freshness`) | the last time we asked ODBC: a load **or a Label Design probe that came back "skipped"** (so a frozen ODBC, where every probe skips, still grows) | skipped, logged |
+| Watchdog `odbc_vs_plex` | our copy's newest order change (`raw_Sales_v_PO` newest `Update_Date` and its `__TABLES__` load time: the `data_freshness` Label Design row, read directly since 12-02 to avoid the view's ~15 billed tables) | the last time we asked ODBC: a load **or a Label Design probe that came back "skipped"** (so a frozen ODBC, where every probe skips, still grows) | skipped, logged |
 | Stale-data email (`main.py`) | ODBC's newest order update, read live in the run | now | the old newest-change age |
 | Screens `behind` (`screen_recon.py`) | ODBC's newest order update, read live | now | the old newest-change age |
 

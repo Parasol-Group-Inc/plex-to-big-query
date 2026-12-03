@@ -453,8 +453,8 @@ stays quiet when the watchdog already mailed it. Replay tests: `tests/test_plex_
 
 `docs/hub/business_rules.json` holds every rule about what a number means: 92 rules, each with
 who decided it and when, the reports that apply it, the SQL lines that enforce it, and a read-only
-`measure` query. `snapshot_data.py` re-runs the measures on every hub build, so the hub's
-**Business rules** tab (Scorecard group) shows live numbers. `docs/BUSINESS_RULES.md` is generated
+`measure` query. `snapshot_data.py` re-runs the measures when they are over 7 days old (`--refresh`
+forces it), so the hub's **Business rules** tab (Scorecard group) shows recent numbers. `docs/BUSINESS_RULES.md` is generated
 from it (`python scripts/hub/rules_tab.py --md`). **When a report's logic or a decision changes,
 change its rule in the same commit**; the milestone to-do reminds you when `reports/sql/` changed.
 Its "disagreements" list holds the docs-vs-code differences found on 11-13 that are still open.
@@ -659,7 +659,9 @@ Budget, Disaster recovery and New developer.
 python scripts/hub/snapshot_data.py && python scripts/hub/build_hub.py
 ```
 
-Then publish `docs/hub/index_live.html`. Never patch the published HTML by hand. Machine-local tabs
+Then publish `docs/hub/index_live.html`. Never patch the published HTML by hand. **A build costs ~0 in
+BigQuery since 12-02:** views are not queried (metadata only), figures refresh daily (Prod only) and
+rule measures weekly; it used to scan 50-62 GiB (`docs/hub/README.md`, "What a build costs"). Machine-local tabs
 (QuickBooks, Audit, Screen extraction, Customer notes) come from `scripts/hub/tab_store.py`
 (`gs://voxdatalake-plex-screenshots/hub-tabs/`) when their inputs are not on this machine.
 `docs/hub/README.md`.

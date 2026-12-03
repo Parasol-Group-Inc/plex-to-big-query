@@ -24,7 +24,7 @@ Published as an artifact: https://claude.ai/artifact/UYTn9LfVwgZe9MLgBAVeAt
 ## Regenerate
 
 ```bash
-python scripts/hub/snapshot_data.py   # optional: refresh the live data (read-only, ~1 min)
+python scripts/hub/snapshot_data.py   # optional: refresh the live data (read-only, ~1 min; ~0 GiB unless figures/measures are due)
 python scripts/hub/label_colours.py   # optional: refresh the Label Design colour catalog (read-only)
 python scripts/hub/build_hub.py
 ```
@@ -36,6 +36,23 @@ data embedded. **Publish `index_live.html` to the artifact.** Both the snapshot
 and the live page are gitignored, because they hold real PlexProd rows
 (customer names, order values) that belong in the org-only artifact, not in
 GitHub.
+
+### What a build costs in BigQuery (since 2026-12-02)
+
+The hub is documentation, so a build should cost next to nothing. Until 12-02 a snapshot scanned
+50-62 GiB: `SELECT * ... LIMIT 25` and `COUNT(*)` on every view in both datasets (LIMIT does not reduce
+bytes billed; each view ran in full), plus all rule measures and figures every time. Now:
+
+| Part | Source | Cost |
+|---|---|---|
+| View columns | table metadata; views are **not queried** (Data tab says "not sampled", with the query to run) | free |
+| Raw-table row counts and last change | `__TABLES__` | free |
+| Run logs (probe_log, job_run_log, etl_dispatch_log) | newest 60 rows | ~0 |
+| Scorecard figures (Current values) | `figure_queries.py`, **PlexProd only**, re-measured when older than 24 h | ~5 GiB |
+| Business-rule measures | re-run when older than 7 days | ~14 GiB |
+
+Every query has `maximum_bytes_billed` = 2 GiB. `python scripts/hub/snapshot_data.py --refresh` forces
+figures and measures. Measured 12-02: a refresh run 18.6 GiB, a rebuild within the TTLs 0.02 GiB.
 
 ### Pending tab: the page's own database (since 2026-11-19)
 
@@ -90,7 +107,7 @@ Edit the page in `scripts/hub/template.html`, never `index.html`.
 | Input | What it gives the page |
 |---|---|
 | `scripts/hub/qbo_tab.py`, `docs/hub/qbo_atlas.html` | the QuickBooks tab, added to `index_live.html` only (BigQuery, `parasoldatalake`) |
-| `scripts/hub/rules_tab.py`, `docs/hub/business_rules.json` | the Business rules tab (2026-11-13): 92 rules with who decided, reports, SQL lines and a measure query that `snapshot_data.py` re-runs each build; `--md` writes `docs/BUSINESS_RULES.md` |
+| `scripts/hub/rules_tab.py`, `docs/hub/business_rules.json` | the Business rules tab (2026-11-13): 93 rules with who decided, reports, SQL lines and a measure query that `snapshot_data.py` re-runs when the last results are over 7 days old; `--md` writes `docs/BUSINESS_RULES.md` |
 | `TAB_GROUPS` in `scripts/hub/template.html` | the grouped tab bar (2026-11-13): add a new tab's key to a group there, or it shows under "More" |
 | `reports/*.yaml`, `reports/test/*.yaml` | pipelines, extractions, `bq_view` lists, prod/test count check |
 | `reports/sql/*.sql` | BigQuery SQL; `raw_*` and `{dataset}.<view>` references build the lineage |
@@ -101,7 +118,7 @@ Edit the page in `scripts/hub/template.html`, never `index.html`.
 | `docs/hub/label_design_colours.json` | the Label Design tab's colour catalog: each pushed status label's colour on Plex Import Test and Design & QA, what a move turns it into, how often Plex sent it. Written by `scripts/hub/label_colours.py` (read-only; `--check` fails on drift) |
 | `scripts/board/board_data.py` | scorecard tiles, open decisions, forms, glossary, recent changes: imported, so the hub and the Migration Board never disagree |
 | `score-card-reference/vox_scorecard_navigator.html` | the per-figure Looker audit, read from its `tile-data` JSON; `FIGURE_TILES` in `build_hub.py` ties each figure to a board tile |
-| `docs/hub/data_snapshot.json` (gitignored) | written by `snapshot_data.py`: per-view row counts and samples, raw-table counts, run logs and each figure's current value, for PlexProd and PlexTest |
+| `docs/hub/data_snapshot.json` (gitignored) | written by `snapshot_data.py`: view columns (metadata), raw-table counts, run logs for PlexProd and PlexTest; scorecard figure values (Prod) and rule measures, carried over until stale |
 | `scripts/hub/figure_queries.py` | one BigQuery query per Scorecard-view figure (`{ds}` = dataset), its format and what it reads; `None` when the figure has no Plex source |
 | `docs/hub/field_manual.json` | per-tile teardowns (matched to tiles by view name), traps, risks, the 93-term Plex glossary |
 

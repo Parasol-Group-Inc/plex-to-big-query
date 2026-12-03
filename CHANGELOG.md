@@ -14,6 +14,48 @@ infrastructure, or a deployed report gets a matching entry here, added in
 the same commit. Pure doc-typo fixes and this file's own housekeeping
 don't need an entry.
 
+## 2026-12-02 - Budget tab: the 12-02 BigQuery cuts
+
+### Changed
+- Budget tab and `docs/COST_ANALYSIS.md`: hub build, watchdog and dispatcher cuts listed as shipped (~260 GiB a week,
+  ~$7 a month expected; BigQuery now ~$8.5 a month projected); the Looker Studio scorecard kept as is by decision
+  (executives); new candidate: materialize `data_freshness` facts (every wrapped report read pays ~150 MiB).
+
+## 2026-12-02 - Watchdog: same checks, a fraction of the BigQuery bytes
+
+### Changed
+- **`odbc_vs_plex`** read the `PlexOps.data_freshness` view, which references ~15 tables (BigQuery bills 10 MiB
+  minimum each), ~150 MiB a pass and 45 GiB a week. It now computes the view's Label Design row from its two
+  sources (`raw_Sales_v_PO` newest `Update_Date`, its `__TABLES__` load time), same formulas; checked equal to
+  the view on 12-02 (19:08:18 / 20:03:25).
+- **`label_design_pending`** read `label_design_report` in full every 30 minutes (36 GiB a week). It now keeps an
+  input fingerprint (newest change of PlexProd `raw_*` / `live_*` tables and the push log, from `__TABLES__`):
+  when the last pass found 0 lines and the fingerprint is unchanged, the count cannot have risen, so the view
+  is not read. Pending lines are always re-checked. Logged as `info: 0 lines, inputs at <ms>`; the run loop
+  treats `info:` like `pending:` (kept in the detail) but never as pending. Two new tests.
+- Needs Cloud Build (the watchdog runs from the ETL image).
+
+## 2026-12-02 - Dispatcher reads its log once per tick (BigQuery minimum charges halved)
+
+### Changed
+- **`deploy/etl_dispatcher/main.py` `tick()`** read `PlexOps.etl_dispatch_log` three times every 5 minutes
+  (open runs, the last day, logged slots) plus the schedule: 4 queries, each billed BigQuery's 10 MiB minimum,
+  ~8,000 a week (80 GiB). It now reads the log once (two-day window) with SQL flags for the three windows and
+  derives them in Python; settled outcomes are applied to the in-memory rows so the breaker, follow-ups and
+  recovery see exactly what the old re-read returned. 2 queries a tick. New test
+  `test_one_log_read_per_tick_uses_the_window_flags`; 33 dispatcher tests pass. Deployed with the
+  `gcloud functions deploy etl-dispatcher` command in `terraform/main.tf`, not Cloud Build.
+
+## 2026-12-02 - Hub build: ~0 GiB instead of 50-62 GiB per build
+
+### Changed
+- **`scripts/hub/snapshot_data.py` no longer queries views** (each `SELECT * ... LIMIT 25` and `COUNT(*)` ran the
+  whole view, in both datasets): view columns come from table metadata, raw-table counts from `__TABLES__`.
+  Scorecard figures are measured in PlexProd only and carried over for 24 h; business-rule measures for 7 days;
+  every query is capped at 2 GiB billed; `--refresh` forces both. Measured: refresh run 18.6 GiB (was ~62), rebuild
+  within the TTLs 0.02 GiB. The page's Data tab shows view columns and the query to run ("not sampled"); the
+  Scorecard view offers only environments with figure values. Page 6.5 MB -> 5.7 MB.
+
 ## 2026-12-02 - Budget: BigQuery queries measured (~$15-19 a month, the largest line)
 
 ### Changed

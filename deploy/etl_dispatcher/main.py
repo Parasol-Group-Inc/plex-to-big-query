@@ -540,12 +540,24 @@ def tick(now_utc=None, dry_run=False):
                "dispatched": [], "skipped": [], "followups": [], "canary": [], "recovery": [],
                "outage": None, "errors": []}
 
-    # 1. Settle runs still open.
-    open_rows = _query(bq, f"""
-        SELECT dispatch_id, job_name, execution_name, dispatched_at
+    # ONE read of the dispatch log per tick (since 2026-12-02). Each query bills BigQuery's 10 MiB
+    # minimum per table, and this used to read the log three times a tick (open runs, the last
+    # day, the logged slots): ~8,000 billed queries a week. The SQL marks which of the three
+    # windows each row is in; a row without the flags (unit-test fakes) falls back to: open if
+    # its outcome is NULL, recent, not a logged slot.
+    log_rows = _query(bq, f"""
+        SELECT dispatch_id, job_name, execution_name, mode, reason, scheduled_for, dispatched_at,
+               outcome, finished_at, followup_of, detail,
+               (outcome IS NULL AND dispatched_at > TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 2 DAY)) AS is_open,
+               IFNULL(dispatched_at > TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 1 DAY), FALSE) AS in_last_day,
+               IFNULL(scheduled_for > TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 2 DAY), FALSE) AS slot_logged
         FROM {_fq(LOG_TABLE)}
-        WHERE outcome IS NULL
-          AND dispatched_at > TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 2 DAY)""")
+        WHERE dispatched_at > TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 2 DAY)
+           OR scheduled_for > TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 2 DAY)""")
+    flags = ("is_open", "in_last_day", "slot_logged")
+
+    # 1. Settle runs still open.
+    open_rows = [r for r in log_rows if r.get("is_open", r.get("outcome") is None)]
     busy = set()
     for row in open_rows:
         try:
@@ -569,6 +581,8 @@ def tick(now_utc=None, dry_run=False):
                     WHERE dispatch_id = @id AND outcome IS NULL""",
                        [_param("outcome", outcome), _param("finished", finished, "TIMESTAMP"),
                         _param("detail", detail), _param("id", row["dispatch_id"])])
+                # what a re-read would now return (the log was read once, before settling)
+                row.update(outcome=outcome, finished_at=finished, detail=detail)
             except Exception as exc:
                 # The row stays open and is settled on the next tick. The job
                 # counts as busy meanwhile, so it is not started twice.
@@ -577,20 +591,14 @@ def tick(now_utc=None, dry_run=False):
 
     # The last day of the log, as settled by step 1: the outage breaker, the
     # canary, recovery and follow-ups all read it.
-    recent = _query(bq, f"""
-        SELECT dispatch_id, job_name, mode, reason, scheduled_for, dispatched_at, outcome,
-               finished_at, followup_of, detail
-        FROM {_fq(LOG_TABLE)}
-        WHERE dispatched_at > TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 1 DAY)""")
+    recent = [{k: v for k, v in r.items() if k not in flags} for r in log_rows if r.get("in_last_day", True)]
     outage = outage_state(recent)
     summary["outage"] = outage
 
     # 2. Scheduled slots — held, not started, while Plex is refusing connections.
     # SELECT *: works before and after the `days` column exists (NULL = all).
     schedule = _query(bq, f"SELECT * FROM {_fq(SCHEDULE_TABLE)}")
-    logged = {(r["job_name"], r["scheduled_for"]) for r in _query(bq, f"""
-        SELECT job_name, scheduled_for FROM {_fq(LOG_TABLE)}
-        WHERE scheduled_for > TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 2 DAY)""")}
+    logged = {(r["job_name"], r["scheduled_for"]) for r in log_rows if r.get("slot_logged", False)}
     for slot in due_slots(schedule, now, logged, busy):
         if slot["action"] == "invalid":
             summary["errors"].append(f"schedule row for {slot['job_name']}: {slot['detail']}")

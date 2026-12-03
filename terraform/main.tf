@@ -6967,7 +6967,8 @@ resource "google_bigquery_table" "picking_move_log" {
 }
 
 # ── Picking tracker (2026-12-01): picks assigned and tracked, no moves (docs/PICKING_TRACKER.md) ──
-# Append-only: every change to a pick is one row. The app (Cloud Run picking-app, one instance) folds the
+# Append-only: every change to a pick is one row, `env` test or prod. Each app (Cloud Run picking-app = test,
+# picking-app-prod = production; one instance each) reads only its env and folds the
 # rows into each pick's state in memory and writes a row BEFORE applying a change.
 resource "google_bigquery_table" "pick_events" {
   dataset_id          = google_bigquery_dataset.ops.dataset_id
@@ -6993,32 +6994,89 @@ resource "google_bigquery_table" "pick_events" {
   ])
 }
 
+# ── Picking app fail-safe (2026-12-03, docs/PICKING_TRACKER.md "Fail-safe") ──────────
+# Daily snapshot of the picking record, kept 35 days, on top of time travel (7 days), the weekly snapshot (90 days)
+# and the weekly off-project copy (voxdatalake-dr). 07:30 UTC = 00:30 MT, after the day's picking.
+resource "google_bigquery_data_transfer_config" "backup_pick_events_daily" {
+  display_name         = "backup_pick_events_daily"
+  location             = "US"
+  data_source_id       = "scheduled_query"
+  schedule             = "every day 07:30"
+  service_account_name = google_service_account.etl.email
+  params = {
+    query = <<-SQL
+      EXECUTE IMMEDIATE FORMAT("""
+        CREATE SNAPSHOT TABLE IF NOT EXISTS `voxdatalake.Backups.PlexOps__pick_events_daily_%s`
+        CLONE `voxdatalake.PlexOps.pick_events`
+        OPTIONS (expiration_timestamp = TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL 35 DAY))""",
+        FORMAT_DATE('%Y%m%d', CURRENT_DATE('America/Denver')));
+    SQL
+  }
+}
+
+# Email when the picking app could not save a change (the floor would see "Not saved"): BigQuery refused or timed out.
+resource "google_logging_metric" "picking_write_failures" {
+  name   = "picking_app_write_failures"
+  filter = "resource.type=\"cloud_run_revision\" AND resource.labels.service_name:\"picking-app\" AND textPayload:\"pick event write failed\""
+  metric_descriptor {
+    metric_kind = "DELTA"
+    value_type  = "INT64"
+  }
+}
+
+resource "google_monitoring_alert_policy" "picking_write_failures" {
+  display_name          = "Picking app could not save a change"
+  combiner              = "OR"
+  notification_channels = [google_monitoring_notification_channel.ops_email.id]
+  documentation {
+    content = "picking-app (test) or picking-app-prod failed to write to PlexOps.pick_events: a creator or picker saw 'Not saved'. Check the service logs (\"pick event write failed\") and BigQuery. docs/PICKING_TRACKER.md, \"Fail-safe\"."
+  }
+  conditions {
+    display_name = "pick event write failures"
+    condition_threshold {
+      filter          = "metric.type=\"logging.googleapis.com/user/${google_logging_metric.picking_write_failures.name}\" AND resource.type=\"cloud_run_revision\""
+      comparison      = "COMPARISON_GT"
+      threshold_value = 0
+      duration        = "0s"
+      aggregations {
+        alignment_period     = "300s"
+        per_series_aligner   = "ALIGN_SUM"
+        cross_series_reducer = "REDUCE_SUM"
+      }
+    }
+  }
+  alert_strategy {
+    auto_close = "86400s"
+  }
+}
+
 # ── Picking app shift hours (Jennilyn 12-03, decision 7) ─────────────────────────
-# One instance of picking-app is kept running on weekdays 5:30 AM - 3:30 PM Mountain, so the floor never waits for a
+# One instance of picking-app-prod (the production app; since 12-03 the test app picking-app scales to zero again) is
+# kept running on weekdays 5:30 AM - 3:30 PM Mountain, so the floor never waits for a
 # cold start (6.3 s of blank page measured 12-03). Outside those hours it scales to zero as before (the list screens
 # then show their last-seen copy, sw.js). About $4 a month. The "on" job re-applies the setting every hour of the shift,
 # because a redeploy (deploy/picking_tracker/deploy.sh) may reset it. A SERVICE-level minimum: no new revision.
-# The scaler account can only read and update picking-app (custom role, granted on that service) and act as its runtime
+# The scaler account can only read and update picking-app-prod (custom role, granted on that service) and act as its runtime
 # account (plex-etl-sa), which an update of the service requires.
 resource "google_service_account" "picking_scaler" {
   account_id   = "picking-scaler"
-  display_name = "Picking app shift hours (sets picking-app's minimum instances)"
+  display_name = "Picking app shift hours (sets picking-app-prod's minimum instances)"
 }
 
 resource "google_project_iam_custom_role" "picking_scaler" {
   role_id     = "pickingAppScaler"
   title       = "Picking app scaler"
-  description = "Read and update one Cloud Run service's settings (granted only on picking-app, by condition)."
+  description = "Read and update one Cloud Run service's settings (granted only on picking-app-prod, on the service)."
   permissions = ["run.services.get", "run.services.update", "run.operations.get"]
 }
 
-# Granted on the picking-app service itself (12-03): a project-level binding with a resource.name condition never
+# Granted on the picking-app-prod service itself (12-03): a project-level binding with a resource.name condition never
 # matched (Cloud Run passes no resource attributes to the condition; every call was denied). Setting a service's IAM
 # needs run.services.setIamPolicy, so this one is applied by an Owner (./scripts/deploy.sh as Emilio or Jennilyn).
 resource "google_cloud_run_v2_service_iam_member" "picking_scaler" {
   project  = var.gcp_project
   location = var.gcp_region
-  name     = "picking-app"
+  name     = "picking-app-prod"
   role     = google_project_iam_custom_role.picking_scaler.name
   member   = "serviceAccount:${google_service_account.picking_scaler.email}"
 }
@@ -7030,12 +7088,12 @@ resource "google_service_account_iam_member" "picking_scaler_acts_as_runtime" {
 }
 
 locals {
-  picking_app_scaling_uri = "https://run.googleapis.com/v2/projects/${var.gcp_project}/locations/${var.gcp_region}/services/picking-app?updateMask=scaling.minInstanceCount"
+  picking_app_scaling_uri = "https://run.googleapis.com/v2/projects/${var.gcp_project}/locations/${var.gcp_region}/services/picking-app-prod?updateMask=scaling.minInstanceCount"
 }
 
 resource "google_cloud_scheduler_job" "picking_app_shift_on" {
   name        = "picking-app-shift-on"
-  description = "Keep one picking-app instance running in shift hours (weekdays 5:30 AM - 3:30 PM MT; re-applied hourly). docs/PICKING_TRACKER.md"
+  description = "Keep one picking-app-prod instance running in shift hours (weekdays 5:30 AM - 3:30 PM MT; re-applied hourly). docs/PICKING_TRACKER.md"
   schedule    = "30 5-14 * * 1-5"
   time_zone   = "America/Denver"
   region      = var.gcp_region
@@ -7052,7 +7110,7 @@ resource "google_cloud_scheduler_job" "picking_app_shift_on" {
 
 resource "google_cloud_scheduler_job" "picking_app_shift_off" {
   name        = "picking-app-shift-off"
-  description = "End of shift: picking-app scales to zero again (weekdays 3:30 PM MT). docs/PICKING_TRACKER.md"
+  description = "End of shift: picking-app-prod scales to zero again (weekdays 3:30 PM MT). docs/PICKING_TRACKER.md"
   schedule    = "30 15 * * 1-5"
   time_zone   = "America/Denver"
   region      = var.gcp_region
@@ -7076,16 +7134,25 @@ resource "google_bigquery_table" "picks_done_view" {
   view {
     use_legacy_sql = false
     query          = <<-SQL
-      WITH created AS (
+      WITH voided AS (   -- admin fail-safe (scripts/picking_admin.py): void events undo earlier events
+        SELECT id FROM `${google_bigquery_table.pick_events.project}.${google_bigquery_dataset.ops.dataset_id}.pick_events`,
+          UNNEST(JSON_VALUE_ARRAY(data, '$.event_ids')) AS id
+        WHERE kind = 'void'
+      ),
+      events AS (
+        SELECT * FROM `${google_bigquery_table.pick_events.project}.${google_bigquery_dataset.ops.dataset_id}.pick_events`
+        WHERE kind != 'void' AND event_id NOT IN (SELECT id FROM voided)
+      ),
+      created AS (
         SELECT pick_id, event_at AS created_at, actor AS created_by,
                JSON_VALUE(data, '$.job_no') AS job_no, JSON_VALUE(data, '$.part_no') AS job_part_no,
                JSON_VALUE(data, '$.name') AS pick_name, JSON_VALUE(data, '$.area') AS area,
                JSON_VALUE(data, '$.dest') AS destination, env
-        FROM `${google_bigquery_table.pick_events.project}.${google_bigquery_dataset.ops.dataset_id}.pick_events`
+        FROM events
         WHERE kind = 'create'
       ),
       item_last AS (
-        SELECT * FROM `${google_bigquery_table.pick_events.project}.${google_bigquery_dataset.ops.dataset_id}.pick_events`
+        SELECT * FROM events
         WHERE kind IN ('item_done', 'item_short', 'item_reopen')
         QUALIFY ROW_NUMBER() OVER (PARTITION BY pick_id, item ORDER BY event_at DESC) = 1
       )

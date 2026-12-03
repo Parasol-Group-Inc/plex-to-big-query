@@ -518,8 +518,15 @@ the tablet lists each picker's picks; "Recently picked" says what went to which 
 - **Rules decided by Jennilyn on 12-03** (`meetings-reference/dec-3/`): oldest lot first, an older lot that cannot cover
   is used up, then the smallest unit that covers; two-lot pallets per lot; no usual pallet; every short line needs Pick
   partial / Leave off; Sample Room + Quarantine groups out. Shift hours: schedulers `picking-app-shift-on/-off` set the
-  service-level minimum (5:30 AM-3:30 PM MT weekdays). **Stays on Plex TEST until the managers approve; no in-app
-  switch** (creators are per environment: add them again on prod). PICKING_TRACKER.md "Going live".
+  service-level minimum of the PRODUCTION app (5:30 AM-3:30 PM MT weekdays).
+- **Two apps, one build (since 12-03):** `picking-app` = test app (Plex TEST, experiments, the team's test address),
+  `picking-app-prod` = production app (Plex PROD, started fresh 12-04). Deploy both with `PLEX_ENV_FOR_APP=both`; `=test`
+  only for an experiment (watchdog `picking_apps` mails after 2 days of different builds). No switch inside an app.
+  The app stays a branch of this repo (it shares the Plex client, the BigQuery copy, Terraform, backups, watchdog).
+  PICKING_TRACKER.md "Two apps", "Where the code lives".
+- **Fail-safe for us (not in the app):** every change is a `pick_events` row and a log line; undo a creator action with
+  `scripts/picking_admin.py void|restore … --yes` then `restart --yes` (void events, nothing deleted); daily snapshot
+  `Backups.PlexOps__pick_events_daily_*`; email "Picking app could not save a change". `--env prod` (default) or `test`.
 - **The page for people is one artifact built from git:** `docs/picking_audit_site/` (tabs as markdown, `videos.json`,
   mp4s, `build.py`) → https://claude.ai/artifact/CXF6aCCJk1SvDgwxSPzi3Z. Change the markdown, build, publish; never
   edit the published page by hand. When the rules or a decision change, update `tabs/12_guide_rules.md` /

@@ -267,6 +267,24 @@ def loc_groups() -> dict | None:
     return cached("loc_groups", 6 * 3600, get)
 
 
+COPY_TABLES = ("raw_Common_v_Location", "raw_Common_v_Location_Group", "raw_Part_v_Job_Set", "raw_Part_v_Job_Set_Member",
+               "raw_Part_v_Workcenter")
+
+
+def copy_refreshed() -> str | None:
+    """When our BigQuery copy of the reference data (location groups, job sets, workcenter groups) was last refreshed,
+    for the header (12-03: "Plex Prod, and the latest copy refresh time"). Metadata only; cached 10 minutes."""
+    def get():
+        try:
+            rows = bq_rows("SELECT TIMESTAMP_MILLIS(MAX(last_modified_time)) AS t FROM `{ds}.__TABLES__` "
+                           "WHERE table_id IN UNNEST(@t)".replace("@t", "[" + ",".join(f"'{t}'" for t in COPY_TABLES) + "]"))
+            return rows[0]["t"].isoformat() if rows and rows[0]["t"] else None
+        except Exception as e:  # noqa: BLE001
+            app.logger.warning("copy refresh time unavailable: %s", e)
+            return None
+    return cached(("copy_refreshed",), 600, get)
+
+
 def wc_groups() -> dict:
     """workcenter code -> Plex workcenter group (Bottling, Blending, Pre-Weigh, Labeling, Printing ...)."""
     def get():
@@ -452,7 +470,7 @@ def warming() -> bool:
 def common():
     return {"env": ENV, "user": who(), "csrf": csrf_token(), "areas": tracker.AREAS, "priorities": tracker.PRIORITIES,
             "version": store.version, "creator": is_creator(), "reasons": tracker.PROBLEM_REASONS,
-            "warming": warming()}
+            "warming": warming(), "copy_at": safe(copy_refreshed, None)}
 
 
 def due_label(p: dict) -> str:
@@ -816,6 +834,9 @@ def take(pid):
     pp = person_by_id(_form("picker", ""))
     if not pp:
         abort(400)
+    if p.get("cancelled"):
+        flash(f"{p['name']} was cancelled.", "error")
+        return redirect(url_for("tablet"))
     if p.get("picker_id"):
         flash(f"{p['name']} was already taken by {p.get('picker_name')}.", "error")
         return redirect(url_for("tablet"))
@@ -836,7 +857,10 @@ def tablet_other():
 
 
 def not_yours(p: dict) -> str | None:
-    """Audit 12-02: any name tapped on the tablet could tick and close anyone's pick."""
+    """Audit 12-02: any name tapped on the tablet could tick and close anyone's pick.
+    Audit 12-03: a CANCELLED pick could still be ticked and marked done; nothing changes on one now."""
+    if p.get("cancelled"):
+        return f"{p['name']} was cancelled. Ask a creator to reopen it if it is still needed."
     tid = _form("picker")
     if tid and p.get("picker_id") and p["picker_id"] != tid:
         return f"{p['name']} is {p.get('picker_name') or 'someone else'}'s pick. Ask a creator to reassign it."
@@ -872,6 +896,7 @@ def select(pid, n):
     try:
         store.add(pid, "select", {"serials": serials, "locs": locs}, actor=who(), picker=_tablet_picker(), item=n)
     except Exception as e:  # noqa: BLE001
+        app.logger.error("pick event write failed: %s", e)        # the write-failure alert watches this line
         return {"ok": False, "error": f"Not saved: {e}"}, 500
     return {"ok": True, "v": store.version}
 
@@ -1005,6 +1030,10 @@ def picker_view(picker_id):
                    (p["open"] or (p["status"] == "Done" and (p.get("done_at") or "") >= _utc_day_start()))), key=sort_key)
     pid = request.args.get("pick") or next((p["id"] for p in mine if p["open"]), None)
     p = store.picks.get(pid) if pid else None
+    if p and p.get("cancelled"):
+        # Audit 12-03: a cancelled pick opened by its link showed replacement containers as if it were live.
+        flash(f"{p['name']} was cancelled. Nothing to pick for it.", "error")
+        return redirect(url_for("picker_view", picker_id=picker_id))
     ctx = {"pp": pp, "mine": mine, "p": row(p) if p else None, "item": None, "units": [], "n": None}
     if p:
         items = [i for i in p["items"] if i["state"] != tracker.ITEM_OFF]
@@ -1192,7 +1221,7 @@ def admin_picker():
     if _write(lambda: store.add(tracker.CONFIG_PICK, "config", {"list": "picker", "key": pp["id"], "active": active,
                                                                "value": {"name": pp["name"], "source": _form("source") or "Other"}},
                                 actor=who())):
-        flash(f"{pp['name']} {'is shown on the tablet again' if active else 'is hidden from the tablet and the picker lists'}.", "ok")
+        flash(f"{pp['name']} {'is shown on the tablet again' if active else 'is hidden from the tablet and the Pickers list (still findable under Other, like anyone in Plex)'}.", "ok")
     return redirect(url_for("admin"))
 
 

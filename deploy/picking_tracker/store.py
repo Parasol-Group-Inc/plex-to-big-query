@@ -83,8 +83,9 @@ class Store:
             t = time.time()
             rows = self._read_all()
             self.events = [self._parse(r) for r in rows]
-            self.picks = tracker.fold(self.events)
-            self.config = tracker.fold_config(self.events)
+            live = tracker.active(self.events)          # void events undo earlier ones (admin fail-safe)
+            self.picks = tracker.fold(live)
+            self.config = tracker.fold_config(live)
             self.version = len(self.events)
             self.load_ms = round((time.time() - t) * 1000)
             self.loaded = True
@@ -108,10 +109,16 @@ class Store:
             self.timings = (self.timings + [(time.time() - t) * 1000])[-200:]
             self.events.append(self._parse(row))
             # Folding everything again is simple and fast (a few thousand events: milliseconds).
-            self.picks = tracker.fold(self.events)
-            if pick_id == tracker.CONFIG_PICK:
-                self.config = tracker.fold_config(self.events)
+            live = tracker.active(self.events)
+            self.picks = tracker.fold(live)
+            if pick_id == tracker.CONFIG_PICK or kind == tracker.VOID:
+                self.config = tracker.fold_config(live)
             self.version += 1
+        # One structured line per saved change (Cloud Logging, since 2026-12-03): who did what to which pick, with the
+        # event id an admin needs to undo it (scripts/picking_admin.py). Values only, no container lists.
+        print(json.dumps({"severity": "INFO", "message": f"pick event {kind}", "pick_event": {
+            "event_id": row["event_id"], "env": self.env, "pick_id": pick_id, "kind": kind, "actor": actor,
+            "picker": picker, "item": item}}), flush=True)
         return self.picks.get(pick_id)
 
     def stats(self) -> dict:

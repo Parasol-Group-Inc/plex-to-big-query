@@ -243,6 +243,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(tracker_app, "wc_groups", lambda: {"Bottling 6": "Bottling"})
     monkeypatch.setattr(tracker_app, "loc_groups", lambda: {"107-02A-01": "Warehouse"})
     monkeypatch.setattr(tracker_app, "job_set_of", lambda no: "273")
+    monkeypatch.setattr(tracker_app, "copy_refreshed", lambda: "2026-12-03T11:52:00+00:00")
     tracker_app._cache.clear()
     tracker_app.app.config["TESTING"] = True
     c = tracker_app.app.test_client()
@@ -562,3 +563,60 @@ def test_leave_off_and_hide_say_so(client):
     assert "is back on this pick" in r.get_data(as_text=True)
     r = client.post("/admin/picker", data={"csrf": tok, "id": "e-marian", "active": "0"}, follow_redirects=True)
     assert "is hidden from the tablet" in r.get_data(as_text=True)
+
+
+def test_audit_1203_nothing_changes_on_a_cancelled_pick(client):
+    # 12-03 audit: a picker could tick and mark done on a cancelled pick, and the tablet showed replacement containers.
+    tok = token(client, "/new?job=897")
+    create(client, tok)
+    (pid, p), = client.mod.store.picks.items()
+    client.post(f"/picks/{pid}/cancel", data={"csrf": tok, "reason": "test"})
+    r = client.post(f"/picks/{pid}/items/0/select", data={"csrf": tok, "picker": "e-marian", "serial": "b1"})
+    assert r.status_code == 409 and "was cancelled" in r.get_json()["error"]
+    r = client.post(f"/picks/{pid}/items/0/done", data={"csrf": tok, "picker": "e-marian", "serial": "b1"}, follow_redirects=True)
+    assert "was cancelled" in r.get_data(as_text=True)
+    assert client.mod.store.picks[pid]["items"][0]["state"] == "open" or not client.mod.store.picks[pid]["items"][0].get("done_at")
+    r = client.get(f"/tablet/e-marian?pick={pid}", follow_redirects=True)
+    assert "was cancelled. Nothing to pick for it." in r.get_data(as_text=True)
+
+
+def test_header_says_which_plex_and_when_the_copy_was_refreshed(client):
+    # 12-03 (Emilio): "Plex Prod, and the latest copy refresh time" in the navigation.
+    h = client.get("/").get_data(as_text=True)
+    assert "PLEX TEST" in h and "Live from Plex" in h and "Copy refreshed" in h and "4:52 AM" in h
+    client.mod.ENV = "prod"
+    try:
+        h = client.get("/").get_data(as_text=True)
+        assert 'class="env prod"' in h and "PLEX PROD" in h
+    finally:
+        client.mod.ENV = "test"
+
+
+def test_admin_void_undoes_a_creator_action_and_keeps_the_rows(client):
+    # 12-03 fail-safe (scripts/picking_admin.py): a void event names earlier events; the app skips them, rows stay.
+    tok = token(client, "/new?job=897")
+    create(client, tok)
+    store = client.mod.store
+    (pid, p), = store.picks.items()
+    client.post(f"/picks/{pid}/cancel", data={"csrf": tok, "reason": "by mistake"})
+    assert store.picks[pid]["cancelled"]
+    cancel_id = next(e["event_id"] for e in store.events if e["kind"] == "cancel")
+    store.add(pid, "void", {"event_ids": [cancel_id], "reason": "creator cancelled by mistake"}, actor="admin:test")
+    assert not store.picks[pid]["cancelled"] and store.picks[pid]["open"]
+    assert any(e["kind"] == "cancel" for e in store.events)            # the original row is kept
+    # a fresh process folds the same way
+    from store import Store
+    again = Store("test", path=store.path)
+    again.load()
+    assert not again.picks[pid]["cancelled"]
+
+
+def test_void_also_undoes_admin_config():
+    evs = [{"event_id": "a", "pick_id": "_config", "kind": "config", "event_at": "t1", "actor": "j@x",
+            "data": {"list": "creator", "key": "x@y", "active": True, "value": {"name": "X"}}},
+           {"event_id": "b", "pick_id": "_config", "kind": "config", "event_at": "t2", "actor": "j@x",
+            "data": {"list": "creator", "key": "x@y", "active": False}},
+           {"event_id": "c", "pick_id": "_config", "kind": "void", "event_at": "t3", "actor": "admin:e",
+            "data": {"event_ids": ["b"]}}]
+    assert tracker.fold_config(tracker.active(evs))["creator"]["x@y"]["active"] is True
+    assert tracker.fold_config(evs)["creator"]["x@y"]["active"] is False

@@ -13,7 +13,8 @@ a{color:var(--accent);text-decoration:none}a:hover{color:var(--accent-ink)}
 header.top{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:0 24px;min-height:64px;background:var(--card);border-bottom:1px solid var(--line);flex-wrap:wrap}
 header.top .brand{font-weight:700;font-size:18px;color:var(--ink)}header.top nav{display:flex;gap:22px;font-weight:500}
 header.top nav a{color:var(--muted);padding:20px 0;border-bottom:2px solid transparent}header.top nav a.on{color:var(--ink);border-bottom-color:var(--accent)}
-.env{padding:2px 8px;border-radius:4px;font-size:12px;font-weight:700;background:#F5A623;color:#000}.env.prod{display:none}
+.env{padding:2px 8px;border-radius:4px;font-size:12px;font-weight:700;background:#F5A623;color:#000}.env.prod{background:var(--ok);color:#fff}
+.src{display:flex;flex-direction:column;line-height:1.2;font-size:11px;color:var(--muted)}.src b{color:var(--ink);font-weight:600}
 main{padding:20px 24px;display:flex;flex-direction:column;gap:16px;max-width:1400px;margin:0 auto}
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px}.pad{padding:16px 20px}
 table{width:100%;border-collapse:collapse}th{background:var(--head);color:var(--soft);font-size:13px;font-weight:600;text-align:left;padding:11px 8px}
@@ -60,7 +61,8 @@ body[data-cached] #cached{display:block}body[data-cached] header.top,body[data-c
 <a href="{{ url_for('tablet') }}" class="{{ 'on' if ep in ('tablet','picker_view') }}">Picker view</a>
 <a href="{{ url_for('recent') }}" class="{{ 'on' if ep == 'recent' }}">Recently picked</a>
 {% if creator %}<a href="{{ url_for('admin') }}" class="{{ 'on' if ep == 'admin' }}">Admin</a>{% endif %}</nav></div>
-<div class="row"><span class="env {{ env }}">PLEX {{ env|upper }}</span><span class="muted">{{ user }}</span>
+<div class="row"><span class="env {{ env }}" title="{{ 'Live production Plex' if env == 'prod' else 'Plex TEST: a copy of production refreshed daily; nothing here is real stock' }}">PLEX {{ env|upper }}</span>
+<span class="src" title="Jobs, BOMs, containers and lots are read live from Plex (cached 1 minute). Location groups, job sets and workcenter groups come from our copy of Plex, refreshed every morning."><b>Live from Plex</b><span>Copy refreshed {{ copy_at|mt if copy_at else 'unknown' }}</span></span><span class="muted">{{ user }}</span>
 {% if creator %}<a class="btn" href="{{ url_for('new_pick') }}">+ New pick</a>{% endif %}</div></header>
 {% endblock %}
 <main id="main">{% with msgs = get_flashed_messages(with_categories=true) %}{% for c, m in msgs %}<div class="flash {{ c }}">{{ m }}</div>{% endfor %}{% endwith %}

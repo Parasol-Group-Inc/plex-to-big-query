@@ -5,6 +5,17 @@ A list-making app for the warehouse. Creators turn a Plex job into a pick list a
 
 Spec: your Claude Doc "Vox Picking App · Requirements v1" (12-01). Pilot: Bottling, the week of Dec 21, on Plex production. All areas live by Jan 5.
 
+## Two apps
+
+| | Test app | Production app |
+|---|---|---|
+| Plex | TEST (a copy of production, refreshed daily) | PROD: real jobs and stock |
+| Badge | amber "PLEX TEST" | green "PLEX PROD" |
+| Picks and Admin settings | its own | its own (started fresh) |
+| For | trying features first, experiments, training | daily picking |
+
+Both always run the same version of the app; a new feature can appear on the test app a day or two before production. The header says which Plex you are on and when our copy of Plex's reference data was last refreshed.
+
 ## Who uses it
 
 | Role | Who | Can |

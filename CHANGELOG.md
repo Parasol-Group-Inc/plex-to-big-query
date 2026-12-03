@@ -19,6 +19,57 @@ don't need an entry.
 
 
 
+
+
+
+
+
+## 2026-12-03 - Picking: a test app and a production app, one build
+
+### Added
+- **Two Cloud Run services from one image:** `picking-app` stays the test app (Plex TEST: features and experiments
+  first); `picking-app-prod` is the production app (Plex PROD, started fresh). `deploy.sh` takes
+  `PLEX_ENV_FOR_APP=both` (build once, deploy both; the normal deploy), `test` or `prod`.
+- Watchdog `picking_apps`: mails when the two run different builds for more than 2 days (`tests/test_watchdog_picking_apps.py`).
+- Shift hours, the scaler's permission and the restart in `scripts/picking_admin.py` now target the production app;
+  the write-failure alert covers both. `scripts/picking_copy_config.py` is kept but optional (production starts fresh).
+- docs/PICKING_TRACKER.md "Two apps" and "Where the code lives" (stays a branch of this repo: it shares the Plex client,
+  the BigQuery copy, Terraform, backups and the watchdog).
+## 2026-12-03 - Picking: second audit, go-live tooling
+
+### Added
+- `docs/PICKING_AUDIT_2026-12-03.md`: the 12-03 decisions checked (84/84 lines against an independent version), the
+  agent's workflow run (24/26, one bug fixed), real use on TEST, two new data questions (placeholder lot dates, many lots).
+- `scripts/picking_copy_config.py`: copies the current TEST Admin settings (creators, pickers, rules) to production at
+  go-live (9 today); dry run by default.
+- Hub: second audit, new questions, go-live steps.
+## 2026-12-03 - Picking tracker: fail-safe (logs, daily backup, undo)
+
+### Added
+- **Undo for us, not in the app:** `scripts/picking_admin.py` (history / show / void / restore / restart). A `void`
+  event names earlier events; `tracker.active` makes the app (and `PlexOps.picks_done`) skip them; nothing is deleted.
+  Tests `test_admin_void_undoes_a_creator_action_and_keeps_the_rows`, `test_void_also_undoes_admin_config` (41 pass);
+  dry-run of `restore` on a real TEST pick (job 5777) shows the state before and after.
+- **A log line per change** (`pick event <kind>` with event id, pick, actor, picker) and the tick path now logs write
+  failures like the rest.
+- Terraform: `backup_pick_events_daily` (snapshot 00:30 MT, 35 days); log metric `picking_app_write_failures` +
+  alert "Picking app could not save a change" (ops email). `picks_done` skips voided events (same 13 rows today).
+- docs/PICKING_TRACKER.md "Fail-safe".
+## 2026-12-03 - Picking tracker: Plex PROD / TEST banner with the copy refresh time
+
+### Added
+- Header: "PLEX PROD" (green) or "PLEX TEST" (amber; the PROD badge used to be hidden), plus "Live from Plex · Copy
+  refreshed <time>": when our BigQuery copy of the reference data (location groups, job sets, workcenter groups) was
+  last rewritten (`copy_refreshed`, table metadata, cached 10 min). Tooltips say what is live and what comes from the
+  copy. Test `test_header_says_which_plex_and_when_the_copy_was_refreshed` (39 pass).
+## 2026-12-03 - Picking audit 12-03: fixes
+
+### Fixed
+- **A cancelled pick could still be ticked and marked done** on the tablet (audit agent, 12-03): tick, Done, Reopen and
+  Take now refuse ("… was cancelled. Ask a creator to reopen it"); opening a cancelled pick on the tablet goes back to
+  the picker's list instead of suggesting replacement containers. Test `test_audit_1203_nothing_changes_on_a_cancelled_pick`
+  (fails on the old code; 38 pass).
+- Hide on Admin says the person is still findable under Other.
 ## 2026-12-03 - Picking shift hours: scaler permission on the service
 
 ### Fixed

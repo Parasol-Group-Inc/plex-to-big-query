@@ -517,6 +517,39 @@ def check_image_drift(c, now_mt):
     return [f"Jobs on a different build than {main_sha}: {', '.join(odd[:8])}."]
 
 
+PICKING_APPS = ("picking-app", "picking-app-prod")     # test app, production app (docs/PICKING_TRACKER.md "Two apps")
+PICKING_DRIFT_DAYS = 2
+
+
+def picking_apps_drift(apps: dict, now: dt.datetime) -> list[str]:
+    """apps: service -> (build, updated_at). The two picking apps should run the same build: a feature tried on the test
+    app reaches production within PICKING_DRIFT_DAYS (`PLEX_ENV_FOR_APP=both`). Pure, for tests."""
+    if len(apps) < 2:
+        return []
+    (ta, (tb, tu)), (pa, (pb, pu)) = sorted(apps.items())
+    if tb == pb:
+        return []
+    newest = max(tu, pu)
+    if now - newest < dt.timedelta(days=PICKING_DRIFT_DAYS):
+        return []
+    return [f"The picking apps run different builds for {(now - newest).days} days: {ta} on {tb}, {pa} on {pb}. "
+            f"Deploy both: PLEX_ENV_FOR_APP=both ./deploy/picking_tracker/deploy.sh (or note why test is ahead)."]
+
+
+def check_picking_apps(c, now_mt):
+    apps = {}
+    for name in PICKING_APPS:
+        try:
+            d = _run_api(f"https://run.googleapis.com/v2/projects/{PROJECT}/locations/{REGION}/services/{name}")
+        except Exception as e:  # noqa: BLE001
+            if "404" in str(e):
+                continue          # not created yet
+            raise
+        img = d["template"]["containers"][0]["image"]
+        apps[name] = (img.rsplit(":", 1)[-1], dt.datetime.fromisoformat(d["updateTime"].replace("Z", "+00:00")))
+    return picking_apps_drift(apps, dt.datetime.now(dt.timezone.utc))
+
+
 CHECKS = [
     ("freshness_facts", check_freshness_facts),   # first: later readers see current facts
     ("dispatch_missed", check_dispatch_missed),
@@ -532,6 +565,7 @@ CHECKS = [
     ("usage_monthly", check_usage_monthly),
     ("backups", check_backups),
     ("dr_copy", check_dr_copy),
+    ("picking_apps", check_picking_apps),
     ("test_cascade", check_test_cascade),
     ("schedulers", check_schedulers),
     ("image_drift", check_image_drift),

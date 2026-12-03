@@ -5,14 +5,21 @@ live inside Google Cloud, under the same company folder and billing account. The
 case they cannot cover: Google access itself is gone (the Workspace account, the folder, billing,
 or both Owners). It holds what a person needs to **get back in and start again**, outside Google.
 
-## Where
+## Where: Zoho Vault (decided 2026-12-03, Emilio)
 
-A shared vault in the company password manager, readable by at least **Emilio, Jennilyn and
-Mason** (org super admin), not one person. If the company has no password manager, use one with a
-business plan (1Password Business, Bitwarden Teams) before anything else; a document in Drive is
-**not** a vault, because Drive is one of the things that can be lost.
+A **shared folder "Plex ETL recovery"** in the company's Zoho Vault, shared with at least **Emilio,
+Jennilyn and Mason** (org super admin), with Mason as a folder owner too, so it never depends on one
+person. One Zoho Vault secret per numbered item below; attach the files (`OAODBC64.LIC`,
+`terraform.tfvars`) to their secret.
 
-Never in git, Monday, Slack, email, a Claude Doc or a chat.
+**Zoho must not depend on Google.** If people sign in to Zoho with Google (SSO), losing Google access
+locks the vault too, which is exactly the case it exists for. At least two of the three need a
+Zoho sign-in that works without Google (a Zoho password with its own 2-step verification), and the
+Zoho Vault **master passphrase** recovery set up (Vault > Settings > Emergency access / recovery).
+
+Never in git, Monday, Slack, email, a Claude Doc or a chat. Claude never types these values: a
+person copies them from Secret Manager (`gcloud secrets versions access latest --secret=NAME
+--project=voxdatalake`) into Zoho Vault.
 
 ## What
 

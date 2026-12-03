@@ -19,6 +19,15 @@ don't need an entry.
 
 
 
+
+## 2026-12-03 - Picking audit 12-03: fixes
+
+### Fixed
+- **A cancelled pick could still be ticked and marked done** on the tablet (audit agent, 12-03): tick, Done, Reopen and
+  Take now refuse ("… was cancelled. Ask a creator to reopen it"); opening a cancelled pick on the tablet goes back to
+  the picker's list instead of suggesting replacement containers. Test `test_audit_1203_nothing_changes_on_a_cancelled_pick`
+  (fails on the old code; 38 pass).
+- Hide on Admin says the person is still findable under Other.
 ## 2026-12-03 - Picking shift hours: scaler permission on the service
 
 ### Fixed

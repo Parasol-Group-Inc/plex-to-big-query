@@ -562,3 +562,18 @@ def test_leave_off_and_hide_say_so(client):
     assert "is back on this pick" in r.get_data(as_text=True)
     r = client.post("/admin/picker", data={"csrf": tok, "id": "e-marian", "active": "0"}, follow_redirects=True)
     assert "is hidden from the tablet" in r.get_data(as_text=True)
+
+
+def test_audit_1203_nothing_changes_on_a_cancelled_pick(client):
+    # 12-03 audit: a picker could tick and mark done on a cancelled pick, and the tablet showed replacement containers.
+    tok = token(client, "/new?job=897")
+    create(client, tok)
+    (pid, p), = client.mod.store.picks.items()
+    client.post(f"/picks/{pid}/cancel", data={"csrf": tok, "reason": "test"})
+    r = client.post(f"/picks/{pid}/items/0/select", data={"csrf": tok, "picker": "e-marian", "serial": "b1"})
+    assert r.status_code == 409 and "was cancelled" in r.get_json()["error"]
+    r = client.post(f"/picks/{pid}/items/0/done", data={"csrf": tok, "picker": "e-marian", "serial": "b1"}, follow_redirects=True)
+    assert "was cancelled" in r.get_data(as_text=True)
+    assert client.mod.store.picks[pid]["items"][0]["state"] == "open" or not client.mod.store.picks[pid]["items"][0].get("done_at")
+    r = client.get(f"/tablet/e-marian?pick={pid}", follow_redirects=True)
+    assert "was cancelled. Nothing to pick for it." in r.get_data(as_text=True)

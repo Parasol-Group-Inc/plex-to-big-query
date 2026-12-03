@@ -108,9 +108,15 @@ step "5. Bucket copies"
 gcloud storage buckets describe "$BUCKET" >/dev/null 2>&1 || \
   gcloud storage buckets create "$BUCKET" --project="$DR" --location=US --uniform-bucket-level-access
 gcloud storage buckets update "$BUCKET" --versioning >/dev/null
-gcloud transfer authorize --add-missing --project="$DR" >/dev/null
+# Asking for the transfer service account CREATES it in a new project; `authorize` fails until it
+# exists (12-03: "Service account project-...@storage-transfer-service... does not exist").
 STS_AGENT=$(curl -s -H "Authorization: Bearer $(gcloud auth print-access-token)" \
   "https://storagetransfer.googleapis.com/v1/googleServiceAccounts/${DR}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["accountEmail"])')
+echo "transfer service account: $STS_AGENT"
+for i in 1 2 3 4 5 6; do
+  gcloud transfer authorize --add-missing --project="$DR" >/dev/null 2>&1 && break
+  echo "waiting for the new transfer service account to appear ($i/6) ..."; sleep 20
+done
 for b in "${SRC_BUCKETS[@]}"; do
   for role in roles/storage.objectViewer roles/storage.legacyBucketReader; do
     gcloud storage buckets add-iam-policy-binding "gs://$b" --member="serviceAccount:$STS_AGENT" --role="$role" -q >/dev/null

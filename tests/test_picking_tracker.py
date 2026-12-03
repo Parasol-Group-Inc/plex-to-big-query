@@ -75,24 +75,44 @@ def test_AT3_partials_first_then_whole_pallets_then_containers_off_a_pallet():
     assert tracker.describe(cands, plan) == "1 partial (148) + 3 pallets + 8 containers off a pallet · 2 locations"
 
 
-def test_AT3_stay_on_one_lot_but_use_up_older_partials_first():
+def test_decision1_fifo_then_the_smallest_unit_that_covers():
+    # Jennilyn 12-03: "FIFO first, and then the partial logic". An older lot that cannot cover the need is used up
+    # whole; in the lot that covers the rest, the smallest unit that covers it, else the largest first.
     cs = [cont("L1-part", 20, lot="L1"), cont("L1-full-a", 50, lot="L1"), cont("L1-full-b", 50, lot="L1"),
           cont("L2-a", 50, lot="L2"), cont("L2-b", 50, lot="L2"), cont("L2-c", 50, lot="L2")]
-    # need 140: L1 has 120 (can't cover); L2 (150) covers after L1's partial -> partial of L1 + L2 only
-    plan = tracker.suggest(cl(cs), 140)
-    assert plan[0] == "L1-part" and not any(s.startswith("L1-full") for s in plan)
-    assert {s for s in plan if s.startswith("L2")} == {"L2-a", "L2-b", "L2-c"}
-    # need 100: L1 alone covers (20 + 50 + 50) -> one lot, oldest
-    assert tracker.suggest(cl(cs), 100) == ["L1-part", "L1-full-a", "L1-full-b"]
-    # need 400: no lot covers -> everything, oldest first (short)
-    assert len(tracker.suggest(cl(cs), 400)) == 6
+    plan = tracker.suggest(cl(cs), 140)          # L1 (120) used up, then 20 more: one container of L2
+    assert set(plan) == {"L1-part", "L1-full-a", "L1-full-b", "L2-a"}
+    assert tracker.suggest(cl(cs), 100) == ["L1-full-a", "L1-full-b"]   # L1 covers: largest, then smallest covering
+    assert len(tracker.suggest(cl(cs), 400)) == 6                        # short: everything
+    # job 3240 on 12-03: 181 of the older lot, then 1,620 (not 8,978) covers the 363 left
+    cs = [cont("3C5ECG-0005", 181, lot="SMD2508200"), cont("G78EAA-0006", 8978, lot="SMD251212300"),
+          cont("G78EAA-0002", 1620, lot="SMD251212300")]
+    assert tracker.suggest(cl(cs), 544) == ["3C5ECG-0005", "G78EAA-0002"]
+    # job 127 lids: 12 of the older lot, then the 900 container (not 1,600): 912 for 300
+    cs = [cont("57CEDA-0039", 12, lot="L1"), cont("S016517", 1600, lot="L2"), cont("S016514", 900, lot="L2"),
+          cont("S016523", 1900, lot="L2")]
+    assert tracker.suggest(cl(cs), 300) == ["57CEDA-0039", "S016514"]
 
 
-def test_partial_pallets_before_full_pallets():
-    cs = [cont(f"F{i}", 10, lp="FULL1") for i in range(10)] + [cont(f"G{i}", 10, lp="FULL2") for i in range(10)] + \
-         [cont(f"H{i}", 10, lp="HALF") for i in range(4)]
+def test_decision3_a_pallet_with_two_lots_is_split_by_lot():
+    # LP-083379 on 12-03: 1 container of the older lot + 32 of the newer. The older one goes first (used up).
+    cs = [cont("E832E6-0436", 25, lot="L1", lp="LP-083379")] + \
+         [cont(f"CBCFG7-{i:04d}", 25, lot="L2", lp="LP-083379") for i in range(32)]
     us = tracker.units(cl(cs))
-    assert [u["lp"] for u in us][0] == "HALF" and us[0]["partial"]
+    assert [(u["lp"], u["lot"], len(u["items"])) for u in us] == [("LP-083379", "L1", 1), ("LP-083379", "L2", 32)]
+    plan = tracker.suggest(cl(cs), 100)
+    assert plan[0] == "E832E6-0436" and len(plan) == 4
+    assert tracker.lots_in(cl(cs), plan) == ["L1", "L2"]
+
+
+def test_decision4_no_usual_pallet_and_lot_count():
+    # Pallet sizes are not standard (12-03): no pallet is marked partial, whole pallets go when they fit.
+    cs = [cont(f"A{i}", 285, lp="LP-1", lot="L1") for i in range(3)] + [cont(f"B{i}", 285, lp="LP-2", lot="L1") for i in range(10)]
+    assert not any(u["partial"] for u in tracker.units(cl(cs)) if u["kind"] == "pallet")
+    assert tracker.suggest(cl(cs), 855) == ["A0", "A1", "A2"]            # the 3-container pallet covers exactly
+    # four small older lots: all used up (FIFO), and the plan names 4 lots -> Create pick warns
+    cs = [cont("a", 5, lot="L1"), cont("b", 5, lot="L2"), cont("c", 5, lot="L3"), cont("d", 100, lot="L4")]
+    assert tracker.lots_in(cl(cs), tracker.suggest(cl(cs), 50)) == ["L1", "L2", "L3", "L4"]
 
 
 def test_AT4_locked_lot_and_expiration_lock():
@@ -502,3 +522,16 @@ def test_service_worker_behaviour():
     out = subprocess.run([node, os.path.join(here, "picking_sw_test.mjs")], capture_output=True, text=True, timeout=60)
     assert out.returncode == 0, out.stderr
     assert "sw ok" in out.stdout
+
+
+def test_decision6_sample_rooms_and_quarantine_are_out():
+    r = tracker.rules_from(None)
+    idx = tracker.location_index([{"locationCode": "Component Sample Room", "locationType": "Storage"},
+                                  {"locationCode": "SR-A-1", "locationType": "Storage"},
+                                  {"locationCode": "205-01A-01", "locationType": "Storage"},
+                                  {"locationCode": "Bottling Return", "locationType": "Storage"}],
+                                 {"Component Sample Room": "Sample Room", "SR-A-1": "Sample Room",
+                                  "205-01A-01": "Quarantine", "Bottling Return": "Warehouse"}, r)
+    assert idx["Component Sample Room"]["excluded"] == "Sample Room" and idx["SR-A-1"]["excluded"] == "Sample Room"
+    assert idx["205-01A-01"]["excluded"] == "Quarantine"
+    assert not idx["Bottling Return"]["excluded"]                          # kept on purpose

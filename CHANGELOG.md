@@ -17,6 +17,18 @@ don't need an entry.
 
 
 
+
+## 2026-12-03 - Picking tracker: Jennilyn's 12-03 decisions
+
+### Changed
+- **Suggestion order** (`tracker.suggest`, decisions 1, 3, 4): oldest lot first; a lot that cannot cover what is
+  still needed is used up whole (her "use up that two kilos first"); in the lot that covers the rest, the smallest
+  container or pallet that covers it, else the largest first. "Usual pallet" is gone (pallet sizes are not standard);
+  a pallet holding two lots is one unit per lot. Live on Plex TEST: job 3240's product line 9,159 → 1,801; job 127 lids
+  1,612 → 900.
+- **Excluded location groups** (decision 6): + Sample Room (Component Sample Room, Sample Room, SR-A/B …) and
+  Quarantine. Supply Crib, Subcontractor and Bottling Return stay.
+- Tests: the two tests of the old order replaced by `test_decision1/3/4/6_*` (35 pass).
 ## 2026-12-03 - Picking tracker: last-seen screens while the app starts
 
 ### Added

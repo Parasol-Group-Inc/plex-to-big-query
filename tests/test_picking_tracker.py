@@ -243,6 +243,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(tracker_app, "wc_groups", lambda: {"Bottling 6": "Bottling"})
     monkeypatch.setattr(tracker_app, "loc_groups", lambda: {"107-02A-01": "Warehouse"})
     monkeypatch.setattr(tracker_app, "job_set_of", lambda no: "273")
+    monkeypatch.setattr(tracker_app, "copy_refreshed", lambda: "2026-12-03T11:52:00+00:00")
     tracker_app._cache.clear()
     tracker_app.app.config["TESTING"] = True
     c = tracker_app.app.test_client()
@@ -577,3 +578,15 @@ def test_audit_1203_nothing_changes_on_a_cancelled_pick(client):
     assert client.mod.store.picks[pid]["items"][0]["state"] == "open" or not client.mod.store.picks[pid]["items"][0].get("done_at")
     r = client.get(f"/tablet/e-marian?pick={pid}", follow_redirects=True)
     assert "was cancelled. Nothing to pick for it." in r.get_data(as_text=True)
+
+
+def test_header_says_which_plex_and_when_the_copy_was_refreshed(client):
+    # 12-03 (Emilio): "Plex Prod, and the latest copy refresh time" in the navigation.
+    h = client.get("/").get_data(as_text=True)
+    assert "PLEX TEST" in h and "Live from Plex" in h and "Copy refreshed" in h and "4:52 AM" in h
+    client.mod.ENV = "prod"
+    try:
+        h = client.get("/").get_data(as_text=True)
+        assert 'class="env prod"' in h and "PLEX PROD" in h
+    finally:
+        client.mod.ENV = "test"

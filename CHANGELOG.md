@@ -20,6 +20,14 @@ don't need an entry.
 
 
 
+
+## 2026-12-03 - Picking tracker: Plex PROD / TEST banner with the copy refresh time
+
+### Added
+- Header: "PLEX PROD" (green) or "PLEX TEST" (amber; the PROD badge used to be hidden), plus "Live from Plex · Copy
+  refreshed <time>": when our BigQuery copy of the reference data (location groups, job sets, workcenter groups) was
+  last rewritten (`copy_refreshed`, table metadata, cached 10 min). Tooltips say what is live and what comes from the
+  copy. Test `test_header_says_which_plex_and_when_the_copy_was_refreshed` (39 pass).
 ## 2026-12-03 - Picking audit 12-03: fixes
 
 ### Fixed

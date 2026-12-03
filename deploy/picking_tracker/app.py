@@ -267,6 +267,24 @@ def loc_groups() -> dict | None:
     return cached("loc_groups", 6 * 3600, get)
 
 
+COPY_TABLES = ("raw_Common_v_Location", "raw_Common_v_Location_Group", "raw_Part_v_Job_Set", "raw_Part_v_Job_Set_Member",
+               "raw_Part_v_Workcenter")
+
+
+def copy_refreshed() -> str | None:
+    """When our BigQuery copy of the reference data (location groups, job sets, workcenter groups) was last refreshed,
+    for the header (12-03: "Plex Prod, and the latest copy refresh time"). Metadata only; cached 10 minutes."""
+    def get():
+        try:
+            rows = bq_rows("SELECT TIMESTAMP_MILLIS(MAX(last_modified_time)) AS t FROM `{ds}.__TABLES__` "
+                           "WHERE table_id IN UNNEST(@t)".replace("@t", "[" + ",".join(f"'{t}'" for t in COPY_TABLES) + "]"))
+            return rows[0]["t"].isoformat() if rows and rows[0]["t"] else None
+        except Exception as e:  # noqa: BLE001
+            app.logger.warning("copy refresh time unavailable: %s", e)
+            return None
+    return cached(("copy_refreshed",), 600, get)
+
+
 def wc_groups() -> dict:
     """workcenter code -> Plex workcenter group (Bottling, Blending, Pre-Weigh, Labeling, Printing ...)."""
     def get():
@@ -452,7 +470,7 @@ def warming() -> bool:
 def common():
     return {"env": ENV, "user": who(), "csrf": csrf_token(), "areas": tracker.AREAS, "priorities": tracker.PRIORITIES,
             "version": store.version, "creator": is_creator(), "reasons": tracker.PROBLEM_REASONS,
-            "warming": warming()}
+            "warming": warming(), "copy_at": safe(copy_refreshed, None)}
 
 
 def due_label(p: dict) -> str:

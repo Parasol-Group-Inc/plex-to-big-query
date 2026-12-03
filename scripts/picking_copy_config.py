@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Copy the picking app's Admin settings from TEST to production (go-live, 2026-12-03).
+"""OPTIONAL: copy the picking app's Admin settings from the test app to the production app.
+
+Not used at go-live (12-03, Emilio: production starts fresh; the team adds its creators on the production Admin page).
+Kept for a later need, e.g. after rebuilding the production app's settings.
 
 Admin settings (approved creators, pickers shown / hidden / added through Other, rule changes) are config events in
 PlexOps.pick_events with `pick_id = '_config'`, and the app reads only its own environment's events. Without this, the

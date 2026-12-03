@@ -245,11 +245,11 @@ Deploy, after the merge, from the primary folder:
    - One instance, 512 MiB, scales to zero.
    - Secrets: the Plex API key.
    - Env: `PICK_BOOTSTRAP_CREATORS`.
-3. For the pilot: the same with `PLEX_ENV_FOR_APP=prod` (see "Going live" below).
+3. Both apps: `PLEX_ENV_FOR_APP=both` (see "Two apps" below).
 
 ### Shift hours (decision 7, since 2026-12-03)
 
-Cloud Scheduler `picking-app-shift-on` (weekdays 5:30 AM to 2:30 PM MT, every hour) sets picking-app's
+Cloud Scheduler `picking-app-shift-on` (weekdays 5:30 AM to 2:30 PM MT, every hour) sets picking-app-prod's
 **service-level** minimum instances to 1 through the Cloud Run API, and `picking-app-shift-off` (3:30 PM) sets it to 0.
 They run as `picking-scaler`, which can only read and update picking-app (custom role `pickingAppScaler`, granted on the picking-app
 service itself; applied by an Owner, since setting a service's IAM needs run.services.setIamPolicy) and act as its runtime account. No new revision; about $4 a month. Hourly because a redeploy may reset
@@ -274,7 +274,7 @@ python scripts/picking_admin.py history --pick <id>                     # what h
 python scripts/picking_admin.py show --pick <id> --as-of 2026-12-04T09:30
 python scripts/picking_admin.py void --event <event_id> --reason "cancelled by mistake" --yes
 python scripts/picking_admin.py restore --pick <id> --as-of 2026-12-04T09:30 --reason "..." --yes
-python scripts/picking_admin.py restart --yes                           # the app reads the table again
+python scripts/picking_admin.py restart --env prod --yes                # the app reads the table again
 ```
 Admin settings (rules, creators, pickers: `pick_id _config`) are undone the same way. The app reads the table once at
 start, so `restart` (a new revision, same image) is what makes a void take effect; it takes seconds and the list screens
@@ -282,26 +282,39 @@ show their last copy meanwhile. **The whole table back to a time** (last resort)
 voxdatalake:PlexOps.pick_events_restored` (or a daily snapshot), compare, swap the tables, then `restart`.
 Ask before doing that: picks made after the time would be lost.
 
-### Going live (Plex production)
+### Two apps: test and production (since 2026-12-03)
 
-The app stays on Plex TEST until the managers (Nick, Diego) approve. There is **no switch inside the app**, on purpose:
-TEST and production picks are kept apart (`env` on every event), and a switch on a shared tablet could have someone
-picking against the wrong Plex. Going live is one redeploy:
-1. The managers' test on TEST is done and Jennilyn says go.
-2. Copy the Admin settings from TEST to production: `python scripts/picking_copy_config.py` (dry run), then `--yes`.
-   Config events are per environment; without this production has only the bootstrap creators (Emilio, Jennilyn).
-3. From the primary folder on a clean main: `PLEX_ENV_FOR_APP=prod ./deploy/picking_tracker/deploy.sh` (about 3 min).
-4. Check: the badge in the header disappears (it shows only on TEST), `/health` says `"env": "prod"`, a real job number
-   looks up, the board is empty (no TEST picks).
-5. Back to TEST at any time: the same command with `PLEX_ENV_FOR_APP=test`.
+| | Test app | Production app |
+|---|---|---|
+| Cloud Run service | `picking-app` | `picking-app-prod` |
+| Address | https://picking-app-651304971296.us-central1.run.app | https://picking-app-prod-651304971296.us-central1.run.app |
+| Plex | TEST (a copy of production, refreshed daily) | PROD: the floor's real jobs and stock |
+| Badge | amber "PLEX TEST" | green "PLEX PROD" |
+| Picks and Admin settings | its own (`env = test` in `PlexOps.pick_events`) | its own (`env = prod`); started fresh on 12-04, the team adds its creators |
+| Use | steer features, experiments, training | daily picking |
+| Shift hours | none (scales to zero) | one instance weekdays 5:30 AM - 3:30 PM MT |
 
-**Rollback to the move app:** `gcloud run services update-traffic picking-app --region=us-central1
---to-revisions=picking-app-00005-jc7=100` (image `picking-app:0341cce`, Plex TEST).
+**Both always on the same build.** `PLEX_ENV_FOR_APP=both ./deploy/picking_tracker/deploy.sh` builds once and deploys
+both; that is the normal deploy. `=test` deploys only the test app, for an experiment the team tries before production;
+the watchdog's `picking_apps` check mails when the two run different builds for more than 2 days. There is no switch
+inside an app: an app's Plex and its picks never mix with the other's. Rules live in the code (both apps) and on each
+app's Admin page (per app).
 
-Settings: `PLEX_ENV`, `PICK_STORE` (bigquery | file), `PICK_EVENTS_FILE`, `PICK_EVENTS_TABLE`, `PICK_COPY_DATASET`
-(PlexProd / PlexTest by env), `PICK_BOOTSTRAP_CREATORS`, `PICK_LIVE_TTL` (60), `PICK_RECENT_DAYS` (5),
-`PICK_MORE_UNITS` (40), `PICK_WORKERS` (12), `PICK_IAP_REQUIRED`, `PICK_WARM_ON_START`, `PICKING_SECRET`.
-Rules are not settings: they are on the Admin page.
+New production app, once: deploy (`=both` or `=prod`), then an admin (Emilio) grants company access and the IAP
+invoker, printed by the script (`gcloud iap web add-iam-policy-binding ... --service=picking-app-prod ...
+--member=domain:parasolgroupinc.com`), and applies Terraform with `./scripts/deploy.sh` (the shift-hours scaler's
+permission is set on `picking-app-prod`). Check: green badge, `/health` `"env": "prod"`, a real job looks up, empty board.
+
+### Where the code lives
+
+The app stays in this repository, on branch `dev-picking-tracker` (folder `ptbq-picking-tracker`), merged to main like the
+other projects. It does not need the ODBC driver or the ETL jobs, but it shares: the Plex REST client
+(`deploy/picking_app/plex_api.py`), our BigQuery copy of Plex reference data (filled by the ETL's part_routing pipeline:
+location groups, job sets, workcenters), Terraform (`pick_events`, `picks_done`, schedulers, alerts, backups), the
+backups and the DR copy, and the watchdog. A separate repository would have to copy or re-create each of those. If it
+is ever split out, move `deploy/picking_tracker/`, `tests/test_picking_tracker.py`, `tests/picking_sw_test.mjs`,
+`scripts/picking_*.py`, `docs/PICKING_*` and `docs/picking_audit_site/`, vendor `plex_api.py`, and keep reading the
+BigQuery copy (the app only reads it).
 
 ## Open (OPEN_ITEMS D46)
 
@@ -321,7 +334,7 @@ Ours:
    against live TEST data: see [PICKING_AUDIT_2026-12-02.md](PICKING_AUDIT_2026-12-02.md)).
 7. ~~After the next part_routing run, `/health` shows `location_groups: true`~~: true since 12-02, and job sets show.
 8. ~~Her decisions from the audit~~: all seven decided 2026-12-03 and built (see "The rules", "Shift hours").
-9. The managers' test on Plex TEST (Nick, Diego), then "Going live".
+9. ~~The managers' test~~: done 12-03; the production app `picking-app-prod` is added next to the test app ("Two apps").
 
 ## Compared with the move app
 

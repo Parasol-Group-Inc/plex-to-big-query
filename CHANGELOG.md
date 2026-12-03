@@ -23,6 +23,18 @@ don't need an entry.
 
 
 
+
+## 2026-12-03 - Picking: a test app and a production app, one build
+
+### Added
+- **Two Cloud Run services from one image:** `picking-app` stays the test app (Plex TEST: features and experiments
+  first); `picking-app-prod` is the production app (Plex PROD, started fresh). `deploy.sh` takes
+  `PLEX_ENV_FOR_APP=both` (build once, deploy both; the normal deploy), `test` or `prod`.
+- Watchdog `picking_apps`: mails when the two run different builds for more than 2 days (`tests/test_watchdog_picking_apps.py`).
+- Shift hours, the scaler's permission and the restart in `scripts/picking_admin.py` now target the production app;
+  the write-failure alert covers both. `scripts/picking_copy_config.py` is kept but optional (production starts fresh).
+- docs/PICKING_TRACKER.md "Two apps" and "Where the code lives" (stays a branch of this repo: it shares the Plex client,
+  the BigQuery copy, Terraform, backups and the watchdog).
 ## 2026-12-03 - Picking: second audit, go-live tooling
 
 ### Added

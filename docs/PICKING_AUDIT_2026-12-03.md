@@ -93,8 +93,8 @@ Notes for Jennilyn: creator names "DIego" and "Andel" (Angel) are as typed on Ad
   `pick_events` (35 days) on top of time travel, the weekly snapshot and the off-project copy; an admin-only undo
   (`scripts/picking_admin.py`, void events; dry-run on a real TEST pick). docs/PICKING_TRACKER.md "Fail-safe".
 - Header: "PLEX PROD" (green) or "PLEX TEST" (amber) and "Live from Plex · Copy refreshed <time>".
-- Go-live: `scripts/picking_copy_config.py` copies the TEST Admin settings to production (9 settings: 6 creators, 2
-  pickers, Diego's rule), then `PLEX_ENV_FOR_APP=prod ./deploy/picking_tracker/deploy.sh`.
+- Two apps from one build: the test app `picking-app` stays on Plex TEST; a production app `picking-app-prod` (Plex
+  PROD, started fresh) is added. Deploy both with `PLEX_ENV_FOR_APP=both`; the watchdog checks they run the same build.
 
 Evidence (local, not in git): `scratchpad/picking_audit/rules_scripts/rules_1203.py`, `scratchpad/audit3/`, the agent's
 event file `events_audit3.jsonl`.

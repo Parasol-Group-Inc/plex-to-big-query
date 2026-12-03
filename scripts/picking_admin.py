@@ -11,7 +11,7 @@ after a void the service is restarted (`restart`, a new revision with the same i
     python scripts/picking_admin.py show --pick ID [--env prod] [--as-of 2026-12-04T09:30]
     python scripts/picking_admin.py void --event EVENT_ID [--event ...] --reason "why" [--env prod] [--yes]
     python scripts/picking_admin.py restore --pick ID --as-of 2026-12-04T09:30 --reason "why" [--env prod] [--yes]
-    python scripts/picking_admin.py restart [--yes]
+    python scripts/picking_admin.py restart [--env prod] [--yes]     # prod -> picking-app-prod, test -> picking-app
 
 Reads use your own gcloud credentials. Writes (void, restore, restart) impersonate claude-operator. Without --yes
 the write commands only print what they would do. Times are Mountain unless they carry an offset.
@@ -128,12 +128,13 @@ def main() -> None:
     r = sub.add_parser("restore"); r.add_argument("--pick", required=True); r.add_argument("--as-of", required=True)
     r.add_argument("--reason", required=True); r.add_argument("--yes", action="store_true")
     rs = sub.add_parser("restart"); rs.add_argument("--yes", action="store_true")
-    for p in (h, s, v, r):
+    for p in (h, s, v, r, rs):
         p.add_argument("--env", default="prod", choices=["prod", "test"])
     a = ap.parse_args()
 
     if a.cmd == "restart":
-        cmd = ["gcloud", "run", "services", "update", "picking-app", "--region=us-central1", f"--project={PROJECT}",
+        service = "picking-app-prod" if a.env == "prod" else "picking-app"
+        cmd = ["gcloud", "run", "services", "update", service, "--region=us-central1", f"--project={PROJECT}",
                f"--update-env-vars=PICK_RELOADED_AT={dt.datetime.now(dt.timezone.utc):%Y%m%dT%H%M%SZ}",
                f"--impersonate-service-account={OPERATOR}"]
         print(" ".join(cmd))

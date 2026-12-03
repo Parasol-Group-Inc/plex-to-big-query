@@ -1,8 +1,8 @@
 {% extends "base.html" %}{% block title %}{{ pp.name }}'s picks · Vox Picking{% endblock %}{% block poll %}banner{% endblock %}
-{% block style %}body{font-size:16px}input[type=checkbox]{width:24px;height:24px;accent-color:var(--accent)}
-.unit{border-top:1px solid var(--line2)}.urow{display:flex;align-items:center;gap:14px;padding:10px 20px;min-height:52px}
+{% block style %}body{font-size:16px}input[type=checkbox]{width:28px;height:28px;margin:8px;accent-color:var(--accent);flex:none}
+.unit{border-top:1px solid var(--line2)}.urow{display:flex;align-items:center;gap:14px;padding:6px 20px 6px 12px;min-height:56px;cursor:pointer}
 .kids{background:var(--bg);padding:8px 20px 12px 58px;display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:6px 16px;font-size:14px}
-.kids label{display:flex;align-items:center;gap:8px;min-height:36px}.kids input{width:20px;height:20px}
+.kids label{display:flex;align-items:center;gap:8px;min-height:44px;cursor:pointer}.kids input{width:26px;height:26px;margin:4px}
 .c1{width:190px;flex:none}.c2{width:120px;flex:none;font-weight:600}.c3{width:150px;flex:none;color:var(--soft);font-size:14px}.c4{width:110px;flex:none;color:var(--soft);font-size:14px}
 .mine{text-align:left;display:flex;flex-direction:column;gap:4px;padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
 .mine.on{border:2px solid var(--accent);background:var(--accent-bg)}
@@ -48,7 +48,7 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);co
     </div>
     <div class="bar" style="height:10px"><div id="totbar" style="height:10px"></div></div>
   </section>
-  {% if item.approved_short and item.state == 'open' %}<div class="note"><b>Picking short:</b> {{ item.available_qty|q }} of {{ item.need|q }} available. Approved by {{ item.approved_by }}. Pick what's listed and mark done.</div>{% endif %}
+  {% if item.approved_short and item.state == 'open' %}<div class="note"><b>Picking short:</b> {{ item.available_qty|q }} of {{ item.need|q }} available. Approved by {{ item.approved_by }}. {% if nothing_to_pick %}Nothing in stock passes the rules: tap the green button with nothing ticked to close this material (recorded short).{% else %}Pick what's listed and mark done.{% endif %}</div>{% endif %}
   {% if item.mismatch %}<div class="flash error">Unit mismatch: {{ item.mismatch }}. Nothing was suggested; ask the pick creator.</div>{% endif %}
 
   {% if item.state != 'open' %}
@@ -67,7 +67,7 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);co
     <div class="row" style="justify-content:space-between;padding:14px 20px;border-bottom:1px solid var(--line2)">
       <div class="b">Recommended · oldest first, partials first</div>
       <div class="row muted" style="font-size:14px">Untick to skip · open a pallet to take part of it · read {{ 'just now' if fresh else 'live' }} ({{ secs }} s)
-        <a class="btn ghost" href="{{ url_for('picker_view', picker_id=pp.id, pick=p.id, item=n, fresh=1) }}" data-loading style="min-height:40px">Refresh</a></div></div>
+        <a class="btn ghost" href="{{ url_for('picker_view', picker_id=pp.id, pick=p.id, item=n, fresh=1) }}" data-loading style="min-height:44px">Refresh</a></div></div>
     <div class="urow" style="background:var(--head);color:var(--soft);font-size:13px;font-weight:600;min-height:0;padding:8px 20px">
       <span style="width:24px"></span><span class="c1">Pallet / container</span><span class="c2">Location</span><span class="c3">Lot</span><span class="c4">Best by</span><span class="grow n">Qty</span><span style="width:44px"></span></div>
     {% macro unitrow(u, open) %}
@@ -120,7 +120,7 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);co
 </script>
 {% if item and item.state == 'open' %}<script>
 (function(){
-  var need={{ item.need }}, uom={{ (item.uom or '')|tojson }}, shortOk={{ 'true' if item.approved_short else 'false' }}, f=document.getElementById('doneform'), t=null;
+  var need={{ item.need }}, uom={{ (item.uom or '')|tojson }}, shortOk={{ 'true' if item.approved_short else 'false' }}, nothing={{ 'true' if nothing_to_pick else 'false' }}, f=document.getElementById('doneform'), t=null;
   function fmt(x){return Math.abs(x-Math.round(x))<1e-6?Math.round(x).toLocaleString():x.toLocaleString(undefined,{maximumFractionDigits:2})}
   function total(){
     var s=0;f.querySelectorAll('input[name=serial]:checked').forEach(function(c){s+=parseFloat(c.dataset.qty)||0});
@@ -129,7 +129,7 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);co
     sub.textContent=done?('Covered · '+fmt(s-need)+' over goes to the line'):(fmt(need-s)+' '+uom+' still needed');
     document.getElementById('tot').style.color=done?'var(--ok-ink)':'var(--warn-ink)';
     bar.style.width=Math.min(100,Math.round(100*s/(need||1)))+'%';bar.style.background=done?'var(--ok)':'var(--warn)';
-    document.getElementById('donebtn').disabled=!(s>0&&(done||shortOk));
+    document.getElementById('donebtn').disabled=!((s>0&&(done||shortOk))||(nothing&&shortOk&&s===0));
     f.querySelectorAll('[data-unit]').forEach(function(u){var p=u.querySelector('[data-pallet]');if(!p)return;
       var ks=u.querySelectorAll('[data-kids] input'),on=0;ks.forEach(function(k){if(k.checked)on++});
       p.checked=on===ks.length&&on>0;p.indeterminate=on>0&&on<ks.length;
@@ -149,6 +149,9 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);co
     if(e.target.dataset.pallet!==undefined){p.querySelectorAll('[data-kids] input').forEach(function(k){k.checked=e.target.checked})}
     total();save();
   });
+  // the whole row toggles its box (audit 12-02: 24 px boxes were the only target)
+  f.addEventListener('click',function(e){var r=e.target.closest('.urow');if(!r||e.target.closest('input,button,a,label'))return;
+    var c=r.querySelector('input[type=checkbox]');if(!c)return;c.checked=!c.checked;c.dispatchEvent(new Event('change',{bubbles:true}))});
   f.querySelectorAll('[data-expand]').forEach(function(b){b.addEventListener('click',function(){var k=b.closest('[data-unit]').querySelector('[data-kids]');var o=k.style.display==='none';k.style.display=o?'':'none';b.textContent=o?'▴':'▾'})});
   var mb=document.getElementById('morebtn'),ml=mb.textContent;
   mb.addEventListener('click',function(){var m=document.getElementById('more'),o=m.style.display==='none';m.style.display=o?'':'none';mb.textContent=o?'Hide other options':ml});

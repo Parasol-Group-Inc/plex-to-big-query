@@ -315,7 +315,14 @@ def operations(job_id: str) -> list[dict]:
 
 
 def containers(part_id: str, fresh=False) -> list[dict]:
-    return cached(("cont", part_id), LIVE_TTL, lambda: api.containers_for_part(part_id), fresh)
+    v = cached(("cont", part_id), LIVE_TTL, lambda: api.containers_for_part(part_id), fresh)
+    if not v and not fresh:
+        # Audit 12-02 (B4): Plex answers a failed or timed-out read as "no containers" (404 -> []), which was cached
+        # for a minute and saved picks with an empty plan. An empty answer is never trusted from the cache: read again.
+        v = api.containers_for_part(part_id)
+        with _cache_lock:
+            _cache[("cont", part_id)] = (time.time(), v)
+    return v
 
 
 def lots(part_id: str) -> dict:
@@ -372,6 +379,8 @@ def material(m: dict, need: float, lock: dict | None, except_pick: str | None = 
             hidden[c["why"]] = hidden.get(c["why"], 0) + c["qty"]
     return {**m, "need": need, "lock": lock or {}, "eligible_qty": sum(c["qty"] for c in cs if c["eligible"]),
             "planned_qty": planned, "plan": plan, "plan_locs": {c["serial"]: c["loc"] for c in cs if c["serial"] in sel},
+            "plan_lps": {c["serial"]: c.get("lp") for c in cs if c["serial"] in sel and c.get("lp")},
+            "over": max(0.0, planned - need) if planned + 1e-9 >= need else 0.0,
             "describe": f"Unit mismatch: {mismatch}" if mismatch else tracker.describe(cs, plan),
             "mismatch": mismatch, "covered": not mismatch and planned + 1e-9 >= need, "hidden": hidden,
             "lots": sorted({c["lot"] for c in cs if c["serial"] in sel}),
@@ -460,7 +469,8 @@ def _form(name, default=None):
 
 def _write(fn):
     try:
-        return fn()
+        r = fn()
+        return True if r is None else r       # None means "not saved"; a config write returns None (audit 12-02)
     except Exception as e:  # noqa: BLE001
         app.logger.error("pick event write failed: %s", e)
         flash(f"Not saved: {e}", "error")
@@ -593,7 +603,7 @@ def new_line():
         return {"ok": False, "error": "bad line"}, 400
     r = material({**m, "part_name": part(m["part_id"]).get("name") or ""}, need, lock_from(request.args, i))
     return {"ok": True, "describe": r["describe"], "planned": tracker.fmt(r["planned_qty"]), "eligible": tracker.fmt(r["eligible_qty"]),
-            "covered": r["covered"], "gap": tracker.fmt(max(0, need - r["planned_qty"])), "lots": ", ".join(r["lots"]),
+            "covered": r["covered"], "over": tracker.fmt(r.get("over") or 0) if r.get("over") else "", "gap": tracker.fmt(max(0, need - r["planned_qty"])), "lots": ", ".join(r["lots"]),
             "mismatch": r["mismatch"]}
 
 
@@ -622,12 +632,19 @@ def create_pick():
         items.append({"part_id": m["part_id"], "part_no": m["part_no"], "part_name": m["part_name"], "uom": m["uom"],
                       "need": m["need"], "bom_need": lines[i]["need"], "eligible_qty": m["eligible_qty"], "include": include,
                       "lock": m["lock"], "plan": m["plan"] if include else [], "plan_locs": m["plan_locs"] if include else {},
+                      "plan_lps": m.get("plan_lps", {}) if include else {},
                       "describe": m["describe"], "mismatch": m["mismatch"], "approved_short": short,
                       "approved_by": me if short else None, "available_qty": m["planned_qty"]})
+    dest = _form("dest") or None
+    if not dest:          # audit 12-02: the form marks it required; the server did not check
+        flash("Choose where the material goes (destination) before creating the pick.", "error")
+        return redirect(url_for("new_pick", job=job["jobNumber"]))
+    if not any(it["include"] for it in items):
+        flash("Nothing to pick: every material is left off. Tick at least one material, or don't create the pick.", "error")
+        return redirect(url_for("new_pick", job=job["jobNumber"]))
     picker_id = _form("picker") or None
     pp = person_by_id(picker_id) if picker_id else None
     pid = uuid.uuid4().hex[:12]
-    dest = _form("dest") or None
     data = {"job_no": job["jobNumber"], "job_id": job["id"], "job_set": safe(lambda: job_set_of(job["jobNumber"]), None),
             "part_id": job["partId"], "part_no": job["partNumber"], "part_made": part(job["partId"]).get("name"),
             "job_qty": job.get("quantity"), "job_due": job.get("dueDate"), "name": _form("name") or job["jobNumber"],
@@ -656,7 +673,9 @@ def pick_detail(pid):
     p = get_pick(pid)
     groups = {}
     for it in p["items"]:
-        cs = (it["picked"] or {}).get("containers") or [{"serial": s, "lp": None, "loc": it["locs"].get(s)} for s in it["selected"]]
+        lps = it.get("plan_lps") or {}
+        cs = (it["picked"] or {}).get("containers") or [{"serial": s, "lp": lps.get(s), "loc": it["locs"].get(s)}
+                                                         for s in it["selected"]]
         g: dict = {}
         for c in cs:
             g.setdefault(c.get("lp") or "", []).append(c)
@@ -699,11 +718,30 @@ def cancel(pid):
     return redirect(request.form.get("next") or url_for("pick_detail", pid=pid))
 
 
+def held_elsewhere(p: dict, serials) -> dict:
+    """serial -> the other open pick holding it (one open pick per container, AT7). Audit 12-02: reopen, put back
+    on and reopen-an-item used to bring containers back without this check, and select / done accepted them."""
+    taken = tracker.reserved_serials(store.picks, except_pick=p["id"])
+    return {s: taken[s] for s in serials if s in taken}
+
+
+def held_message(held: dict) -> str:
+    names = sorted(set(held.values()))
+    return (f"{len(held)} of these containers are on another open pick ({', '.join(names)}): "
+            f"{', '.join(sorted(held)[:5])}{' ...' if len(held) > 5 else ''}.")
+
+
 @app.post("/picks/<pid>/reopen")
 @creator_only
 def reopen(pid):
-    get_pick(pid)
-    _write(lambda: store.add(pid, "reopen", {}, actor=who()))
+    p = get_pick(pid)
+    held = held_elsewhere(p, [s for it in p["items"] if it["state"] == tracker.ITEM_OPEN for s in it["selected"]])
+    if held:
+        flash(f"Not reopened. {held_message(held)} Cancel or change that pick first, or create a new pick for this job.",
+              "error")
+        return redirect(url_for("pick_detail", pid=pid))
+    if _write(lambda: store.add(pid, "reopen", {}, actor=who())) is not None:
+        flash("Pick reopened.", "ok")
     return redirect(url_for("pick_detail", pid=pid))
 
 
@@ -717,8 +755,13 @@ def _item(p: dict, n: int) -> dict:
 @creator_only
 def item_leave_off(pid, n):
     p = get_pick(pid)
-    _item(p, n)
-    _write(lambda: store.add(pid, "item_leave_off", {"off": request.form.get("off", "1") == "1"}, actor=who(), item=n))
+    it = _item(p, n)
+    off = request.form.get("off", "1") == "1"
+    held = {} if off or not p["open"] else held_elsewhere(p, it["selected"])
+    if held:
+        flash(f"Not put back on. {held_message(held)}", "error")
+        return redirect(request.form.get("next") or url_for("pick_detail", pid=pid))
+    _write(lambda: store.add(pid, "item_leave_off", {"off": off}, actor=who(), item=n))
     return redirect(request.form.get("next") or url_for("pick_detail", pid=pid))
 
 
@@ -754,6 +797,26 @@ def tablet_other():
     return redirect(url_for("picker_view", picker_id=pp["id"]))
 
 
+def not_yours(p: dict) -> str | None:
+    """Audit 12-02: any name tapped on the tablet could tick and close anyone's pick."""
+    tid = _form("picker")
+    if tid and p.get("picker_id") and p["picker_id"] != tid:
+        return f"{p['name']} is {p.get('picker_name') or 'someone else'}'s pick. Ask a creator to reassign it."
+    return None
+
+
+def bad_serials(p: dict, it: dict, serials: list[str], live: dict) -> str | None:
+    """Audit 12-02: select and done accepted any text as a serial, and containers held by another open pick.
+    Allowed: a container of this material in Plex now, or one already on this line (planned or ticked; it may be
+    used up by the time the picker marks done)."""
+    known = set(live) | set(it["selected"]) | set(it["locs"]) | set(it.get("plan") or [])
+    unknown = [s for s in serials if s not in known]
+    if unknown:
+        return f"Not a container of {it.get('part_no')}: {', '.join(unknown[:5])}."
+    held = held_elsewhere(p, [s for s in serials if s not in it["selected"]])
+    return held_message(held) if held else None
+
+
 @app.post("/picks/<pid>/items/<int:n>/select")
 def select(pid, n):
     """The picker ticked or unticked containers (saved as they tick, so the board sees it)."""
@@ -762,7 +825,11 @@ def select(pid, n):
     serials = request.form.getlist("serial")
     if it["state"] != tracker.ITEM_OPEN:
         return {"ok": False, "error": "This material is already marked done. Reopen it first."}, 409
+    if (msg := not_yours(p)):
+        return {"ok": False, "error": msg}, 409
     live = {c["serial"]: c for c in candidates(it["part_id"], except_pick=p["id"], lock=it.get("lock"))}
+    if (msg := bad_serials(p, it, serials, live)):
+        return {"ok": False, "error": msg}, 409
     locs = {s: live[s]["loc"] for s in serials if s in live and s not in it["locs"]}
     try:
         store.add(pid, "select", {"serials": serials, "locs": locs}, actor=who(), picker=_tablet_picker(), item=n)
@@ -800,9 +867,18 @@ def item_done(pid, n):
     if it["state"] != tracker.ITEM_OPEN:
         flash("Already marked done.", "error")
         return redirect(back)
+    if (msg := not_yours(p)):
+        flash(msg, "error")
+        return redirect(back)
+    live = {c["serial"]: c for c in candidates(it["part_id"], except_pick=p["id"], lock=it.get("lock"))}
+    if (msg := bad_serials(p, it, serials, live)):
+        flash(f"Not marked done. {msg}", "error")
+        return redirect(back)
     d = _picked_detail(p, it, serials)
     covered = d["qty"] + 1e-9 >= float(it.get("need") or 0)
-    if not serials or (not covered and not it.get("approved_short")):
+    # An approved-short line with nothing eligible in stock can be closed with nothing ticked (audit 12-02, B-4).
+    nothing_to_pick = it.get("approved_short") and not any(c["eligible"] for c in live.values())
+    if (not serials and not nothing_to_pick) or (not covered and not it.get("approved_short")):
         flash("Not covered yet: tick what you moved until it covers the need, or report a problem.", "error")
         return redirect(back)
     kind = "item_done" if covered else "item_short"
@@ -825,9 +901,15 @@ def item_done(pid, n):
 @app.post("/picks/<pid>/items/<int:n>/reopen")
 def item_reopen(pid, n):
     p = get_pick(pid)
-    _item(p, n)
-    _write(lambda: store.add(pid, "item_reopen", {}, actor=who(), picker=_tablet_picker(), item=n))
+    it = _item(p, n)
     tablet_id = _form("picker")
+    held = held_elsewhere(p, it["selected"]) if it["state"] != tracker.ITEM_OPEN else {}
+    if held:
+        flash(f"Not reopened. {held_message(held)} Tick other containers on a new pick, or ask a creator.", "error")
+    elif not (msg := not_yours(p)):
+        _write(lambda: store.add(pid, "item_reopen", {}, actor=who(), picker=_tablet_picker(), item=n))
+    else:
+        flash(msg, "error")
     return redirect(url_for("picker_view", picker_id=tablet_id, pick=pid, item=n) if tablet_id else url_for("pick_detail", pid=pid))
 
 
@@ -892,6 +974,8 @@ def picker_view(picker_id):
             n = int(request.args.get("item"))
         except (TypeError, ValueError):
             n = next((i["n"] for i in items if i["state"] == tracker.ITEM_OPEN), items[0]["n"] if items else None)
+        if n is not None and n not in {i["n"] for i in items}:
+            abort(404)        # audit 12-02: item=99 was a 500, item=-1 showed the last line
         if n is not None:
             ctx.update(item_context(p, n, fresh=request.args.get("fresh") == "1"), items=items)
     return render_template("picker.html", **ctx)
@@ -943,7 +1027,8 @@ def item_context(p: dict, n: int, fresh: bool) -> dict:
             "more_loose": sum(1 for u in more if u["kind"] != "pallet"), "more_lots": len({u["lot"] for u in more} - planned_lots),
             "gone": [s for s in sel if s not in live], "flags": flags, "replaced": replaced,
             "lock_label": lock_label(it.get("lock")), "secs": round(time.time() - t, 1), "fresh": fresh,
-            "selected_qty": sum(live[s]["qty"] for s in on if s in live)}
+            "selected_qty": sum(live[s]["qty"] for s in on if s in live),
+            "nothing_to_pick": not any(c["eligible"] for c in cands) and not sel}
 
 
 @app.get("/recent")

@@ -54,7 +54,7 @@
         <input type="date" name="exp_{{ i }}" data-rerun data-exp aria-label="Expiration on or after" style="display:none;margin-top:6px"></td>
       <td class="muted"><span data-describe style="{{ 'color:var(--bad-ink);font-weight:600' if m.mismatch }}">{{ m.describe }}{% if m.plan %} = {{ m.planned_qty|q }} {{ m.uom }}{% endif %}</span>
         <div class="small" data-lots>{% if m.lots %}Lot {{ m.lots|join(', ') }}{% endif %}</div></td>
-      <td data-check>{% if m.covered %}<span class="pill s-Done">Covered</span>{% else %}<span class="pill s-short">Short {{ (m.need - m.planned_qty)|q }}</span>{% endif %}</td>
+      <td data-check>{% if m.covered %}<span class="pill s-Done">Covered{% if m.over %} · {{ m.over|q }} over{% endif %}</span>{% else %}<span class="pill s-short">Short {{ (m.need - m.planned_qty)|q }}</span>{% endif %}</td>
     </tr>
     {% else %}<tr><td colspan="7" class="muted">Plex has no active BOM lines for {{ job.partNumber }}.</td></tr>{% endfor %}</tbody>
   </table>
@@ -94,7 +94,7 @@
       if(!r.ok){tr.querySelector('[data-describe]').textContent=r.error;return;}
       tr.querySelector('[data-describe]').textContent=r.describe+(r.mismatch?'':' = '+r.planned);
       tr.querySelector('[data-lots]').textContent=r.lots?'Lot '+r.lots:'';tr.querySelector('[data-eligible]').textContent=r.eligible;
-      tr.querySelector('[data-check]').innerHTML=r.covered?'<span class="pill s-Done">Covered</span>':'<span class="pill s-short">Short '+r.gap+'</span>';
+      tr.querySelector('[data-check]').innerHTML=r.covered?'<span class="pill s-Done">Covered'+(r.over?' · '+r.over+' over':'')+'</span>':'<span class="pill s-short">Short '+r.gap+'</span>';
     });
   })});
   f.addEventListener('click',function(e){var b=e.target.closest('[data-partial],[data-leaveoff]');if(!b)return;

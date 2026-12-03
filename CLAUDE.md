@@ -506,6 +506,18 @@ the tablet lists each picker's picks; "Recently picked" says what went to which 
   week of Dec 21). Company-wide access is one IAP grant to `domain:parasolgroupinc.com` by an admin. Rollback to
   the move app: revision `picking-app-00005-jc7`.
 - The tests import both app folders: the tracker's must come first on `sys.path` (the old `app.py` shadows it).
+- **Audit 12-02** (`docs/PICKING_AUDIT_2026-12-02.md`): the first full-flow test on live TEST data found 12 bugs, now
+  fixed. Keep the checks:
+  - `held_elsewhere` on every path that brings containers back;
+  - `bad_serials` / `not_yours` on tick and Done;
+  - an empty container answer is never trusted from the cache.
+
+  Six rule questions wait on Jennilyn.
+- **Testing it locally on TEST:**
+  - the Plex key comes from Secret Manager through claude-operator, passed as `PLEX_API_KEY` / `PLEX_API_SECRET`;
+  - BigQuery is read with the claude-readonly key (`GOOGLE_APPLICATION_CREDENTIALS`);
+  - set `PICK_STORE=file`;
+  - send the header `X-Goog-Authenticated-User-Email` to act as another user.
 
 ## Picking & staging app: moves go through Plex's screen (2026-11-20, replaced 12-01)
 

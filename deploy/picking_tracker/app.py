@@ -434,10 +434,21 @@ def mt_filter(at) -> str:
     return f"{day} {t.strftime('%-I:%M %p')}"
 
 
+# When this process started and when its background warm-up (Plex jobs, people, locations) finished. Cloud Run
+# scales to zero, so the first visit after a quiet spell starts a new process: pages say "waking up" until the
+# warm-up is done (since 2026-12-03, base.html).
+BOOT = {"at": time.time(), "warm_done": None}
+
+
+def warming() -> bool:
+    return BOOT["warm_done"] is None and os.environ.get("PICK_WARM_ON_START", "1") == "1"
+
+
 @app.context_processor
 def common():
     return {"env": ENV, "user": who(), "csrf": csrf_token(), "areas": tracker.AREAS, "priorities": tracker.PRIORITIES,
-            "version": store.version, "creator": is_creator(), "reasons": tracker.PROBLEM_REASONS}
+            "version": store.version, "creator": is_creator(), "reasons": tracker.PROBLEM_REASONS,
+            "warming": warming()}
 
 
 def due_label(p: dict) -> str:
@@ -505,7 +516,7 @@ def favicon():
 @app.get("/api/version")
 def version():
     store.load()
-    return {"v": store.version}
+    return {"v": store.version, "warming": warming()}
 
 
 @app.get("/")
@@ -1179,8 +1190,14 @@ def warm_route():
     return warm()
 
 
+def _warm_on_start():
+    safe(warm, None)
+    BOOT["warm_done"] = time.time()
+    app.logger.info("warm-up done %.1f s after start", BOOT["warm_done"] - BOOT["at"])
+
+
 if os.environ.get("PICK_WARM_ON_START", "1") == "1":
-    threading.Thread(target=lambda: safe(warm, None), daemon=True).start()
+    threading.Thread(target=_warm_on_start, daemon=True).start()
 
 
 if __name__ == "__main__":

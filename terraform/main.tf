@@ -6234,7 +6234,8 @@ resource "google_bigquery_table" "live_source" {
         g.report_group = 'label_design' AS use_live,
         MAX(r.run_started_at) AS last_run_at,
         MAX(IF(r.rn = 1, r.odbc_lag_min, NULL)) AS latest_lag_min,
-        STRING_AGG(DISTINCT IF(r.rn = 1, CONCAT(r.screen, ': ', r.verdict), NULL)) AS latest_verdicts
+        STRING_AGG(DISTINCT IF(r.rn = 1, CONCAT(r.screen, ': ', r.verdict), NULL)
+                   ORDER BY IF(r.rn = 1, CONCAT(r.screen, ': ', r.verdict), NULL)) AS latest_verdicts  -- ordered since 12-02 (was random)
       FROM screen_groups g
       LEFT JOIN runs r ON r.screen = g.screen AND r.rn <= 2
       GROUP BY g.report_group
@@ -6779,8 +6780,46 @@ resource "google_monitoring_alert_policy" "task_timeouts" {
 # copy shows as an old data_as_of even while every run succeeds (the 11-10 case).
 # Every report built on label_design_report / shipping_revenue_report /
 # part_production_current carries these two columns from here; Looker can show
-# this view as a banner. Reads only raw/live tables and live_source, so it does
-# not depend on any ETL-created view.
+# this view as a banner. Does not depend on any ETL-created view.
+#
+# Since 2026-12-02 the expensive part is stored, not recomputed per read: the MAX over the
+# raw tables, their load times and the live_* read times are in data_freshness_facts,
+# rebuilt by PlexOps.refresh_data_freshness(ds) whenever an input table changed (main.py
+# after a write, screen_recon after a load, the watchdog every pass as a safety net). The
+# view reads facts + live_source: 20 MiB per read instead of 150 MiB (15 tables at
+# BigQuery's 10 MiB minimum each), on ~2,200 reads a week. Same columns, same rules; the
+# parts that depend on "now" (the 5 h / 3 h windows, the +10 min cap) stay in the view.
+resource "google_bigquery_table" "data_freshness_facts" {
+  dataset_id          = google_bigquery_dataset.ops.dataset_id
+  table_id            = "data_freshness_facts"
+  deletion_protection = false
+  description         = "Stored inputs of PlexOps.data_freshness, rebuilt by PlexOps.refresh_data_freshness(ds) when a raw/live input table changes. Do not edit by hand: CALL the procedure."
+  schema = jsonencode([
+    { name = "dataset", type = "STRING", mode = "REQUIRED" },
+    { name = "report_group", type = "STRING", mode = "REQUIRED" },
+    { name = "raw_table", type = "STRING", mode = "NULLABLE" },
+    { name = "odbc_ns", type = "INT64", mode = "NULLABLE", description = "Newest change in the group's raw table(s), Plex wall-clock nanoseconds" },
+    { name = "odbc_loaded_at", type = "TIMESTAMP", mode = "NULLABLE", description = "When the ETL last rewrote raw_table" },
+    { name = "screens_read_at", type = "TIMESTAMP", mode = "NULLABLE", description = "MAX(loaded_at) of the group's live_* table(s) (PlexProd)" },
+    { name = "inputs_modified_at", type = "TIMESTAMP", mode = "NULLABLE", description = "Newest last_modified_time of the input tables when these facts were computed" },
+    { name = "refreshed_at", type = "TIMESTAMP", mode = "NULLABLE" },
+  ])
+}
+
+resource "google_bigquery_routine" "refresh_data_freshness" {
+  dataset_id      = google_bigquery_dataset.ops.dataset_id
+  routine_id      = "refresh_data_freshness"
+  routine_type    = "PROCEDURE"
+  language        = "SQL"
+  description     = "Rebuild data_freshness_facts for one dataset (PlexProd | PlexTest) if any input table changed since the last rebuild; otherwise returns after a metadata check."
+  definition_body = templatefile("${path.module}/refresh_data_freshness.sql", { project = var.gcp_project })
+  arguments {
+    name      = "ds"
+    data_type = jsonencode({ typeKind = "STRING" })
+  }
+  depends_on = [google_bigquery_table.data_freshness_facts]
+}
+
 resource "google_bigquery_table" "data_freshness" {
   dataset_id          = google_bigquery_dataset.ops.dataset_id
   table_id            = "data_freshness"
@@ -6789,67 +6828,29 @@ resource "google_bigquery_table" "data_freshness" {
   view {
     use_legacy_sql = false
     query          = <<-SQL
-      WITH odbc AS (
-        -- Newest change delivered (Plex wall-clock nanoseconds); CAST via STRING so a raw
-        -- table recreated with a TIMESTAMP column cannot stop this view (and every
-        -- report built on it) from compiling.
-        SELECT 'PlexProd' AS dataset, 'label_design' AS report_group, 'raw_Sales_v_PO' AS raw_table,
-               (SELECT MAX(SAFE_CAST(CAST(t.Update_Date AS STRING) AS INT64)) FROM `${var.gcp_project}.PlexProd.raw_Sales_v_PO` t) AS ns
-        UNION ALL SELECT 'PlexProd', 'revenue', 'raw_Sales_v_Shipper', GREATEST(
-               IFNULL((SELECT MAX(SAFE_CAST(CAST(t.Add_Date AS STRING) AS INT64)) FROM `${var.gcp_project}.PlexProd.raw_Sales_v_Shipper` t), 0),
-               IFNULL((SELECT MAX(SAFE_CAST(CAST(t.Updated_Date AS STRING) AS INT64)) FROM `${var.gcp_project}.PlexProd.raw_Accounting_v_AR_Invoice` t), 0))
-        UNION ALL SELECT 'PlexProd', 'production', 'raw_Part_v_Production',
-               (SELECT MAX(SAFE_CAST(CAST(t.Record_Date AS STRING) AS INT64)) FROM `${var.gcp_project}.PlexProd.raw_Part_v_Production` t)
-        UNION ALL SELECT 'PlexTest', 'label_design', 'raw_Sales_v_PO',
-               (SELECT MAX(SAFE_CAST(CAST(t.Update_Date AS STRING) AS INT64)) FROM `${var.gcp_project}.PlexTest.raw_Sales_v_PO` t)
-        UNION ALL SELECT 'PlexTest', 'revenue', 'raw_Sales_v_Shipper', GREATEST(
-               IFNULL((SELECT MAX(SAFE_CAST(CAST(t.Add_Date AS STRING) AS INT64)) FROM `${var.gcp_project}.PlexTest.raw_Sales_v_Shipper` t), 0),
-               IFNULL((SELECT MAX(SAFE_CAST(CAST(t.Updated_Date AS STRING) AS INT64)) FROM `${var.gcp_project}.PlexTest.raw_Accounting_v_AR_Invoice` t), 0))
-        UNION ALL SELECT 'PlexTest', 'production', 'raw_Part_v_Production',
-               (SELECT MAX(SAFE_CAST(CAST(t.Record_Date AS STRING) AS INT64)) FROM `${var.gcp_project}.PlexTest.raw_Part_v_Production` t)
-      ),
-      loaded AS (
-        -- When the ETL last rewrote the group's main raw table.
-        SELECT 'PlexProd' AS dataset, table_id, TIMESTAMP_MILLIS(last_modified_time) AS loaded_at
-        FROM `${var.gcp_project}.PlexProd.__TABLES__`
-        UNION ALL
-        SELECT 'PlexTest', table_id, TIMESTAMP_MILLIS(last_modified_time)
-        FROM `${var.gcp_project}.PlexTest.__TABLES__`
-      ),
-      live AS (
-        SELECT 'label_design' AS report_group,
-               (SELECT MAX(l.loaded_at) FROM `${var.gcp_project}.PlexProd.live_order_releases` l) AS read_at
-        UNION ALL SELECT 'revenue', LEAST(
-               (SELECT MAX(l.loaded_at) FROM `${var.gcp_project}.PlexProd.live_shipper_history` l),
-               (SELECT MAX(l.loaded_at) FROM `${var.gcp_project}.PlexProd.live_shipping_revenue` l))
-        UNION ALL SELECT 'production',
-               (SELECT MAX(l.loaded_at) FROM `${var.gcp_project}.PlexProd.live_production` l)
-      ),
-      joined AS (
+      WITH joined AS (
         SELECT
-          o.dataset,
-          o.report_group,
+          f.dataset,
+          f.report_group,
           -- capped at now + 10 min: a hand-typed future date must not look fresh
-          IF(o.ns > 0, LEAST(TIMESTAMP(DATETIME(TIMESTAMP_MICROS(DIV(o.ns, 1000))), 'America/Denver'),
-                             TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL 10 MINUTE)), NULL) AS odbc_data_as_of,
-          ld.loaded_at AS odbc_loaded_at,
-          IF(o.dataset = 'PlexProd', lv.read_at, NULL) AS screens_read_at,
+          IF(f.odbc_ns > 0, LEAST(TIMESTAMP(DATETIME(TIMESTAMP_MICROS(DIV(f.odbc_ns, 1000))), 'America/Denver'),
+                                  TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL 10 MINUTE)), NULL) AS odbc_data_as_of,
+          f.odbc_loaded_at,
+          IF(f.dataset = 'PlexProd', f.screens_read_at, NULL) AS screens_read_at,
           -- whole group on the screens: dormant since 11-11 (revenue never switches;
           -- Label Design combines, see screens_fill_in)
-          o.dataset = 'PlexProd' AND o.report_group != 'label_design'
+          f.dataset = 'PlexProd' AND f.report_group != 'label_design'
             AND IFNULL(ls.use_live, FALSE)
-            AND IFNULL(lv.read_at > TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 5 HOUR), FALSE) AS on_screens,
+            AND IFNULL(f.screens_read_at > TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 5 HOUR), FALSE) AS on_screens,
           -- Label Design: ODBC lines plus the lines only the screens have (read < 3 h ago)
-          o.dataset = 'PlexProd' AND o.report_group = 'label_design'
-            AND IFNULL(lv.read_at > TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 3 HOUR), FALSE) AS screens_fill_in,
-          IF(o.dataset = 'PlexProd', ls.latest_lag_min, NULL) AS odbc_lag_min,
-          IF(o.dataset = 'PlexProd', ls.latest_verdicts, NULL) AS latest_verdicts,
-          IF(o.dataset = 'PlexProd', ls.last_run_at, NULL) AS last_check_at
-        FROM odbc o
-        LEFT JOIN loaded ld ON ld.dataset = o.dataset AND ld.table_id = o.raw_table
-        LEFT JOIN live lv ON lv.report_group = o.report_group
+          f.dataset = 'PlexProd' AND f.report_group = 'label_design'
+            AND IFNULL(f.screens_read_at > TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 3 HOUR), FALSE) AS screens_fill_in,
+          IF(f.dataset = 'PlexProd', ls.latest_lag_min, NULL) AS odbc_lag_min,
+          IF(f.dataset = 'PlexProd', ls.latest_verdicts, NULL) AS latest_verdicts,
+          IF(f.dataset = 'PlexProd', ls.last_run_at, NULL) AS last_check_at
+        FROM `${var.gcp_project}.${google_bigquery_dataset.ops.dataset_id}.${google_bigquery_table.data_freshness_facts.table_id}` f
         LEFT JOIN `${var.gcp_project}.${google_bigquery_dataset.ops.dataset_id}.${google_bigquery_table.live_source.table_id}` ls
-          ON ls.report_group = o.report_group
+          ON ls.report_group = f.report_group
       )
       SELECT
         dataset,

@@ -348,6 +348,19 @@ def backup_list_gaps(listed, newest_ids):
     return [t for t in listed if t.replace(".", "__", 1) not in have]
 
 
+def check_freshness_facts(c, now_mt):
+    """Safety net for PlexOps.data_freshness_facts (since 2026-12-02): CALL the refresh for
+    PlexProd. The writers (main.py after a raw write, screen_recon after a live load) call it
+    too, so this normally finds nothing changed and returns after a metadata check; it catches
+    a writer whose call failed and a hand load. PlexTest is refreshed by its own runs only."""
+    try:
+        c.query(f"CALL `{PROJECT}.PlexOps.refresh_data_freshness`('PlexProd')").result()
+    except Exception as e:
+        return [f"PlexOps.refresh_data_freshness('PlexProd') failed, so data_freshness (the Data Source "
+                f"label on 16 reports and the ODBC alerts) may be stale: {str(e).splitlines()[0][:200]}"]
+    return []
+
+
 def check_backups(c, now_mt):
     """A full weekly snapshot set (20+ tables with the same _YYYYMMDD stamp, live_* backups
     not counted) dated within the last 8 days. A hand run on another day counts too.
@@ -444,6 +457,7 @@ def check_image_drift(c, now_mt):
 
 
 CHECKS = [
+    ("freshness_facts", check_freshness_facts),   # first: later readers see current facts
     ("dispatch_missed", check_dispatch_missed),
     ("dispatch_stuck", check_dispatch_stuck),
     ("label_design_running", check_label_design_running),

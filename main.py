@@ -1565,6 +1565,29 @@ def batch_health(bq: bigquery.Client) -> dict:
     return health
 
 
+# The raw tables behind PlexOps.data_freshness (terraform/refresh_data_freshness.sql). A run
+# that rewrote one of them rebuilds PlexOps.data_freshness_facts (since 2026-12-02).
+FRESHNESS_INPUTS = {"raw_Sales_v_PO", "raw_Sales_v_Shipper", "raw_Accounting_v_AR_Invoice",
+                    "raw_Part_v_Production"}
+
+
+def refresh_data_freshness(bq, dataset: str) -> bool:
+    """CALL PlexOps.refresh_data_freshness(dataset). It returns after a metadata check when no
+    input changed, so a spare call is cheap. Never fails the run: the watchdog calls it every
+    pass, so a missed refresh heals within 30 minutes."""
+    if dataset not in ("PlexProd", "PlexTest"):
+        return False
+    try:
+        bq.query(f"CALL `{GCP_PROJECT}.PlexOps.refresh_data_freshness`(@ds)",
+                 job_config=bigquery.QueryJobConfig(query_parameters=[
+                     bigquery.ScalarQueryParameter("ds", "STRING", dataset)])).result()
+        log.info(f"data_freshness facts refreshed for {dataset}.")
+        return True
+    except Exception as exc:
+        log.warning(f"data_freshness facts refresh failed for {dataset} (the watchdog retries): {exc}")
+        return False
+
+
 def create_or_replace_bq_view(bq: bigquery.Client, dataset: str, name: str, sql: str):
     """Create or replace a BigQuery VIEW using DDL.
 
@@ -2110,6 +2133,7 @@ def main():
     partial_errors = []   # extraction-level failures (not fatal, but flagged in email)
     rows_fetched   = 0
     rows_written   = 0
+    tables_written: set = set()
     probe_fingerprint = ""   # set by the change probe, stored by run_and_report
     probe_snapshot    = None # per-source probe values, stored with the fingerprint
     only_tables       = None # a probe run that found changes: just these bq_tables (None = all)
@@ -2471,6 +2495,7 @@ def main():
                 if OUTPUT_MODE == "bigquery":
                     try:
                         written = write_to_bigquery(bq, df, bq_table=table)
+                        tables_written.add(table)
                         rows_written += written
                         if written > 0:
                             update_last_sync(bq, sync_time, written, max_modified, bq_table=table)
@@ -2502,6 +2527,11 @@ def main():
                     log.warning("ODBC connection did not close within 30s; leaving it.")
                 else:
                     log.info("ODBC connection closed.")
+
+        # 2026-12-02: data_freshness reads stored facts; rebuild them now that their inputs
+        # changed, before this run's views, emails and digest read them.
+        if OUTPUT_MODE == "bigquery" and tables_written & FRESHNESS_INPUTS:
+            refresh_data_freshness(bq, BQ_DATASET)
 
         if rows_fetched == 0 and not partial_errors:
             log.warning("All extractions returned 0 rows — verify Plex data availability.")

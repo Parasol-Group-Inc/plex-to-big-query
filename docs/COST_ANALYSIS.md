@@ -125,6 +125,13 @@ hub build no longer queries views (refresh 18.6 GiB, rebuild 0.02 GiB, was 50-62
 the dispatcher reads its log once per tick. **Kept as is:** the Looker Studio scorecard (executives rely on
 it, Emilio 12-02), the Label Design push reads and the screens job's hourly check (team flow).
 
+**Also cut on 2026-12-02 (second change, expected ~260 GiB a week more):** `PlexOps.data_freshness`
+read 15 tables (150 MiB at the 10 MiB minimum each) on every read of the 16 reports that carry the
+Data Source label, ~2,185 reads in 7 days (~320 GiB). Its inputs now sit in `data_freshness_facts`,
+rebuilt by `refresh_data_freshness(ds)` only when an input table changed; a read costs 20 MiB. Part of
+the saving lands on Looker's bill (its tiles read wrapped reports) with no change to any tile.
+`docs/reports/data_freshness.md`.
+
 Earlier list of levers: materialize the scorecard views Looker reads, or raise the report's data
 freshness; sample raw tables in the hub build with the free table-read API (tables cost nothing to
 list; only views need a query); have the watchdog read a small freshness table the ETL writes instead of

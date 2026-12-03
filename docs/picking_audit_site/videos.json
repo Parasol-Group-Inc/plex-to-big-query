@@ -1,0 +1,35 @@
+[
+  {"id": "creator", "file": "creator.mp4", "title": "Creator: make and manage a pick", "steps": [
+    "Pick board, empty: nobody has a pick yet.",
+    "New pick: job 74 is refused because it is Completed in Plex.",
+    "Job 127: 3 materials read live from Plex in 5.0 s, each with a suggestion.",
+    "Name, destination Bottling 3, picker Alan, High priority, a note; Create pick.",
+    "A second pick for job 127: eligible stock drops by what pick 1 holds, and other containers are suggested.",
+    "Create pick without a destination: the browser stops it.",
+    "Pick 2 with the capsule left off: saved with 2 items.",
+    "Priority changed from the board's menu; pick 2 given to Carlos Leon from the board.",
+    "Pick 1 page: destination changed to Bottling 3a and the note edited.",
+    "Lid line left off, then put back on; the history shows every change with who and when."
+  ]},
+  {"id": "tablet", "file": "tablet.mp4", "title": "Tablet: pick to Done", "steps": [
+    "Who's picking: Alan and Carlos each have 1 pick.",
+    "Alan's pick: move everything to Bottling 3a; bottle, lid and capsule tabs.",
+    "A 5-each container unticked: 443 → 438 selected at once.",
+    "Other options opened and closed (collapsed by default).",
+    "Bottle marked done: 438 eaches recorded; the tablet moves to the lid.",
+    "Report a problem: container not where Plex says.",
+    "Lid and capsule marked done: the pick is Done.",
+    "Recently picked: three rows under Bottling 3a, job 127, Alan.",
+    "Search by serial 3AD4A8-0016 finds where it went."
+  ]},
+  {"id": "guards", "file": "guards.mp4", "title": "Guards and Admin", "steps": [
+    "Board, all statuses: the problem shows in red under pick 1.",
+    "Alan opens Carlos's pick and tries to mark it done: refused, ask a creator to reassign.",
+    "Pick 2: where are the containers now in Plex (0 of 3 at Bottling 4, each with its location).",
+    "Cancel pick 2 with a reason: containers freed. Undo cancel: reopened.",
+    "Admin: Component Sample Room added to excluded locations; saved, new suggestions use it.",
+    "Create pick for job 127 again: the containers in that room are no longer suggested.",
+    "Rule set back to default.",
+    "A picker hidden from the tablet, then shown again."
+  ]}
+]

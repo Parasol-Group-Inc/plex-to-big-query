@@ -515,6 +515,10 @@ the tablet lists each picker's picks; "Recently picked" says what went to which 
 - **Deploy:** Terraform first, then `PLEX_ENV_FOR_APP=test ./deploy/picking_tracker/deploy.sh` (prod for the pilot,
   week of Dec 21). Company-wide access is one IAP grant to `domain:parasolgroupinc.com` by an admin. Rollback to
   the move app: revision `picking-app-00005-jc7`.
+- **The page for people is one artifact built from git:** `docs/picking_audit_site/` (tabs as markdown, `videos.json`,
+  mp4s, `build.py`) → https://claude.ai/artifact/CXF6aCCJk1SvDgwxSPzi3Z. Change the markdown, build, publish; never
+  edit the published page by hand. When the rules or a decision change, update `tabs/12_guide_rules.md` /
+  `13_guide_exceptions.md` / `01_questions.md` in the same PR.
 - The tests import both app folders: the tracker's must come first on `sys.path` (the old `app.py` shadows it).
 - **Audit 12-02** (`docs/PICKING_AUDIT_2026-12-02.md`): the first full-flow test on live TEST data found 12 bugs, now
   fixed. Keep the checks:

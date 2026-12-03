@@ -64,8 +64,10 @@ Small things seen, not fixed:
 - Questions 1 and 6 showed up live: 1,612 lids suggested for 300; containers in Component Sample Room.
 - CLAUDE TEST 1 stays on Recently picked until 12-10 (events are append-only).
 
-Videos (GIF, about 2 minutes in all) are in the Claude Doc "Picking tracker audit · 12-02"
-(https://claude.ai/artifact/LRk1FiwgxQ2xRNQVbuA8rJ), section "Tested on the deployed app (12-03)".
+Videos, questions, findings and a knowledge base (rules, exceptions) are on one page since 12-03:
+**Picking Tracker App Hub**, https://claude.ai/artifact/CXF6aCCJk1SvDgwxSPzi3Z, built from
+`docs/picking_audit_site/` (README there). It replaces the Claude Doc "Picking tracker audit · 12-02"
+and the separate player page.
 
 ## Jennilyn's acceptance tests
 

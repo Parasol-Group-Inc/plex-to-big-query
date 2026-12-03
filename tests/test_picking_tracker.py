@@ -257,6 +257,7 @@ def token(c, url="/"):
 def create(c, tok, **extra):
     data = {"csrf": tok, "job_no": "897", "name": "Greens 150ct / Bottling 6 / 897", "area": "Bottling", "dest": "Bottling 6",
             "picker": "e-marian", "priority": "Urgent", "include_0": "1", "include_1": "1", "include_2": "1",
+            "short_2": "partial",          # the labels line is short: the creator chose Pick partial (decision 5)
             "needed_by": "2026-12-02T13:00", **extra}
     return c.post("/picks", data=data, follow_redirects=True)
 
@@ -447,7 +448,7 @@ def test_audit_create_needs_a_destination_and_a_line(client):
     tok = token(client, "/new?job=897")
     r = create(client, tok, dest="")
     assert "Choose where the material goes" in r.get_data(as_text=True) and not client.mod.store.picks
-    r = client.post("/picks", data={"csrf": tok, "job_no": "897", "dest": "Bottling 6"}, follow_redirects=True)
+    r = client.post("/picks", data={"csrf": tok, "job_no": "897", "dest": "Bottling 6", "short_2": "off"}, follow_redirects=True)
     assert "Nothing to pick" in r.get_data(as_text=True) and not client.mod.store.picks
 
 
@@ -535,3 +536,16 @@ def test_decision6_sample_rooms_and_quarantine_are_out():
     assert idx["Component Sample Room"]["excluded"] == "Sample Room" and idx["SR-A-1"]["excluded"] == "Sample Room"
     assert idx["205-01A-01"]["excluded"] == "Quarantine"
     assert not idx["Bottling Return"]["excluded"]                          # kept on purpose
+
+
+def test_decision5_a_short_line_needs_an_explicit_choice(client):
+    tok = token(client, "/new?job=897")
+    h = client.get("/new?job=897").get_data(as_text=True)
+    assert 'data-short="1"' in h and 'name="short_2"' in h and "Choose Pick partial or Leave off" in h
+    r = client.post("/picks", data={"csrf": tok, "job_no": "897", "dest": "Bottling 6", "include_0": "1",
+                                    "include_1": "1", "include_2": "1"}, follow_redirects=True)
+    assert "Choose Pick partial or Leave off for each short material" in r.get_data(as_text=True)
+    assert not client.mod.store.picks
+    r = create(client, tok, short_2="off")               # Leave off: saved without the labels line
+    (pid, p), = client.mod.store.picks.items()
+    assert not p["items"][2]["include"] and not p["items"][2]["approved_short"]

@@ -43,8 +43,9 @@
   <table>
     <thead><tr><th>Include</th><th>Material</th><th class="n">Need</th><th class="n">Eligible on hand</th><th>Lot / expiration</th><th>Suggested pick</th><th>Check</th></tr></thead>
     <tbody>{% for m in mats %}{% set i = loop.index0 %}
-    <tr data-line="{{ i }}">
-      <td><input type="checkbox" name="include_{{ i }}" value="1" id="inc{{ i }}" {{ 'checked' if m.plan or m.mismatch }} aria-label="Include {{ m.part_no }}" style="width:22px;height:22px"></td>
+    <tr data-line="{{ i }}" data-short="{{ 0 if m.covered else 1 }}">
+      <td><input type="checkbox" name="include_{{ i }}" value="1" id="inc{{ i }}" {{ 'checked' if m.covered }} aria-label="Include {{ m.part_no }}" style="width:22px;height:22px">
+        <input type="hidden" name="short_{{ i }}" value="" data-choice></td>
       <td><div class="b">{{ m.part_no }}</div><div class="muted small">{{ m.part_name }}</div></td>
       <td class="n"><input type="number" step="any" min="0" name="need_{{ i }}" value="{{ '%g'|format(m.need) }}" aria-label="Need for {{ m.part_no }}" style="width:120px;text-align:right" data-rerun> <span class="muted small">{{ m.uom }}</span></td>
       <td class="n"><span data-eligible>{{ m.eligible_qty|q }}</span>{% if m.hidden %}<div class="muted small" title="{% for k, v in m.hidden.items() %}{{ k }}: {{ v|q }}&#10;{% endfor %}">+ {{ m.hidden.values()|sum|q }} not eligible</div>{% endif %}</td>
@@ -54,21 +55,23 @@
         <input type="date" name="exp_{{ i }}" data-rerun data-exp aria-label="Expiration on or after" style="display:none;margin-top:6px"></td>
       <td class="muted"><span data-describe style="{{ 'color:var(--bad-ink);font-weight:600' if m.mismatch }}">{{ m.describe }}{% if m.plan %} = {{ m.planned_qty|q }} {{ m.uom }}{% endif %}</span>
         <div class="small" data-lots>{% if m.lots %}Lot {{ m.lots|join(', ') }}{% endif %}</div></td>
-      <td data-check>{% if m.covered %}<span class="pill s-Done">Covered{% if m.over %} · {{ m.over|q }} over{% endif %}</span>{% else %}<span class="pill s-short">Short {{ (m.need - m.planned_qty)|q }}</span>{% endif %}</td>
+      <td><span data-check>{% if m.covered %}<span class="pill s-Done">Covered{% if m.over %} · {{ m.over|q }} over{% endif %}</span>{% else %}<span class="pill s-short">Short {{ (m.need - m.planned_qty)|q }}</span>{% endif %}</span>
+        <div class="small" data-notes style="margin-top:4px">{% if m.lot_count >= 3 %}<span class="pill s-short">Uses {{ m.lot_count }} lots</span> {% endif %}{% if m.no_lot %}<span class="muted">No lot on {{ m.no_lot }}: expiry not checked</span>{% endif %}</div></td>
     </tr>
     {% else %}<tr><td colspan="7" class="muted">Plex has no active BOM lines for {{ job.partNumber }}.</td></tr>{% endfor %}</tbody>
   </table>
   {% for m in mats %}{% if not m.covered %}<div class="note" style="border-radius:0;display:flex;gap:12px;align-items:center;flex-wrap:wrap" data-banner>
     <span class="grow"><strong>{{ 'Unit mismatch on' if m.mismatch else 'Short on' }} {{ m.part_no }}:</strong>
     {% if m.mismatch %}{{ m.mismatch }}. Nothing is suggested: check the BOM unit in Plex.{% else %}{{ m.eligible_qty|q }} eligible, {{ m.need|q }} needed{% if m.hidden %} (not eligible: {% for k, v in m.hidden.items() %}{{ k }} {{ v|q }}{{ ', ' if not loop.last }}{% endfor %}){% endif %}.{% endif %}</span>
-    <button type="button" class="warn" data-partial="{{ loop.index0 }}">{{ 'Keep on the pick' if m.mismatch else 'Pick partial' }}</button>
-    <button type="button" class="ghost" data-leaveoff="{{ loop.index0 }}">Leave off this pick</button></div>{% endif %}{% endfor %}
+    <button type="button" class="warn" data-partial="{{ loop.index0 }}" aria-pressed="false">{{ 'Keep on the pick' if m.mismatch else 'Pick partial' }}</button>
+    <button type="button" class="ghost" data-leaveoff="{{ loop.index0 }}" aria-pressed="false">Leave off this pick</button></div>{% endif %}{% endfor %}
 </section>
 
 <div class="row">
-  <div class="muted small grow" style="max-width:760px">Suggested only: status OK or Released, not past best-by / use-by, not on another open pick, not at a line, not in a Retains or Quality Holding location, and not in the excluded locations (Admin). Oldest first, partials first, one lot when it covers the need, whole pallets. A short line you keep is approved short in your name: the picker sees it.</div>
+  <div class="muted small grow" style="max-width:760px">Suggested only: status OK or Released, not past best-by / use-by, not on another open pick, not at a line, not in a Retains or Quality Holding location, and not in the excluded locations (Admin). Oldest first: an older lot that cannot cover the need is used up first, then the smallest container or pallet that covers the rest. Not in Retains, Quality Holding, Sample Room or Quarantine. Every short line needs Pick partial or Leave off; a line you pick partial is approved short in your name and the picker sees it.</div>
   <a class="btn ghost" href="{{ url_for('board') }}">Cancel</a>
-  <button type="submit">Create pick</button>
+  <span class="muted small" id="undecided" style="display:none">Choose Pick partial or Leave off for each short line</span>
+  <button type="submit" id="create">Create pick</button>
 </div>
 </form>
 <script>
@@ -95,11 +98,28 @@
       tr.querySelector('[data-describe]').textContent=r.describe+(r.mismatch?'':' = '+r.planned);
       tr.querySelector('[data-lots]').textContent=r.lots?'Lot '+r.lots:'';tr.querySelector('[data-eligible]').textContent=r.eligible;
       tr.querySelector('[data-check]').innerHTML=r.covered?'<span class="pill s-Done">Covered'+(r.over?' · '+r.over+' over':'')+'</span>':'<span class="pill s-short">Short '+r.gap+'</span>';
+      tr.querySelector('[data-notes]').innerHTML=(r.lot_count>=3?'<span class="pill s-short">Uses '+r.lot_count+' lots</span> ':'')+(r.no_lot?'<span class="muted">No lot on '+r.no_lot+': expiry not checked</span>':'');
+      tr.dataset.short=r.covered?'0':'1';tr.dataset.checkHtml='';leftOff(tr);gate();
     });
   })});
+  // 12-03 decision 5: a short line needs Pick partial or Leave off before the pick can be created.
+  function row(i){return f.querySelector('tr[data-line="'+i+'"]');}
+  function choose(i,c){var tr=row(i);tr.querySelector('[data-choice]').value=c;document.getElementById('inc'+i).checked=c==='partial';
+    var bn=f.querySelector('[data-partial="'+i+'"]'),bl=f.querySelector('[data-leaveoff="'+i+'"]');
+    if(bn)bn.setAttribute('aria-pressed',String(c==='partial'));if(bl)bl.setAttribute('aria-pressed',String(c==='off'));
+    if(bn)bn.closest('[data-banner]').style.opacity=c==='off'?'.55':'1';leftOff(tr);gate();}
+  // An unticked line says "Left off", not "Covered" (12-03 flagged item).
+  function leftOff(tr){var cb=tr.querySelector('input[type=checkbox]'),cell=tr.querySelector('[data-check]');
+    if(!tr.dataset.checkHtml)tr.dataset.checkHtml=cell.innerHTML;
+    var undecided=tr.dataset.short==='1'&&!tr.querySelector('[data-choice]').value;
+    cell.innerHTML=(cb.checked||undecided)?tr.dataset.checkHtml:'<span class="pill s-Not-started">Left off</span>';}
+  function gate(){var open=[].some.call(f.querySelectorAll('tr[data-short="1"]'),function(tr){return !tr.querySelector('[data-choice]').value;});
+    document.getElementById('create').disabled=open;document.getElementById('undecided').style.display=open?'inline':'none';}
   f.addEventListener('click',function(e){var b=e.target.closest('[data-partial],[data-leaveoff]');if(!b)return;
-    var i=b.dataset.partial||b.dataset.leaveoff;document.getElementById('inc'+i).checked=!!b.dataset.partial;
-    b.closest('[data-banner]').style.opacity=b.dataset.leaveoff?'.55':'1';});
+    choose(b.dataset.partial||b.dataset.leaveoff,b.dataset.partial?'partial':'off');});
+  f.querySelectorAll('tr[data-line] input[type=checkbox]').forEach(function(cb){cb.addEventListener('change',function(){
+    var tr=cb.closest('tr');if(tr.dataset.short==='1')choose(tr.dataset.line,cb.checked?'partial':'off');else leftOff(tr);});});
+  gate();
 })();
 </script>
 {% endif %}

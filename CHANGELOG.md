@@ -28,7 +28,10 @@ don't need an entry.
   1,612 → 900.
 - **Excluded location groups** (decision 6): + Sample Room (Component Sample Room, Sample Room, SR-A/B …) and
   Quarantine. Supply Crib, Subcontractor and Bottling Return stay.
-- Tests: the two tests of the old order replaced by `test_decision1/3/4/6_*` (35 pass).
+- **Create pick** (decisions 2, 3, 5): a short line starts undecided and Create pick stays disabled until each has
+  Pick partial or Leave off (the server refuses too); a line notes "No lot on N: expiry not checked" and warns "Uses N
+  lots" at 3 or more; an unticked line says "Left off", not "Covered".
+- Tests: the two tests of the old order replaced by `test_decision1/3/4/5/6_*` (36 pass).
 ## 2026-12-03 - Picking tracker: last-seen screens while the app starts
 
 ### Added

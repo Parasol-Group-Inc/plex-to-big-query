@@ -16,7 +16,9 @@ Tests: `tests/test_picking_tracker.py` (29; Jennilyn's acceptance tests are mark
 - 12 bugs fixed: one container on two picks, any serial accepted, an empty Plex read taken as no stock, and more.
 - Six questions for Jennilyn.
 
-Details: [PICKING_AUDIT_2026-12-02.md](PICKING_AUDIT_2026-12-02.md). Branch
+Details: [PICKING_AUDIT_2026-12-02.md](PICKING_AUDIT_2026-12-02.md). For people (Jennilyn, Diego): the **Picking Tracker Audit** page,
+https://claude.ai/artifact/CXF6aCCJk1SvDgwxSPzi3Z (questions, findings, videos with a full player, flagged items,
+and a knowledge base of the rules and exceptions), built from [picking_audit_site/](picking_audit_site/README.md). Branch
 `dev-picking-tracker`, folder `ptbq-picking-tracker`.
 
 ## The spec

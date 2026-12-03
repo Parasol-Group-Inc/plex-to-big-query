@@ -3,13 +3,13 @@
 
 A list-making app for the warehouse. Creators turn a Plex job into a pick list and give it to a picker; the picker follows it on a shared tablet and **moves the containers in Plex on the handheld**. The app never moves, allocates or changes anything in Plex. In the 12-01 meeting: "We don't want to move it in the app. This is just to make lists."
 
-Spec: Jennilyn's Claude Doc "Vox Picking App · Requirements v1" (12-01). Pilot: Bottling, the week of Dec 21, on Plex production. All areas live by Jan 5.
+Spec: your Claude Doc "Vox Picking App · Requirements v1" (12-01). Pilot: Bottling, the week of Dec 21, on Plex production. All areas live by Jan 5.
 
 ## Who uses it
 
 | Role | Who | Can |
 |---|---|---|
-| Creator | Diego, Allan, Margie, Isabelle (added on the Admin page); Emilio and Jennilyn always | Create, assign, edit, cancel picks; change rules on Admin |
+| Creator | Diego, Allan, Margie, Isabelle (added on the Admin page); you and Emilio always | Create, assign, edit, cancel picks; change rules on Admin |
 | Picker | Plex employees whose position is "Technician I/II, Warehouse" or "Lead, Warehouse" (12 today), plus anyone added through Other | Take picks, tick containers, mark materials done, report problems |
 | Everyone else | Anyone in the company (after one sign-in grant by an admin) | View the board, use the tablet, read Recently picked |
 
@@ -48,5 +48,5 @@ Plus **Admin** (creators): the approved creators, the pick rules and the picker 
 | Data | Source | How fresh |
 |---|---|---|
 | Jobs, operations, BOM, employees, locations, containers, lots | Plex REST API, read only | Live; cached 60 s, Refresh reads fresh |
-| Workcenter groups, location groups, job sets | Our BigQuery copy of Plex | About 4 h behind (her doc allows it) |
+| Workcenter groups, location groups, job sets | Our BigQuery copy of Plex | About 4 h behind (your doc allows it) |
 | Picks and every change to them | `PlexOps.pick_events` (append-only; backed up weekly and off-project since 12-03) | Instant |

@@ -21,6 +21,21 @@ https://claude.ai/artifact/CXF6aCCJk1SvDgwxSPzi3Z (questions, findings, videos w
 and a knowledge base of the rules and exceptions), built from [picking_audit_site/](picking_audit_site/README.md). Branch
 `dev-picking-tracker`, folder `ptbq-picking-tracker`.
 
+## Waking up and loading (since 2026-12-03)
+
+Cloud Run scales `picking-app` to zero, so the first visit after a quiet spell starts a new process: 12-03 measured
+**6.3 s of blank page** before the first answer, then about 0.03 s a page. Nothing in the page can show during that
+wait (the app is not running yet). After it answers:
+- **Waking up:** while the background warm-up still loads Plex jobs, people and locations (`BOOT`, `warming()`), every
+  page shows a toast "The app just woke up …" and checks `/api/version` (`warming`) every 3 s, then says "Ready.".
+- **Loading:** every page change shows a thin progress bar; after 0.6 s a toast ("Reading live from Plex…" on Create
+  pick, pick pages and the tablet; "Loading…" elsewhere); after 5 s "Still working…". `data-noload` opts a link or
+  form out.
+- **Connection:** when the 10 s background check fails twice, "Can't reach the app. Retrying…"; then "Back online.".
+
+The blank first wait goes away only with an instance kept running (`--min-instances=1` in `deploy.sh`, about $8 a
+month at idle prices) or a working keep-warm ping (blocked by IAP, open item 3).
+
 ## The spec
 
 1. **"Vox Picking App · Requirements v1"** (Claude Doc by Jennilyn, 2026-12-01): users, rules, data, the five

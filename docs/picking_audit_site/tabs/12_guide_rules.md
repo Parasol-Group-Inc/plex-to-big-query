@@ -1,7 +1,7 @@
 <!-- tab: rules | Rules | knowledge -->
 # Guide: the rules
 
-A container is suggested only if it passes all eight checks; the app then picks among them in a fixed order. The defaults are Jennilyn's list from her requirements doc, and every list below can be changed on the Admin page without a deploy (each change is kept, with who made it). Code: `deploy/picking_tracker/tracker.py` (`DEFAULT_RULES`, `classify`, `suggest`).
+A container is suggested only if it passes all eight checks; the app then picks among them in a fixed order. The defaults are your list from your requirements doc, and every list below can be changed on the Admin page without a deploy (each change is kept, with who made it). Code: `deploy/picking_tracker/tracker.py` (`DEFAULT_RULES`, `classify`, `suggest`).
 
 ## Which containers can be picked
 
@@ -26,7 +26,7 @@ Hidden containers are still counted: Create pick shows "+ N not eligible", and t
 4. **Pallets:** taken whole while the remaining need is at least the pallet; otherwise containers come off it, smallest first.
 5. **Never split a container.** Stop as soon as the need is covered; any overage goes to the line and is shown.
 
-Open: how to order ties between partials, "usual pallet" when no size repeats, mixed-lot pallets ([Questions](#questions)).
+Open: how to order ties between partials, "usual pallet" when no size repeats, mixed-lot pallets ([Your decisions](#questions)).
 
 ## By area
 

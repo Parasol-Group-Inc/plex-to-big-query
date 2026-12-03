@@ -38,12 +38,19 @@ textarea{height:auto;padding:8px 12px}label.f{display:flex;flex-direction:column
 .hl{background:var(--accent-bg)!important}details[data-menu]{position:relative}details[data-menu]>summary{list-style:none;cursor:pointer}details[data-menu]>div{position:absolute;right:0;top:40px;z-index:5;background:var(--card);border:1px solid var(--line);border-radius:10px;box-shadow:0 6px 20px rgba(0,0,0,.15);padding:10px;display:flex;flex-direction:column;gap:6px;min-width:230px}
 .note{padding:12px 16px;border-radius:8px;background:var(--warn-bg);color:var(--warn-ink)}
 #stale{display:none;position:fixed;bottom:16px;left:50%;transform:translateX(-50%);z-index:9;box-shadow:0 4px 14px rgba(0,0,0,.2)}
+#progress{position:fixed;top:0;left:0;height:3px;width:0;background:var(--accent);z-index:11;transition:width 8s cubic-bezier(.1,.7,.3,1),opacity .3s;opacity:0}
+#progress.on{width:85%;opacity:1}
+#toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);z-index:12;max-width:min(560px,calc(100vw - 32px));display:none;
+  align-items:center;gap:10px;padding:12px 16px;border-radius:10px;background:var(--ink);color:var(--bg);box-shadow:0 6px 20px rgba(0,0,0,.25);font-weight:500}
+#toast.on{display:flex}#toast .spin{width:16px;height:16px;flex:none;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;animation:spin .8s linear infinite}
+#toast.done .spin{display:none}@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){ #toast .spin{animation:none} #progress{transition:none} }
 .loading{position:fixed;inset:0;background:rgba(0,0,0,.25);display:none;align-items:center;justify-content:center;z-index:10}.loading div{background:var(--card);padding:18px 24px;border-radius:10px;font-weight:600}
 @media (max-width:800px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}main{padding:16px}header.top{padding:0 16px}
 [style*="grid-template-columns:repeat"]:not(.stats){grid-template-columns:1fr!important}[style*="grid-column:span"]{grid-column:auto!important}aside{width:100%!important}}
 {% block style %}{% endblock %}
 </style></head>
-<body data-version="{{ version }}" data-poll="{% block poll %}swap{% endblock %}" data-area-key="{% block areakey %}{% endblock %}">
+<body data-version="{{ version }}" data-warming="{{ 1 if warming else 0 }}" data-poll="{% block poll %}swap{% endblock %}" data-area-key="{% block areakey %}{% endblock %}">
 {% block header %}
 <header class="top"><div class="row" style="gap:28px"><a class="brand" href="{{ url_for('board') }}">Vox Picking</a>
 <nav>{% set ep = request.endpoint %}<a href="{{ url_for('board') }}" class="{{ 'on' if ep in ('board','pick_detail') }}">Pick board</a>
@@ -57,6 +64,53 @@ textarea{height:auto;padding:8px 12px}label.f{display:flex;flex-direction:column
 {% block body %}{% endblock %}</main>
 <button id="stale" type="button" onclick="location.reload()">Updated on another screen · tap to refresh</button>
 <div class="loading" id="loading"><div>Reading live from Plex…</div></div>
+<div id="progress" aria-hidden="true"></div>
+<div id="toast" role="status" aria-live="polite"><span class="spin" aria-hidden="true"></span><span id="toast-msg"></span></div>
+<script>
+// Loading and waking-up messages (since 2026-12-03). Cloud Run starts the app on the first visit after a quiet spell;
+// the page cannot show anything before the app answers, but once it does: (1) "waking up" while the background warm-up
+// still loads Plex jobs, people and locations, then "Ready"; (2) a progress bar on every page change, and a toast when it
+// takes longer than 0.6 s, saying more after 5 s; (3) "Can't reach the app" when the 10 s check fails twice, then
+// "Back online".
+window.voxToast=(function(){
+  var t=document.getElementById('toast'),m=document.getElementById('toast-msg'),timer=null;
+  return function(msg,opts){opts=opts||{};clearTimeout(timer);
+    if(!msg){t.classList.remove('on');return;}
+    m.textContent=msg;t.classList.toggle('done',!!opts.done);t.classList.add('on');
+    if(opts.hideAfter)timer=setTimeout(function(){t.classList.remove('on')},opts.hideAfter);};
+})();
+(function(){
+  var b=document.body,bar=document.getElementById('progress'),slow=null,slower=null;
+  function start(plex){
+    bar.classList.add('on');
+    slow=setTimeout(function(){voxToast(plex?'Reading live from Plex…':'Loading…')},600);
+    slower=setTimeout(function(){voxToast('Still working. Plex can take up to 10 s, or the app is waking up after a quiet spell.')},5000);
+  }
+  function stop(){clearTimeout(slow);clearTimeout(slower);bar.classList.remove('on');voxToast(null);
+    var l=document.getElementById('loading');if(l)l.style.display='none';}
+  window.addEventListener('pageshow',function(e){if(e.persisted)stop();});
+  document.addEventListener('click',function(e){
+    var a=e.target.closest('a[href]');
+    if(!a||e.defaultPrevented||e.button!==0||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;
+    if(a.target||a.hasAttribute('download')||a.hasAttribute('data-noload'))return;
+    var u=new URL(a.href,location.href);if(u.origin!==location.origin||(u.pathname===location.pathname&&u.search===location.search&&u.hash))return;
+    start(a.hasAttribute('data-loading')||/\/(new|picks|tablet)/.test(u.pathname));
+  });
+  document.addEventListener('submit',function(e){
+    if(e.defaultPrevented||e.target.hasAttribute('data-noload'))return;
+    start(e.target.hasAttribute('data-loading')||/\/(new|picks)/.test(e.target.action||''));
+  });
+  // Waking up: watch the warm-up every 3 s until it is done.
+  if(b.dataset.warming==='1'){
+    voxToast('The app just woke up and is loading Plex jobs, people and locations. The first screens may take a few seconds.');
+    var w=setInterval(function(){
+      fetch('{{ url_for("version") }}',{credentials:'same-origin'}).then(function(r){return r.json()}).then(function(d){
+        if(!d.warming){clearInterval(w);b.dataset.warming='0';voxToast('Ready.',{done:true,hideAfter:2500});}
+      }).catch(function(){});
+    },3000);
+  }
+})();
+</script>
 <script>
 // Keeping screens current (requirements: the board refreshes every 60 s without a full page reload).
 // Every 10 s each screen asks whether any pick changed. Lists ("swap": board, tablet home, recent) then fetch
@@ -64,7 +118,7 @@ textarea{height:auto;padding:8px 12px}label.f{display:flex;flex-direction:column
 // type, choose or have a menu open. Working screens ("banner": new pick, pick detail, picker view) show a
 // "tap to refresh" button instead, so nobody loses what they were doing.
 (function(){
-  var b=document.body, mode=b.dataset.poll, last=Date.now();
+  var b=document.body, mode=b.dataset.poll, last=Date.now(), fails=0;
   if(mode==='off') return;
   function busy(){var a=document.activeElement;return (a&&/INPUT|SELECT|TEXTAREA/.test(a.tagName)&&a.type!=='checkbox')||document.querySelector('details[open][data-menu]');}
   function swap(){
@@ -77,11 +131,12 @@ textarea{height:auto;padding:8px 12px}label.f{display:flex;flex-direction:column
   }
   setInterval(function(){
     if(document.hidden) return;
-    fetch('{{ url_for("version") }}',{credentials:'same-origin'}).then(function(r){return r.json()}).then(function(d){
+    fetch('{{ url_for("version") }}',{credentials:'same-origin'}).then(function(r){if(!r.ok)throw r;return r.json()}).then(function(d){
+      if(fails>=2)voxToast('Back online.',{done:true,hideAfter:2500});fails=0;
       var changed=String(d.v)!==String(window.__v||b.dataset.version);
       if(mode==='swap'){if((changed||Date.now()-last>=60000)&&!busy())swap();}
       else if(changed) document.getElementById('stale').style.display='block';
-    }).catch(function(){});
+    }).catch(function(){if(++fails===2)voxToast("Can't reach the app. Retrying every 10 s…");});
   },10000);
   document.addEventListener('submit',function(e){if(e.target.matches('form[data-loading]'))document.getElementById('loading').style.display='flex'});
   document.addEventListener('click',function(e){var a=e.target.closest('a[data-loading]');if(a)document.getElementById('loading').style.display='flex'});

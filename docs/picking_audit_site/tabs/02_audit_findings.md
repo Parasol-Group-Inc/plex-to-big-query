@@ -1,7 +1,7 @@
 <!-- tab: findings | Audit findings | meeting -->
 # Audit findings
 
-The app works end to end on the deployed site: 20 of 20 checks passed on 12-03, after 12 bugs found on 12-02 were fixed. Eight of Jennilyn's nine acceptance tests passed outright; the ninth (AT7) failed and is fixed.
+The app works end to end on the deployed site: 20 of 20 checks passed on 12-03, after 12 bugs found on 12-02 were fixed. Eight of your nine acceptance tests passed outright; the ninth (AT7) failed and is fixed.
 
 ## On the deployed app (12-03)
 
@@ -30,13 +30,13 @@ Revision `picking-app-00007-6kq`, Plex TEST, Emilio's own sign-in (the way Diego
 | Change a rule without deploying | Pass. Next suggestion dropped the excluded room's 2 containers |
 | Hide / show a picker | Pass |
 
-## Jennilyn's acceptance tests (12-02)
+## Your acceptance tests (12-02)
 
 | # | Test | Result |
 |---|---|---|
 | AT1 | A bottling job with 3 materials becomes an assigned pick in under 1 minute | Pass. Page 2.3-4.6 s, save 0.01 s |
 | AT2 | No suggestion includes Hold, 205-*, R5-3, R&D, DO NOT USE, waste, expired or line-side stock | Pass. 0 disagreements in 8,579 containers |
-| AT3 | Oldest lot's partials before full pallets; an older lot's last partial before switching lots | Pass on 14 jobs. Ties and mixed pallets open (questions 1, 3) |
+| AT3 | Oldest lot's partials before full pallets; an older lot's last partial before switching lots | Pass on 14 jobs. Ties and mixed pallets open ([decisions](#questions) 1, 3) |
 | AT4 | A locked lot only suggests that lot | Pass |
 | AT5 | Recommended pallets collapsed; nothing else until Other options | Pass |
 | AT6 | Unticking or partly taking a pallet updates the total instantly | Pass |

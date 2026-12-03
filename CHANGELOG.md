@@ -15,6 +15,15 @@ the same commit. Pure doc-typo fixes and this file's own housekeeping
 don't need an entry.
 
 
+
+## 2026-12-03 - Picking tracker: waking-up and loading messages
+
+### Added
+- `deploy/picking_tracker/`: a "waking up" toast while the background warm-up still loads Plex lists after a cold
+  start (then "Ready."), a progress bar and loading toast on every page change ("Still working…" after 5 s), and
+  "Can't reach the app" / "Back online" from the 10 s check. `/api/version` returns `warming`. Tests:
+  `test_waking_up_shows_until_the_warm_up_is_done`, `test_every_page_has_the_loader_and_toast` (31 pass).
+  Measured 12-03: a cold start is 6.3 s of blank page before the app can answer; only `--min-instances=1` removes it.
 ## 2026-12-03 - Picking audit: one page, built from git
 
 ### Added

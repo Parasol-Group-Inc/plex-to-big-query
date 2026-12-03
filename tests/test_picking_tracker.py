@@ -456,3 +456,26 @@ def test_audit_an_empty_plex_answer_is_read_again_not_cached(client):
     create(client, tok)
     (pid, p), = client.mod.store.picks.items()
     assert p["items"][0]["selected"] == ["b1", "b2", "b3"]               # not "nothing eligible"
+
+
+def test_waking_up_shows_until_the_warm_up_is_done(client):
+    # 12-03: after a quiet spell Cloud Run starts a new process; pages say "waking up" until the background
+    # warm-up has loaded the Plex lists, and /api/version tells the page when it is done.
+    import app as a
+    a.BOOT["warm_done"] = None
+    a.os.environ["PICK_WARM_ON_START"] = "1"
+    try:
+        assert client.get("/api/version").get_json()["warming"] is True
+        page = client.get("/").get_data(as_text=True)
+        assert 'data-warming="1"' in page and "just woke up" in page
+        a.BOOT["warm_done"] = a.time.time()
+        assert client.get("/api/version").get_json()["warming"] is False
+        assert 'data-warming="0"' in client.get("/").get_data(as_text=True)
+    finally:
+        a.os.environ["PICK_WARM_ON_START"] = "0"
+
+
+def test_every_page_has_the_loader_and_toast(client):
+    page = client.get("/tablet").get_data(as_text=True)
+    for frag in ('id="progress"', 'id="toast"', "Reading live from Plex", "Still working", "Can't reach the app", "Back online"):
+        assert frag in page

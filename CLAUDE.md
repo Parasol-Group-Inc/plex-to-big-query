@@ -515,6 +515,11 @@ the tablet lists each picker's picks; "Recently picked" says what went to which 
 - **Deploy:** Terraform first, then `PLEX_ENV_FOR_APP=test ./deploy/picking_tracker/deploy.sh` (prod for the pilot,
   week of Dec 21). Company-wide access is one IAP grant to `domain:parasolgroupinc.com` by an admin. Rollback to
   the move app: revision `picking-app-00005-jc7`.
+- **Rules decided by Jennilyn on 12-03** (`meetings-reference/dec-3/`): oldest lot first, an older lot that cannot cover
+  is used up, then the smallest unit that covers; two-lot pallets per lot; no usual pallet; every short line needs Pick
+  partial / Leave off; Sample Room + Quarantine groups out. Shift hours: schedulers `picking-app-shift-on/-off` set the
+  service-level minimum (5:30 AM-3:30 PM MT weekdays). **Stays on Plex TEST until the managers approve; no in-app
+  switch** (creators are per environment: add them again on prod). PICKING_TRACKER.md "Going live".
 - **The page for people is one artifact built from git:** `docs/picking_audit_site/` (tabs as markdown, `videos.json`,
   mp4s, `build.py`) → https://claude.ai/artifact/CXF6aCCJk1SvDgwxSPzi3Z. Change the markdown, build, publish; never
   edit the published page by hand. When the rules or a decision change, update `tabs/12_guide_rules.md` /

@@ -11,11 +11,14 @@ What the app does when a pick does not go the plain way. Each row comes from you
 | The job already has an open pick | Warns, still lets you create one; its containers are excluded from the new suggestion ✓ |
 | No destination chosen | Not saved ✓ |
 | Every material left off, or the job has no BOM | Not saved: "Nothing to pick" |
-| Not enough eligible stock | The line shows Short. The creator chooses **Pick partial** (kept as approved short, in their name) or **Leave off** |
+| Not enough eligible stock | The line shows Short and Create pick stays off until the creator chooses **Pick partial** (kept as approved short, in their name) or **Leave off** |
 | More than needed (containers are never split) | "Covered · N over goes to the line" |
 | Job unit differs from stock unit (kgs vs eaches) | No suggestion; the line is flagged red |
 | A lot must be used, or a minimum expiry | Lot rule on the line: Specific lot or Expiration on or after; only matching containers are suggested |
 | Plex answers with no containers | Read again, never cached as "no stock" (fixed 12-02) |
+| A container with no lot | Suggested; the line says "No lot on N: expiry not checked" |
+| A pick line needs 3 or more lots | Suggested, with a "Uses N lots" warning |
+| The app was asleep (outside shift hours) | Board, Who's picking and Recently picked show their last copy, greyed, then switch to live by themselves |
 
 ## While picking
 
@@ -41,11 +44,6 @@ What the app does when a pick does not go the plain way. Each row comes from you
 | Which job was material at a line for? | Recently picked, searchable by job, lot, LP or serial, for 5 business days ✓ |
 | A mistake in the history | Nothing is deleted; every change is kept with who made it |
 
-## Not decided yet
+## Decided on 12-03
 
-- Containers with **no lot** (almost all 7-series parts in the label cage): suggested today, expiry not checked.
-- **Pallets holding two lots:** count toward no lot.
-- **Ties between partials** and **"usual pallet"** when no size repeats.
-- **Jobs past their due date** can still be picked.
-
-All are on [Your decisions](#questions).
+No lot, two-lot pallets, the order between partials and the "usual pallet" were open until your answers; they are now the rules on [Rules](#rules) and in [Your decisions](#questions). Still without a rule: **jobs past their due date** can be picked.

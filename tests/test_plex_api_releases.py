@@ -59,6 +59,20 @@ def test_quote_order_is_not_a_label_design_line():
     assert out == []
 
 
+def test_go_live_order_is_not_a_label_design_line():
+    # 12-02: order 126 (dated 10-15, migrated at go-live) got 5 Label Design lines. The view keeps
+    # only orders dated 2026-10-18 or later, so the watchdog must not call them missing.
+    o = order("o-126", "126", "Pending Fulfillment", mt(10, 5))
+    o["orderDate"] = "2026-10-15T00:00:00Z"
+    out = lines_for([o], [rel("r-126", "l-126", "Label Design", "93116-13CORE4-0", mt(10, 5))],
+                    api_lines={"o-126": [{"id": "l-126"}]})
+    assert out == []
+    o["orderDate"] = "2026-10-18T00:00:00Z"
+    out = lines_for([o], [rel("r-126", "l-126", "Label Design", "93116-13CORE4-0", mt(10, 5))],
+                    api_lines={"o-126": [{"id": "l-126"}]})
+    assert len(out) == 1 and a.missing(out) == out
+
+
 def test_open_release_is_not_a_label_design_line():
     out = lines_for([order("o-806", "806", "Pending Fulfillment", mt(8, 20))],
                     [rel("r-806", "l-806", "Open", "93102-SBVOXNU-1", mt(8, 20))],

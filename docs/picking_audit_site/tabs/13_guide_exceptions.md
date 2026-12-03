@@ -38,7 +38,7 @@ What the app does when a pick does not go the plain way. Each row comes from you
 
 | Situation | What the app does |
 |---|---|
-| A pick is cancelled | Its containers are free for other picks at once ✓ |
+| A pick is cancelled | Its containers are free for other picks at once ✓. Nothing on it can be ticked or marked done any more, and the tablet no longer shows it (fixed 12-03) |
 | Undo cancel, or put a line back on | Allowed only if no other open pick took its containers since; otherwise refused, naming that pick ✓ |
 | Where is the material now? | "Where are they now in Plex?" shows each container's live location ✓ |
 | Which job was material at a line for? | Recently picked, searchable by job, lot, LP or serial, for 5 business days ✓ |

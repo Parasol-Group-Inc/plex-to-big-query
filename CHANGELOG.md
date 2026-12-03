@@ -22,6 +22,15 @@ don't need an entry.
 
 
 
+
+## 2026-12-03 - Picking: second audit, go-live tooling
+
+### Added
+- `docs/PICKING_AUDIT_2026-12-03.md`: the 12-03 decisions checked (84/84 lines against an independent version), the
+  agent's workflow run (24/26, one bug fixed), real use on TEST, two new data questions (placeholder lot dates, many lots).
+- `scripts/picking_copy_config.py`: copies the current TEST Admin settings (creators, pickers, rules) to production at
+  go-live (9 today); dry run by default.
+- Hub: second audit, new questions, go-live steps.
 ## 2026-12-03 - Picking tracker: fail-safe (logs, daily backup, undo)
 
 ### Added

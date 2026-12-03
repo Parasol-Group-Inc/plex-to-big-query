@@ -41,6 +41,13 @@ Job 3528 (12362-01VOXNU-1) needs 5,445.71 kg and 3,331.22 kg is eligible. Create
 
 Out: Component Sample Room, Sample Room and SR-A/B shelves (location group Sample Room) and the Quarantine group. Still in: Supply Crib, Subcontractor, Bottling Return (e.g. C93B5A-0095, 75 on job 1823). Any of these can be changed on the Admin page without a deploy.
 
+## New from the 12-03 audit (data, not code)
+
+- [ ] **Migrated lots have placeholder dates.**
+  Bottle and lid lots loaded at go-live all carry best-by 2054-02-15 and manufactured 2026-10-01 (all 45 lots of bottle 16106-01VOXNU-1; 10 of 11 of lid 17110-01VOXNU-1). "Oldest first" cannot see their real age, so it falls back to lot-number order: right for "W150-YYMMDD" bottle lots, arbitrary for lid lots like 202402673454 vs 3012798-000641. Fix the dates in Plex, or order those by lot number or by when they were received?
+- [ ] **Big jobs use many lots.**
+  Job 5567 (300,000 bottles) uses 9 lots and job 3121 uses 8, because each migrated lot is small and older lots are used up first. The line shows "Uses 9 lots". Fine for big bottle jobs, or cap the number of lots?
+
 ## Also noted
 
 - Job 3528's BOM consumes its own part number (Rev 00).

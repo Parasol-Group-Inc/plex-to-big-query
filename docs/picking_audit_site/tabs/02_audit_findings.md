@@ -3,7 +3,11 @@
 
 The app works end to end on the deployed site: 20 of 20 checks passed on 12-03, after 12 bugs found on 12-02 were fixed. Eight of your nine acceptance tests passed outright; the ninth (AT7) failed and is fixed.
 
-## On the deployed app (12-03)
+## Second audit, after your decisions (12-03 afternoon)
+
+Your seven decisions were checked two ways: an independent version of the rules agreed with the app on **84 of 84** real pick lines (40 jobs; 0 suggestions from Sample Room or Quarantine), and a test agent ran the whole workflow (24 of 26 checks pass, 1 partly, 1 not testable). It found one real bug, fixed the same afternoon: **a picker could still tick and mark done on a cancelled pick**; now refused. Your team's first use (6 picks by Diego, Marginoth and Alan, 66 ticks at a median of 0.13 s) is in the repo write-up `docs/PICKING_AUDIT_2026-12-03.md`. Two new data questions are on [Your decisions](#questions).
+
+## On the deployed app (12-03 morning)
 
 Revision `picking-app-00007-6kq`, Plex TEST, Emilio's own sign-in (the way Diego will use it). Two test picks on job 127, named CLAUDE TEST: one picked to Done, one cancelled. 22 actions, all recorded in `PlexOps.pick_events`. Recordings: [Videos](#videos).
 

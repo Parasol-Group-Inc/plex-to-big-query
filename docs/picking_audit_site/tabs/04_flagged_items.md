@@ -9,8 +9,8 @@ Your seven decisions and the small fixes are built. What is left before producti
 - [ ] Company-wide sign-in grant and a shared warehouse Google account for the tablet (admin)
 - [ ] Add Diego, Allan, Margie and Isabelle as creators on the Admin page
 - [x] Your seven decisions, built and checked on Plex TEST ([Your decisions](#questions))
-- [ ] Nick and Diego test it on Plex TEST (Diego's first look on 12-03: "loves it")
-- [ ] AT1-AT9 with Diego on the deployed app (the creators must be on the Admin page)
+- [x] The team tested it on Plex TEST on 12-03 (6 picks by Diego, Marginoth and Alan) and asked to go live on 12-04
+- [x] Creators added on the Admin page (6, by you); they are copied to production at the switch
 - [ ] Your go, then the switch to Plex production: one redeploy, about 3 minutes. There is no switch inside the app on purpose: test and production picks stay apart, and nobody on a shared tablet can end up picking against the wrong Plex. The creators are added again on the production Admin page.
 
 ## Seen on 12-03

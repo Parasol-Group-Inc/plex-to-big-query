@@ -278,10 +278,9 @@ python scripts/picking_admin.py restart --yes                           # the ap
 ```
 Admin settings (rules, creators, pickers: `pick_id _config`) are undone the same way. The app reads the table once at
 start, so `restart` (a new revision, same image) is what makes a void take effect; it takes seconds and the list screens
-show their last copy meanwhile. **The whole table back to a time:** `bq cp voxdatalake:PlexOps.pick_events@<ms-epoch>
-voxdatalake:PlexOps.pick_events_restored` (or a daily snapshot), compare, then swap with the app stopped
-(`gcloud run services update picking-app --max-instances=0` is not allowed; set traffic to the move app revision or
-deploy with `PICK_STORE=file` briefly). Ask before doing that: picks made after the time would be lost.
+show their last copy meanwhile. **The whole table back to a time** (last resort): `bq cp voxdatalake:PlexOps.pick_events@<ms-epoch>
+voxdatalake:PlexOps.pick_events_restored` (or a daily snapshot), compare, swap the tables, then `restart`.
+Ask before doing that: picks made after the time would be lost.
 
 ### Going live (Plex production)
 
@@ -289,7 +288,8 @@ The app stays on Plex TEST until the managers (Nick, Diego) approve. There is **
 TEST and production picks are kept apart (`env` on every event), and a switch on a shared tablet could have someone
 picking against the wrong Plex. Going live is one redeploy:
 1. The managers' test on TEST is done and Jennilyn says go.
-2. Creators are on the Admin page **while on prod** (config events are per environment: add them again after the switch).
+2. Copy the Admin settings from TEST to production: `python scripts/picking_copy_config.py` (dry run), then `--yes`.
+   Config events are per environment; without this production has only the bootstrap creators (Emilio, Jennilyn).
 3. From the primary folder on a clean main: `PLEX_ENV_FOR_APP=prod ./deploy/picking_tracker/deploy.sh` (about 3 min).
 4. Check: the badge in the header disappears (it shows only on TEST), `/health` says `"env": "prod"`, a real job number
    looks up, the board is empty (no TEST picks).

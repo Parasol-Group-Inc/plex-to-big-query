@@ -33,7 +33,7 @@ wait (the app is not running yet). After it answers:
   form out.
 - **Connection:** when the 10 s background check fails twice, "Can't reach the app. Retrying…"; then "Back online.".
 
-The blank first wait goes away only with an instance kept running (`--min-instances=1` in `deploy.sh`, about $8 a
+The blank first wait goes away only with an instance kept running (`--min-instances=1` in `deploy.sh`, about $10 a
 month at idle prices) or a working keep-warm ping (blocked by IAP, open item 3).
 
 ## The spec

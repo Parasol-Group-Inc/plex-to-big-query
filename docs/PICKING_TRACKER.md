@@ -251,8 +251,8 @@ Deploy, after the merge, from the primary folder:
 
 Cloud Scheduler `picking-app-shift-on` (weekdays 5:30 AM to 2:30 PM MT, every hour) sets picking-app's
 **service-level** minimum instances to 1 through the Cloud Run API, and `picking-app-shift-off` (3:30 PM) sets it to 0.
-They run as `picking-scaler`, which can only read and update picking-app (custom role `pickingAppScaler` with a condition
-on the service) and act as its runtime account. No new revision; about $4 a month. Hourly because a redeploy may reset
+They run as `picking-scaler`, which can only read and update picking-app (custom role `pickingAppScaler`, granted on the picking-app
+service itself; applied by an Owner, since setting a service's IAM needs run.services.setIamPolicy) and act as its runtime account. No new revision; about $4 a month. Hourly because a redeploy may reset
 the setting. Check: `curl -H "Authorization: Bearer $(gcloud auth print-access-token)"
 https://run.googleapis.com/v2/projects/voxdatalake/locations/us-central1/services/picking-app` → `scaling`.
 

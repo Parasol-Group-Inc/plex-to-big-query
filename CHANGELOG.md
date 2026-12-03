@@ -18,6 +18,13 @@ don't need an entry.
 
 
 
+
+## 2026-12-03 - Picking shift hours: scaler permission on the service
+
+### Fixed
+- `picking-scaler` was denied `run.services.update` on every run: the project-level binding's `resource.name`
+  condition never matches for Cloud Run (no resource attributes reach the condition). The custom role is now granted on
+  the picking-app service (`google_cloud_run_v2_service_iam_member`); applied by an Owner with `./scripts/deploy.sh`.
 ## 2026-12-03 - Picking tracker: Jennilyn's 12-03 decisions
 
 ### Changed

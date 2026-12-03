@@ -47,7 +47,9 @@ print(sum(1 for r in p.get("resource_changes", []) if r["change"]["actions"] not
 PY
 )
 if [ "$content" = "0" ]; then
-  echo "Nothing to deploy."; exit 0
+  echo "Nothing to deploy."
+  python ../scripts/sync_tfvars_secret.py
+  exit 0
 fi
 [ "$review" = "2" ] && echo -e "\n⚠ This plan DESTROYS or REPLACES resources. Read them above before confirming."
 
@@ -58,6 +60,8 @@ if [ "$answer" != "$content" ]; then
 fi
 
 terraform apply deploy.tfplan
+# Cloud copy of the gitignored terraform.tfvars (secret terraform-tfvars), never blocks (since 12-03).
+python ../scripts/sync_tfvars_secret.py
 
 tag="deploy/$(date -u +%Y-%m-%dT%H%MZ)"
 git tag -a "$tag" -m "terraform apply of $(git rev-parse --short HEAD) — $content resource change(s)"

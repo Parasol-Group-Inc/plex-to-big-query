@@ -33,3 +33,34 @@ def test_no_gaps_when_every_listed_table_is_in_the_set():
     listed = ["PlexOps.etl_schedule", "PlexProd.part_usage_monthly"]
     newest = ["PlexOps__etl_schedule_20261207", "PlexProd__part_usage_monthly_20261207", "PlexOps__picking_move_log_20261207"]
     assert w.backup_list_gaps(listed, newest) == []
+
+
+def test_required_list_now_holds_the_picking_record():
+    # 12-03: pick_events (every pick and rule change) had no weekly snapshot.
+    assert "PlexOps.pick_events" in w.backup_list(SQL)
+
+
+def test_datasets_cover_every_hand_built_dataset():
+    ds = w.backup_datasets(SQL)
+    for d in ("PlexOps", "PlexProd", "PlexTest", "VoxScorecardsLive", "plex_fg_prices", "plex_mirror",
+              "sandbox", "QuickBooksSandbox"):
+        assert d in ds
+    assert "Backups" not in ds and "ScorecardSandbox" not in ds
+
+
+def test_skipped_tables_match_the_sql():
+    # The watchdog must skip exactly what the query skips, or it reports false gaps.
+    assert w.backup_skipped("raw_Sales_v_PO") and w.backup_skipped("live_order_releases")
+    assert w.backup_skipped("data_freshness_facts")
+    assert not w.backup_skipped("pick_events") and not w.backup_skipped("email_log")
+    for frag in ("NOT STARTS_WITH(table_name, 'raw_')", "NOT STARTS_WITH(table_name, 'live_')",
+                 "'data_freshness_facts'", "table_type = 'BASE TABLE'"):
+        assert frag in SQL
+
+
+def test_definitions_backup_is_read_only_outside_backups():
+    sql = (Path(__file__).resolve().parent.parent / "terraform" / "backup_definitions.sql").read_text()
+    import re
+    targets = re.findall(r"(?:INSERT INTO|CREATE TABLE IF NOT EXISTS)\s+`([^`]+)`", sql)
+    assert targets and all(t.startswith("voxdatalake.Backups.") for t in targets)
+    assert "DELETE" not in sql.upper().replace("DELETED", "") and "DROP " not in sql.upper()

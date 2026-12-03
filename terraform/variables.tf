@@ -204,6 +204,12 @@ variable "digest_to_emails" {
   default     = ""
 }
 
+variable "dr_project" {
+  type        = string
+  description = "The disaster-recovery project that holds weekly off-project copies (scripts/dr/setup_dr.sh, since 2026-12-03). The watchdog checks its run log dr_meta.dr_copy_runs. Empty = not set up yet; the check is skipped."
+  default     = ""
+}
+
 variable "report_subject" {
   type        = string
   description = "Email subject line for run reports"

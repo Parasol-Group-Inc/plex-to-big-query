@@ -110,8 +110,15 @@ gcloud storage buckets describe "$BUCKET" >/dev/null 2>&1 || \
 gcloud storage buckets update "$BUCKET" --versioning >/dev/null
 # Asking for the transfer service account CREATES it in a new project; `authorize` fails until it
 # exists (12-03: "Service account project-...@storage-transfer-service... does not exist").
-STS_AGENT=$(curl -s -H "Authorization: Bearer $(gcloud auth print-access-token)" \
-  "https://storagetransfer.googleapis.com/v1/googleServiceAccounts/${DR}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["accountEmail"])')
+# A personal login must name the project to bill (x-goog-user-project), or the call is refused
+# (12-03, third run). The name is predictable, so fall back to it and show Google's answer.
+STS_REPLY=$(curl -s -H "Authorization: Bearer $(gcloud auth print-access-token)" -H "x-goog-user-project: ${DR}" \
+  "https://storagetransfer.googleapis.com/v1/googleServiceAccounts/${DR}")
+STS_AGENT=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("accountEmail", ""))' "$STS_REPLY" 2>/dev/null || true)
+if [ -z "$STS_AGENT" ]; then
+  echo "Storage Transfer answered: $STS_REPLY"
+  STS_AGENT="project-${DR_NUMBER}@storage-transfer-service.iam.gserviceaccount.com"
+fi
 echo "transfer service account: $STS_AGENT"
 for i in 1 2 3 4 5 6; do
   gcloud transfer authorize --add-missing --project="$DR" >/dev/null 2>&1 && break

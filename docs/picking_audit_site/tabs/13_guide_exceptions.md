@@ -1,7 +1,7 @@
 <!-- tab: exceptions | Exceptions | knowledge -->
 # Guide: exceptions and edge cases
 
-What the app does when a pick does not go the plain way. Each row comes from Jennilyn's spec or the 12-02 audit; the ones marked ✓ were seen on the deployed app on 12-03.
+What the app does when a pick does not go the plain way. Each row comes from your spec or the 12-02 audit; the ones marked ✓ were seen on the deployed app on 12-03.
 
 ## When creating a pick
 
@@ -43,9 +43,9 @@ What the app does when a pick does not go the plain way. Each row comes from Jen
 
 ## Not decided yet
 
-- Containers with **no lot** (226): suggested today, expiry not checked.
+- Containers with **no lot** (almost all 7-series parts in the label cage): suggested today, expiry not checked.
 - **Pallets holding two lots:** count toward no lot.
 - **Ties between partials** and **"usual pallet"** when no size repeats.
 - **Jobs past their due date** can still be picked.
 
-All are on [Questions](#questions).
+All are on [Your decisions](#questions).

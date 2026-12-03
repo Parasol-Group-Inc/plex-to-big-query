@@ -8,7 +8,7 @@ Nothing here blocks the Diego run on Plex TEST. Four steps stand between today a
 - [x] Merge the 12 fixes (PR #180) and deploy to Plex TEST (done 12-03)
 - [ ] Company-wide sign-in grant and a shared warehouse Google account for the tablet (admin)
 - [ ] Add Diego, Allan, Margie and Isabelle as creators on the Admin page
-- [ ] Jennilyn's six decisions ([Questions](#questions))
+- [ ] Your six decisions ([Your decisions](#questions))
 - [ ] AT1-AT9 with Diego on the deployed app
 - [ ] Redeploy on Plex production for the Bottling pilot
 

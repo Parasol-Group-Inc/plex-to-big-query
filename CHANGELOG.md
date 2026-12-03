@@ -18,7 +18,7 @@ don't need an entry.
 ## 2026-12-03 - Picking audit: one page, built from git
 
 ### Added
-- `docs/picking_audit_site/`: the picking audit for people as ONE artifact (Picking Tracker Audit,
+- `docs/picking_audit_site/`: the picking audit for people as ONE artifact (Picking Tracker App Hub,
   https://claude.ai/artifact/CXF6aCCJk1SvDgwxSPzi3Z): Questions, Audit findings, Videos (player with full screen,
   0.25x-1.5x, step by step, keyboard), Flagged items, and a knowledge base (what it is, rules, exceptions). Tabs are
   markdown files, `build.py` makes the page. Replaces the Claude Doc "Picking tracker audit · 12-02" and the separate

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the Picking Tracker Audit page (one Claude artifact) from this folder (since 2026-12-03).
+"""Build the Picking Tracker App Hub page (one Claude artifact) from this folder (since 2026-12-03).
 
     uv run --no-project --with markdown python docs/picking_audit_site/build.py
 

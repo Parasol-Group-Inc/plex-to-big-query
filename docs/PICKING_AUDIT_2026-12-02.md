@@ -65,7 +65,7 @@ Small things seen, not fixed:
 - CLAUDE TEST 1 stays on Recently picked until 12-10 (events are append-only).
 
 Videos, questions, findings and a knowledge base (rules, exceptions) are on one page since 12-03:
-**Picking Tracker Audit**, https://claude.ai/artifact/CXF6aCCJk1SvDgwxSPzi3Z, built from
+**Picking Tracker App Hub**, https://claude.ai/artifact/CXF6aCCJk1SvDgwxSPzi3Z, built from
 `docs/picking_audit_site/` (README there). It replaces the Claude Doc "Picking tracker audit · 12-02"
 and the separate player page.
 

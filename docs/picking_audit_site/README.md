@@ -1,4 +1,4 @@
-# Picking Tracker Audit page (since 2026-12-03)
+# Picking Tracker App Hub page (since 2026-12-03)
 
 One Claude artifact holds the whole picking audit: Jennilyn's questions, the findings, the video
 walkthroughs with a full player, the flagged items and a knowledge base (what the app is, its

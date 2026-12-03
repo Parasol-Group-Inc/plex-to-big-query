@@ -354,3 +354,105 @@ def test_store_survives_restart(client, tmp_path):
     again = Store("test", path=str(tmp_path / "events.jsonl"))
     again.load()
     assert [p["name"] for p in again.picks.values()] == ["kept"]
+
+
+# ── audit 2026-12-02 (docs/PICKING_AUDIT_2026-12-02.md): one test per bug fixed ──
+def test_audit_reopen_and_put_back_on_refuse_containers_on_another_open_pick(client):
+    tok = token(client, "/new?job=897")
+    create(client, tok, name="A", need_0="40", need_1="25", need_2="30")
+    a = next(iter(client.mod.store.picks.values()))
+    client.post(f"/picks/{a['id']}/cancel", data={"csrf": tok})
+    create(client, tok, name="B", need_0="40", need_1="25", need_2="30")      # takes A's b1
+    r = client.post(f"/picks/{a['id']}/reopen", data={"csrf": tok}, follow_redirects=True)
+    assert "Not reopened" in r.get_data(as_text=True) and client.mod.store.picks[a["id"]]["status"] == "Cancelled"
+    b = [p for p in client.mod.store.picks.values() if p["name"] == "B"][0]
+    client.post(f"/picks/{b['id']}/items/0/leave_off", data={"csrf": tok, "off": "1"})
+    create(client, tok, name="C", need_0="40", need_1="25", need_2="30")      # takes b1 again
+    r = client.post(f"/picks/{b['id']}/items/0/leave_off", data={"csrf": tok, "off": "0"}, follow_redirects=True)
+    assert "Not put back on" in r.get_data(as_text=True) and client.mod.store.picks[b["id"]]["items"][0]["state"] == "left off"
+    held = tracker.reserved_serials(client.mod.store.picks)
+    assert list(held).count("b1") == 1
+
+
+def test_audit_select_and_done_refuse_unknown_and_held_serials(client):
+    tok = token(client, "/new?job=897")
+    create(client, tok, name="A", need_0="40", need_1="25", need_2="30")
+    create(client, tok, name="B", need_0="40", need_1="25", need_2="30")
+    a, b = client.mod.store.picks.values()
+    r = client.post(f"/picks/{b['id']}/items/0/select", data={"serial": ["x"], "picker": "e-marian"}, headers={"X-CSRF-Token": tok})
+    assert r.status_code == 409 and "Not a container" in r.get_json()["error"]
+    r = client.post(f"/picks/{b['id']}/items/0/select", data={"serial": ["b1"], "picker": "e-marian"}, headers={"X-CSRF-Token": tok})
+    assert r.status_code == 409 and "another open pick" in r.get_json()["error"]
+    r = client.post(f"/picks/{b['id']}/items/2/done", data={"csrf": tok, "serial": ["x"], "picker": "e-marian"}, follow_redirects=True)
+    assert "Not marked done" in r.get_data(as_text=True) and client.mod.store.picks[b["id"]]["items"][2]["state"] == "open"
+    r = client.post(f"/picks/{b['id']}/items/0/done", data={"csrf": tok, "serial": ["b1"], "picker": "e-marian"}, follow_redirects=True)
+    assert "another open pick" in r.get_data(as_text=True)
+
+
+def test_audit_only_the_assigned_picker_ticks_or_closes(client):
+    tok = token(client, "/new?job=897")
+    create(client, tok)                                                      # given to Marian
+    (pid, _), = client.mod.store.picks.items()
+    r = client.post(f"/picks/{pid}/items/0/select", data={"serial": ["b1"], "picker": "e-diego"}, headers={"X-CSRF-Token": tok})
+    assert r.status_code == 409 and "Marian R's pick" in r.get_json()["error"]
+    r = client.post(f"/picks/{pid}/items/0/done", data={"csrf": tok, "serial": ["b1", "b2", "b3"], "picker": "e-diego"},
+                    follow_redirects=True)
+    assert "Ask a creator to reassign it" in r.get_data(as_text=True) and client.mod.store.picks[pid]["items"][0]["state"] == "open"
+
+
+def test_audit_approved_short_with_nothing_in_stock_can_be_closed(client):
+    client.fake.containers["label"][0]["containerStatus"] = "Hold"            # no eligible labels at all
+    tok = token(client, "/new?job=897")
+    create(client, tok)
+    (pid, p), = client.mod.store.picks.items()
+    assert p["items"][2]["approved_short"]
+    h = client.get(f"/tablet/e-marian?pick={pid}&item=2").get_data(as_text=True)
+    assert "Nothing in stock passes the rules" in h
+    client.post(f"/picks/{pid}/items/2/done", data={"csrf": tok, "picker": "e-marian"})
+    assert client.mod.store.picks[pid]["items"][2]["state"] == "short"
+    # with stock left, nothing ticked is still refused
+    r = client.post(f"/picks/{pid}/items/0/done", data={"csrf": tok, "picker": "e-marian"}, follow_redirects=True)
+    assert "Not covered yet" in r.get_data(as_text=True)
+
+
+def test_audit_bad_item_index_is_404(client):
+    tok = token(client, "/new?job=897")
+    create(client, tok)
+    (pid, _), = client.mod.store.picks.items()
+    assert client.get(f"/tablet/e-marian?pick={pid}&item=99").status_code == 404
+    assert client.get(f"/tablet/e-marian?pick={pid}&item=-1").status_code == 404
+
+
+def test_audit_create_needs_a_destination_and_a_line(client):
+    tok = token(client, "/new?job=897")
+    r = create(client, tok, dest="")
+    assert "Choose where the material goes" in r.get_data(as_text=True) and not client.mod.store.picks
+    r = client.post("/picks", data={"csrf": tok, "job_no": "897", "dest": "Bottling 6"}, follow_redirects=True)
+    assert "Nothing to pick" in r.get_data(as_text=True) and not client.mod.store.picks
+
+
+def test_audit_admin_save_says_so(client):
+    tok = token(client, "/admin")
+    r = client.post("/admin/rule", data={"csrf": tok, "key": "exclude_locations", "text": "R and D"}, follow_redirects=True)
+    assert "Rule &#39;exclude_locations&#39; saved. New suggestions use it now." in r.get_data(as_text=True)
+
+
+def test_audit_overage_on_create_and_pallets_on_the_pick_page(client):
+    h = client.get("/new?job=897").get_data(as_text=True)
+    assert "Covered · 20 over" in h                                         # bottles: 3 x 40 for 100
+    tok = token(client, "/new?job=897")
+    create(client, tok, need_1="150")                                       # lids: LP1 + LP2 (200)
+    (pid, p), = client.mod.store.picks.items()
+    assert p["items"][1]["plan_lps"] and "LP1" in client.get(f"/picks/{pid}").get_data(as_text=True)
+
+
+def test_audit_an_empty_plex_answer_is_read_again_not_cached(client):
+    real, calls = client.fake.containers_for_part, []
+    def flaky(pid):
+        calls.append(pid)
+        return [] if calls.count(pid) == 1 else real(pid)              # first read of each part fails empty
+    client.fake.containers_for_part = flaky
+    tok = token(client, "/new?job=897")
+    create(client, tok)
+    (pid, p), = client.mod.store.picks.items()
+    assert p["items"][0]["selected"] == ["b1", "b2", "b3"]               # not "nothing eligible"

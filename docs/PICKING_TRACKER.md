@@ -10,7 +10,13 @@ Code: `deploy/picking_tracker/`:
 - `tracker.py`: rules, suggestion and pick state;
 - `store.py`: events.
 
-Tests: `tests/test_picking_tracker.py` (20; Jennilyn's acceptance tests are marked AT1-AT9). Branch
+Tests: `tests/test_picking_tracker.py` (29; Jennilyn's acceptance tests are marked AT1-AT9, the 12-02 audit's fixes `test_audit_*`).
+
+**Audit 2026-12-02:** the full flow was tested against live Plex TEST data for the first time (creator pages, tablet, rules).
+- 12 bugs fixed: one container on two picks, any serial accepted, an empty Plex read taken as no stock, and more.
+- Six questions for Jennilyn.
+
+Details: [PICKING_AUDIT_2026-12-02.md](PICKING_AUDIT_2026-12-02.md). Branch
 `dev-picking-tracker`, folder `ptbq-picking-tracker`.
 
 ## The spec
@@ -232,8 +238,11 @@ Her doc's open questions:
 Ours:
 
 5. Add the approved creators on the Admin page (Diego, Allan, Margie, Isabelle; Label QA possibly).
-6. Run her acceptance tests in TEST with Diego (the code passes AT1-AT9 against a fake Plex; see the test file).
-7. After the next part_routing run: `/health` shows `location_groups: true`, and Create pick shows job sets.
+6. Run her acceptance tests in TEST with Diego (the code passes AT1-AT9 against a fake Plex, and the 12-02 audit ran them
+   against live TEST data: see [PICKING_AUDIT_2026-12-02.md](PICKING_AUDIT_2026-12-02.md)).
+7. ~~After the next part_routing run, `/health` shows `location_groups: true`~~: true since 12-02, and job sets show.
+8. Her decisions from the audit: ties between partials, lot-less stock, mixed-lot pallets, the usual pallet, short-line
+   defaults, Quarantine / Supply Crib / sample-room locations.
 
 ## Compared with the move app
 

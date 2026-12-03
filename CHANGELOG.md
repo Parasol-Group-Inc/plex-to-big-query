@@ -14,6 +14,29 @@ infrastructure, or a deployed report gets a matching entry here, added in
 the same commit. Pure doc-typo fixes and this file's own housekeeping
 don't need an entry.
 
+## 2026-12-02 - Picking tracker audit: full flow on live Plex TEST, 12 fixes
+
+### Fixed
+- **Audit 12-02** (`docs/PICKING_AUDIT_2026-12-02.md`): three test agents ran the creator pages, the tablet and the
+  rules against live Plex TEST data. The deployed app had never had a pick created (`pick_events` empty).
+  Rules: 0 disagreements in 8,579 containers.
+- **Fixes:**
+  - One container on two open picks: reopen, put back on and reopen-a-line now check `reserved_serials`.
+  - Tick / Done accept only a container of that material, not one held by another pick.
+  - An empty Plex container answer is read again, not cached as "no stock" (two picks had been saved with an empty
+    plan).
+  - Only the assigned picker ticks or closes.
+  - An approved-short line with nothing in stock can be closed.
+  - 44 px touch targets; the whole row ticks.
+  - Overage shown on Create pick.
+  - Pallets kept on the pick page.
+  - Destination and at least one material required.
+  - Admin saves confirm.
+  - A bad line index is a 404, not a 500.
+- Tests: 9 `test_audit_*` (29 in all); each fails on the old code.
+- Docs: `docs/PICKING_TRACKER.md`, OPEN_ITEMS D46 (six questions for Jennilyn).
+- Deploy: `PLEX_ENV_FOR_APP=test ./deploy/picking_tracker/deploy.sh` (no Terraform).
+
 ## 2026-12-02 - data_freshness reads stored facts (150 MiB -> 20 MiB per read)
 
 ### Changed

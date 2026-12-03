@@ -508,6 +508,16 @@ def health():
             "copy_dataset": COPY_DATASET, "location_groups": loc_groups() is not None}
 
 
+@app.get("/sw.js")
+def service_worker():
+    """The last-seen-screens worker (sw.js), served from the root so it covers every page. Never cached by the
+    browser's HTTP cache, so a deploy reaches devices at their next visit."""
+    resp = app.response_class((HERE / "sw.js").read_text(), mimetype="application/javascript")
+    resp.headers["Cache-Control"] = "no-cache"
+    resp.headers["Service-Worker-Allowed"] = "/"
+    return resp
+
+
 @app.get("/favicon.ico")
 def favicon():
     return "", 204

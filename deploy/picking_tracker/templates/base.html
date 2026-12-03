@@ -38,6 +38,8 @@ textarea{height:auto;padding:8px 12px}label.f{display:flex;flex-direction:column
 .hl{background:var(--accent-bg)!important}details[data-menu]{position:relative}details[data-menu]>summary{list-style:none;cursor:pointer}details[data-menu]>div{position:absolute;right:0;top:40px;z-index:5;background:var(--card);border:1px solid var(--line);border-radius:10px;box-shadow:0 6px 20px rgba(0,0,0,.15);padding:10px;display:flex;flex-direction:column;gap:6px;min-width:230px}
 .note{padding:12px 16px;border-radius:8px;background:var(--warn-bg);color:var(--warn-ink)}
 #stale{display:none;position:fixed;bottom:16px;left:50%;transform:translateX(-50%);z-index:9;box-shadow:0 4px 14px rgba(0,0,0,.2)}
+#cached{display:none;position:sticky;top:0;z-index:13;padding:10px 16px;background:var(--warn-bg);color:var(--warn-ink);border-bottom:1px solid var(--warn);font-weight:600;text-align:center}
+body[data-cached] #cached{display:block}body[data-cached] header.top,body[data-cached] main{opacity:.55;filter:grayscale(.4)}
 #progress{position:fixed;top:0;left:0;height:3px;width:0;background:var(--accent);z-index:11;transition:width 8s cubic-bezier(.1,.7,.3,1),opacity .3s;opacity:0}
 #progress.on{width:85%;opacity:1}
 #toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);z-index:12;max-width:min(560px,calc(100vw - 32px));display:none;
@@ -51,6 +53,7 @@ textarea{height:auto;padding:8px 12px}label.f{display:flex;flex-direction:column
 {% block style %}{% endblock %}
 </style></head>
 <body data-version="{{ version }}" data-warming="{{ 1 if warming else 0 }}" data-poll="{% block poll %}swap{% endblock %}" data-area-key="{% block areakey %}{% endblock %}">
+<div id="cached" role="status">Showing this screen as it was <span id="cached-at"></span>. The app is starting; this updates by itself in a few seconds.</div>
 {% block header %}
 <header class="top"><div class="row" style="gap:28px"><a class="brand" href="{{ url_for('board') }}">Vox Picking</a>
 <nav>{% set ep = request.endpoint %}<a href="{{ url_for('board') }}" class="{{ 'on' if ep in ('board','pick_detail') }}">Pick board</a>
@@ -101,7 +104,7 @@ window.voxToast=(function(){
     start(e.target.hasAttribute('data-loading')||/\/(new|picks)/.test(e.target.action||''));
   });
   // Waking up: watch the warm-up every 3 s until it is done.
-  if(b.dataset.warming==='1'){
+  if(b.dataset.warming==='1'&&!b.dataset.cached){
     voxToast('The app just woke up and is loading Plex jobs, people and locations. The first screens may take a few seconds.');
     var w=setInterval(function(){
       fetch('{{ url_for("version") }}',{credentials:'same-origin'}).then(function(r){return r.json()}).then(function(d){
@@ -119,7 +122,7 @@ window.voxToast=(function(){
 // "tap to refresh" button instead, so nobody loses what they were doing.
 (function(){
   var b=document.body, mode=b.dataset.poll, last=Date.now(), fails=0;
-  if(mode==='off') return;
+  if(mode==='off'||b.dataset.cached) return;
   function busy(){var a=document.activeElement;return (a&&/INPUT|SELECT|TEXTAREA/.test(a.tagName)&&a.type!=='checkbox')||document.querySelector('details[open][data-menu]');}
   function swap(){
     fetch(location.href,{credentials:'same-origin'}).then(function(r){return r.text()}).then(function(h){
@@ -147,6 +150,27 @@ window.voxToast=(function(){
     try{var saved=localStorage.getItem(key);if(!u.searchParams.has('area')&&saved){u.searchParams.set('area',saved);location.replace(u);}}catch(e){}
     document.addEventListener('click',function(e){var a=e.target.closest('[data-area]');if(a){try{localStorage.setItem(key,a.dataset.area)}catch(err){}}});
   }
+})();
+</script>
+<script>
+// Last-seen screens (sw.js, since 2026-12-03). A copy shown while the app starts is marked data-cached: nothing on it
+// can be clicked, and it reloads as soon as the app answers. Otherwise register the worker (it keeps the copies).
+(function(){
+  var b=document.body;
+  if(b.dataset.cached){
+    var at=new Date(b.dataset.cached);
+    document.getElementById('cached-at').textContent=isNaN(at)?'earlier':'at '+at.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});
+    ['header','main'].forEach(function(s){var el=document.querySelector(s==='header'?'header.top':'main');if(el){el.inert=true;el.setAttribute('aria-hidden','true');}});
+    var tries=0,t=setInterval(function(){
+      fetch('{{ url_for("version") }}',{credentials:'same-origin',cache:'no-store'}).then(function(r){
+        if(!r.ok)throw r;return r.json();
+      }).then(function(d){
+        if(!d.warming){clearInterval(t);location.reload();}   // reload once the Plex lists are loaded, so it is fast
+      }).catch(function(){if(++tries===20)document.getElementById('cached').textContent='The app is taking longer than usual to start. This screen is from earlier; it will update when the app answers.';});
+    },1500);
+    return;
+  }
+  if('serviceWorker' in navigator){navigator.serviceWorker.register('{{ url_for("service_worker") }}',{scope:'/'}).catch(function(){});}
 })();
 </script>
 {% block script %}{% endblock %}

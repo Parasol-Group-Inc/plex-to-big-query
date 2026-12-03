@@ -85,11 +85,11 @@ Option: require the creator to press Pick partial or Leave off on every short li
 ## 7. Keep the app awake (cost)
 
 - [ ] **Decide whether to keep one copy of the app always running.**
-  When nobody has used the app for a while, Google Cloud shuts it down to save money. The next person then waits on a blank page while it starts: 6.3 seconds measured on 12-03. After that, pages answer in about 0.03 s. Once it answers, the app now says it is waking up, but it cannot show anything during those first seconds.
+  When nobody has used the app for a while, Google Cloud shuts it down to save money. The next person then waits on a blank page while it starts: 6.3 seconds measured on 12-03. After that, pages answer in about 0.03 s. Since 12-03 the pick board, Who's picking and Recently picked show the last copy that device saw, greyed out, during that wait, and switch to live by themselves; the picker view and Create pick still wait on a blank page, because an old copy there could show a container that has since been taken.
 
 | Option | First visit after a quiet spell | Cost |
 |---|---|---|
-| As today | About 6 s blank page | $0 when idle |
+| As today | List screens: the last copy, greyed, for about 6 s. Picker view and Create pick: about 6 s blank | $0 when idle |
 | Always on | No wait | About $10 a month (1 CPU, 512 MB at Cloud Run's idle price) |
 | On during shift hours only (weekdays 5 AM-6 PM) | No wait in shift, about 6 s outside it | About $4 a month, plus a schedule to maintain |
 

@@ -42,6 +42,10 @@ UTC = dt.timezone.utc
 PROJECT = os.environ.get("GCP_PROJECT", "voxdatalake")
 LD, PF = "Label Design", "Pending Fulfillment"
 MAX_LINE_CALLS = 40   # per pass; new lines are found by asking only the orders that changed
+# Orders dated before the go-live cutover never enter the Label Design queue (label_design_view.sql,
+# business rule "Orders before 2026-10-18 never reach the queue"); the team works them by hand. On
+# 12-02 four lines added to go-live order 126 (dated 10-15) were reported missing all afternoon.
+QUEUE_FLOOR = "2026-10-18"
 MIN_PF_ORDERS = int(os.environ.get("PLEX_API_MIN_PF_ORDERS", "50"))   # 367 on 11-20
 
 
@@ -148,6 +152,8 @@ def label_design_lines(orders: list, releases: list, odbc: dict, screen: dict, g
         o = by_id.get(po_id) if po_id else None
         if o is None or o.get("status") != PF:
             continue   # a quote, deposit review, ... : not a Label Design line (yet)
+        if (o.get("orderDate") or "9999")[:10] < QUEUE_FLOOR:
+            continue   # a go-live order: worked by hand, never in the queue
         k, st = odbc["release"].get(r["id"].lower(), (None, None))
         in_odbc = st == LD and odbc["po"].get(po_id) == PF
         in_screen = (k in screen["keys"]) if k is not None else (

@@ -14,6 +14,16 @@ infrastructure, or a deployed report gets a matching entry here, added in
 the same commit. Pure doc-typo fixes and this file's own housekeeping
 don't need an entry.
 
+## 2026-12-03 - Label Design coverage: go-live orders are not missing
+
+### Fixed
+- **`plex_api_releases.label_design_lines`** skips orders dated before 2026-10-18 (`QUEUE_FLOOR`), the
+  same floor as `label_design_view.sql`. On 12-02 the watchdog's `label_design_coverage` mailed that 4,
+  then 1, lines of order 126 were in neither ODBC nor the screen. Order 126 was migrated at go-live (dated
+  10-15); the team works those by hand and the queue excludes them on purpose, so they were never going to
+  reach Monday. The API trigger also stops waiting for them. Test:
+  `test_go_live_order_is_not_a_label_design_line`. Ships with the next Cloud Build (watchdog and ETL image).
+
 ## 2026-12-02 - Picking tracker audit: full flow on live Plex TEST, 12 fixes
 
 ### Fixed

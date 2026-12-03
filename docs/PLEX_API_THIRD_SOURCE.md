@@ -75,6 +75,10 @@ Three cases from 11-20 that the rule gets right:
 - **An approval** is the usual way a line becomes a Label Design line: the order goes from Quote or
   Deposit Review to Pending Fulfillment. So the trigger watches order changes too, not only new
   releases (its "changed" time is the later of the release's and the order's).
+- **Order 126** (12-02, 5 new Label Design lines from 10:05 MT): migrated at go-live and dated 10-15.
+  Label Design keeps only orders dated 2026-10-18 or later, so neither ODBC's report nor the screen
+  ever shows them, yet the watchdog called them missing all afternoon. Since 12-03 the comparison
+  skips orders dated before 2026-10-18 too (`QUEUE_FLOOR`).
 
 ## Why the API does not push to Monday itself
 

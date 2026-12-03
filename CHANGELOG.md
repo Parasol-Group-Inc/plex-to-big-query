@@ -14,6 +14,29 @@ infrastructure, or a deployed report gets a matching entry here, added in
 the same commit. Pure doc-typo fixes and this file's own housekeeping
 don't need an entry.
 
+## 2026-12-03 - Backups survive losing the project
+
+### Added
+- **Off-project copies** (`scripts/dr/`): a DR project (`voxdatalake-dr`) pulls weekly full copies of every
+  hand-built table (scheduled query `dr_copy_weekly`, run there as `dr-backup@`, read-only on voxdatalake),
+  every secret (Cloud Function `dr-secret-mirror`) and four buckets (Storage Transfer). Deletion liens on
+  both projects. One-time setup by an Owner: `./scripts/dr/setup_dr.sh`. Watchdog check `dr_copy`
+  (Terraform variable `dr_project`, empty = skipped).
+- **`backup_definitions_daily`** (`terraform/backup_definitions.sql`): `Backups.object_definitions` keeps every
+  view / table / routine DDL in the project, a row each time it changes, no expiry. Replaces the laptop-only
+  `scripts/backup_custom_views.py` as the record of Jennilyn's console views.
+- **`terraform.tfvars` in Secret Manager** (secret `terraform-tfvars`): `./scripts/deploy.sh` copies it after
+  every run when it changed (`scripts/sync_tfvars_secret.py`, never blocks a deploy). Nothing is laptop-only now.
+- `docs/DR_VAULT.md`: what the recovery vault holds, outside Google.
+
+### Changed
+- **`backup_snapshots.sql` finds tables instead of listing them**: every BASE TABLE in 8 hand-built datasets
+  except `raw_*`, `live_*` and `data_freshness_facts`. The hand-kept list (33) had missed 131 tables,
+  `PlexOps.pick_events` (the picking tracker's only record) among them. The old list is now `required`
+  (+ `pick_events`): a missing required table fails the run. Every snapshot only reads its source.
+- Watchdog `backups`: checks every table that existed before the newest set, the required list, and the
+  daily definitions run.
+
 ## 2026-12-03 - Label Design coverage: go-live orders are not missing
 
 ### Fixed

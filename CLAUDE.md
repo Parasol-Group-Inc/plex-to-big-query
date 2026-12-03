@@ -474,7 +474,17 @@ and the 51 PlexProd objects her views read: **check it before renaming or droppi
 `monday-daily-sync-VoxScorecardsLive` → Cloud Run `monday-to-bigquery-vox` (01:00 UTC); the older paused
 `monday-daily-sync` and `monday-sync-flattened` were deleted 11-19.
 - **Refresh:** `python scripts/backup_custom_views.py VoxScorecardsLive`, then read the git diff.
-- **Not backed up yet:** `plex_mirror` (also hers).
+- **Since 2026-12-03 the cloud does it too, no laptop:** `Backups.object_definitions` keeps every view /
+  routine DDL (daily, a row per change, `terraform/backup_definitions.sql`), and the weekly snapshot FINDS
+  every ordinary table in the hand-built datasets (`plex_mirror`, `plex_fg_prices` included) instead of a list.
+
+## Backups leave the project every week (since 2026-12-03)
+
+`voxdatalake-dr` pulls weekly full copies of every hand-built table, every secret (`terraform-tfvars`
+included, refreshed by `./scripts/deploy.sh`) and four buckets (`scripts/dr/setup_dr.sh`, run once by an
+Owner). Both projects carry a deletion lien. Never push from voxdatalake into DR: the DR account pulls,
+read-only, so nothing here can delete the copies. The vault (outside Google) is `docs/DR_VAULT.md`.
+Every backup only READS Jennilyn's datasets. `docs/DISASTER_RECOVERY.md`, "Off-project copies"; D48.
 
 ## The manual-data app that is live is v2 (found 2026-11-10)
 

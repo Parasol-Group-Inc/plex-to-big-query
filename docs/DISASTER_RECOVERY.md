@@ -1,6 +1,6 @@
 # Disaster Recovery — "the GCP account is lost, now what?"
 
-Last reviewed: 2026-11-12
+Last reviewed: 2026-12-03 (off-project copies, backups found not listed, the vault)
 
 > Two very different scenarios hide behind that question. Read the first
 > paragraph of each section to figure out which one you're in.
@@ -10,14 +10,17 @@ Last reviewed: 2026-11-12
 | What went wrong | Where the copy is | How to get it back |
 |---|---|---|
 | A table or view was deleted or overwritten in BigQuery | **Time travel**: 7 days, automatic | `bq cp voxdatalake:PlexProd.<t>@<ms-epoch> voxdatalake:PlexProd.<t>_restored` |
-| A BigQuery-only table is damaged (no Plex source: `PlexOps.etl_schedule`, `PlexProd.probe_log`, `msl_demand_daily`, `scorecard_goals_app`, `VoxScorecardsLive.*`) | **`Backups` dataset**: dated copies `<Dataset>__<table>_<YYYYMMDD>`; weekly snapshots, 90 days (the 11-11 `VoxScorecardsLive__*` copies never expire) | `bq cp -f voxdatalake:Backups.<name> voxdatalake:<Dataset>.<table>_restored`, compare, then swap. List: `bq ls --max_results=500 voxdatalake:Backups` |
+| A BigQuery-only table is damaged (no Plex source: every ordinary table in PlexOps, PlexProd, PlexTest, VoxScorecardsLive, plex_fg_prices, plex_mirror, sandbox, QuickBooksSandbox except `raw_*` / `live_*`; since 12-03 found by the query, not listed) | **`Backups` dataset**: dated copies `<Dataset>__<table>_<YYYYMMDD>`; weekly snapshots, 90 days (the 11-11 `VoxScorecardsLive__*` copies never expire) | `bq cp -f voxdatalake:Backups.<name> voxdatalake:<Dataset>.<table>_restored`, compare, then swap. List: `bq ls --max_results=500 voxdatalake:Backups` |
+| A view's SQL was changed or dropped (Jennilyn's console views included) | **`Backups.object_definitions`** (since 12-03): every view / table / routine DDL, a row each time it changed, daily, no expiry | `SELECT ddl FROM voxdatalake.Backups.object_definitions WHERE dataset='<ds>' AND name='<view>' ORDER BY captured_at DESC LIMIT 1`, then run that CREATE statement |
+| The whole voxdatalake project is deleted or unreachable | **DR project `voxdatalake-dr`** (since 12-03, once `scripts/dr/setup_dr.sh` ran): weekly full table copies (`dr_backup`, 120 days), secrets (`dr-secret-mirror`), bucket copies (`gs://voxdatalake-dr-backup`). Both projects carry a deletion lien | Section "Off-project copies" below, then Scenario B |
+| Google access itself is gone (accounts, folder, billing) | **The vault** (`docs/DR_VAULT.md`): credentials, licence, tfvars, who to call | `docs/DR_VAULT.md` |
 | A `raw_*` table or a report view is wrong | Plex and git | Re-run the job; the views are rebuilt from `reports/sql/` |
 | Terraform state is damaged or rolled back | `gs://voxdatalake-terraform-state` is **versioned** (on since 2026-10-27; 471 versions on 11-12) | `gcloud storage ls -a gs://voxdatalake-terraform-state/plex-to-big-query/`, copy the good generation back over the live object, then `terraform init` |
 | Code, Terraform or docs lost | GitHub (every branch pushed). Also git bundles in `~/plex-monitor/backups/` on Emilio's Mac (`plex-to-big-query_<date>.bundle`) | `git clone <bundle> restore-dir` |
 | The dispatcher stopped (no prod runs) | Code in `deploy/etl_dispatcher/`; times in `PlexOps.etl_schedule` | Redeploy the function with the `gcloud functions deploy etl-dispatcher` command in `terraform/main.tf` (keep `--max-instances=1`, `--timeout=300`) |
 | A prod run time is wrong | `PlexOps.etl_schedule` (a `days` column since 11-12 says which weekdays) | Change it with SQL, not Terraform. Backups: `Backups.PlexOps__etl_schedule_20261112`, `_before_weekend_20261112` |
 | The picking app (Cloud Run `picking-app`) is gone or broken | Code in `deploy/picking_app/`; NOT in Terraform (only the IAP API and `PlexOps.picking_move_log` are). Move history: `PlexOps.picking_move_log`. Saved Plex login: `gs://voxdatalake-plex-screenshots/picking-app/` (re-created by the next login) | From the primary folder on a clean `main`: `./scripts/deploy.sh` first (the log table's columns), then `PLEX_ENV_FOR_APP=test ./deploy/picking_app/deploy.sh` (or `=prod`; required). It prints the IAM steps an admin must run (IAP agent invoker, IAP access, picking-app-sa). Check with `python deploy/picking_app/live_test.py`. Move history: `PlexOps.picking_move_log`, backed up daily as `Backups.PlexOps__picking_move_log_<date>`; a batch is undone on the Move log for 30 min, later only by `restore_moves.py` after reading its activity. `docs/PICKING_STAGING_APP.md`, "Deploying" |
-| The laptop is lost | `.env`, `driver/`, `terraform.tfvars`: see Scenario B and `scripts/backup_to_bucket.ps1` | `scripts/dev_setup.sh` rebuilds `.env` and `driver/` |
+| The laptop is lost | Nothing is laptop-only since 12-03: `terraform.tfvars` is secret `terraform-tfvars` (every `./scripts/deploy.sh` refreshes it), the driver is in `gs://voxdatalake-build-assets`, `.env` is rebuilt from Secret Manager | `scripts/dev_setup.sh` rebuilds `.env` and `driver/`; `gcloud secrets versions access latest --secret=terraform-tfvars --project=voxdatalake > terraform/terraform.tfvars`. `scripts/backup_to_bucket.ps1` (Windows) is no longer needed |
 
 **In plain words.** Data lost: at most a day for anything the ETL reloads
 (next run); for BigQuery-only tables, up to a week (the weekly snapshot; since 12-01 the watchdog's `backups` check fails
@@ -35,6 +38,39 @@ admins for their keys.
 screens task, the `~/plex-monitor` scripts) run on laptops. If a laptop is
 lost, nothing in production stops; the Cloud Run watchdog and screens jobs
 carry on.
+
+---
+
+## Off-project copies (since 2026-12-03)
+
+Until 12-03 every backup (the `Backups` dataset, Terraform state, the laptop backup with the
+secrets) lived inside `voxdatalake`, so deleting that one project lost the data **and** its
+copies. Now a second project, **`voxdatalake-dr`**, pulls a copy every week. It is set up once by
+an Owner: `./scripts/dr/setup_dr.sh` (safe to re-run; reads only, never changes voxdatalake data).
+
+| What | How it gets there | When | Kept |
+|---|---|---|---|
+| Every hand-built BigQuery table (same list as the weekly snapshots) + `Backups.object_definitions` | Scheduled query `dr_copy_weekly` **in the DR project**, as `dr-backup@voxdatalake-dr` (read-only on voxdatalake): full `COPY`, not snapshots | Tuesday 08:00 UTC | 120 days, `dr_backup.<Dataset>__<table>_<YYYYMMDD>`; log `dr_meta.dr_copy_runs` |
+| Every Secret Manager secret, `terraform-tfvars` included | Cloud Function `dr-secret-mirror` + Scheduler `dr-secret-mirror-weekly`: a new version only when the value changed | Wednesday 09:00 UTC | every version |
+| Buckets: Terraform state (+ old laptop backups), build-assets (ODBC driver + licence), report-configs, monday-sync-backups | Storage Transfer jobs `dr-copy-<bucket>` | every 7 days | versioned bucket `gs://voxdatalake-dr-backup` |
+
+**Why pull, not push:** the DR jobs run as the DR project's own account. Nothing in voxdatalake
+(and no key from it) can write to or delete the copies.
+
+**Deletion liens** on both projects: `gcloud projects delete` fails until an Owner removes the lien
+(`gcloud alpha resource-manager liens list --project=...`). An accidental or malicious project
+delete is the scenario this whole section exists for.
+
+**Watched:** the watchdog's `dr_copy` check (needs `dr_project = "voxdatalake-dr"` in tfvars) mails
+when the copy has not run for 9 days or missed tables.
+
+**Restore a table** into a rebuilt project:
+`bq cp voxdatalake-dr:dr_backup.<Dataset>__<table>_<YYYYMMDD> <NEW>:<Dataset>.<table>`.
+**Restore a secret:** `gcloud secrets versions access latest --secret=NAME --project=voxdatalake-dr | gcloud secrets versions add NAME --data-file=- --project=<NEW>`.
+
+**What it still does not cover:** the company folder, billing account or Google accounts (the
+vault, `docs/DR_VAULT.md`); Looker Studio reports (owned by a person, not exportable here);
+Monday boards (Monday's own retention).
 
 ---
 

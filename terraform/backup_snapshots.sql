@@ -1,15 +1,30 @@
 -- Weekly snapshots of the tables that exist only in BigQuery (no Plex source, no copy in git).
 -- Run by the `backup_snapshots_weekly` scheduled query (terraform/main.tf).
 -- Snapshots land in voxdatalake.Backups as <Dataset>__<table>_<YYYYMMDD> and expire after 90 days.
--- To cover a new table, add it to the list below and deploy.
--- A table that is missing or fails is skipped, the rest are still backed up, and the run then
--- fails naming every skipped table (since 2026-12-01: one renamed Monday table used to stop the
--- loop, and the tables after it went unbacked from 11-23 while the run looked mostly fine).
-DECLARE src_tables ARRAY<STRING> DEFAULT [
+--
+-- Since 2026-12-03 the tables are FOUND, not listed: every ordinary table (BASE TABLE) in the
+-- datasets below, except what is rebuilt by itself (raw_* from Plex, live_* from the screens
+-- job, data_freshness_facts from the raw tables). A new table is backed up the next Monday
+-- without a code change. Before that a hand-kept list of 33 tables missed pick_events, the
+-- email/watchdog logs, plex_fg_prices, plex_mirror and five of Jennilyn's VoxScorecardsLive tables.
+-- Read-only on the sources: a snapshot never changes the table it copies. External (Sheets)
+-- tables and views are not BASE TABLEs, so they are never touched.
+--
+-- `required` must exist: a renamed or deleted required table fails the run, naming it (the
+-- watchdog also checks each one is in the newest set). It holds the tables whose loss would
+-- hurt most: the old hand-kept list plus the picking tracker's record.
+--
+-- A table that fails is skipped, the rest are still backed up, and the run then fails naming
+-- every skipped table (2026-12-01: one renamed Monday table used to stop the whole loop).
+DECLARE datasets ARRAY<STRING> DEFAULT [
+  'PlexOps', 'PlexProd', 'PlexTest', 'VoxScorecardsLive', 'plex_fg_prices', 'plex_mirror',
+  'sandbox', 'QuickBooksSandbox'
+];
+DECLARE required ARRAY<STRING> DEFAULT [
   'PlexProd.label_design_push_log', 'PlexProd.safety_incidents', 'PlexProd.scorecard_goals',
   'PlexProd.scorecard_goals_app', 'PlexProd.msl_item_inputs', 'PlexProd.msl_rules',
   'PlexProd.turnaround_standards', 'PlexProd.job_run_log', 'PlexProd.msl_demand_daily',
-  'PlexOps.etl_schedule', 'PlexOps.etl_dispatch_log',
+  'PlexOps.etl_schedule', 'PlexOps.etl_dispatch_log', 'PlexOps.pick_events',
   'PlexTest.plex_api_audit', 'PlexTest.plex_api_payloads', 'PlexTest.plex_api_push_log',
   'VoxScorecardsLive.DN_15_MO_Expiring', 'VoxScorecardsLive.Overstock_NS', 'VoxScorecardsLive.Product_Cost',
   'VoxScorecardsLive.SalesDB_YTD', 'VoxScorecardsLive.SalesQuotesLanding', 'VoxScorecardsLive.daily_sales_activity',
@@ -21,7 +36,25 @@ DECLARE src_tables ARRAY<STRING> DEFAULT [
   'PlexProd.part_usage_monthly',
   'PlexProd.manual_data_access'
 ];
+DECLARE src_tables ARRAY<STRING>;
 DECLARE failed ARRAY<STRING> DEFAULT [];
+
+SET src_tables = (
+  SELECT ARRAY_AGG(CONCAT(table_schema, '.', table_name) ORDER BY table_schema, table_name)
+  FROM `voxdatalake.region-us.INFORMATION_SCHEMA.TABLES`
+  WHERE table_schema IN UNNEST(datasets)
+    AND table_type = 'BASE TABLE'
+    AND NOT STARTS_WITH(table_name, 'raw_')
+    AND NOT STARTS_WITH(table_name, 'live_')
+    AND table_name NOT IN ('data_freshness_facts')
+);
+
+-- A required table that no longer exists: report it (the loop below cannot see it).
+SET failed = ARRAY(
+  SELECT CONCAT(r, ': required table not found (renamed or deleted?)')
+  FROM UNNEST(required) AS r
+  WHERE r NOT IN UNNEST(src_tables)
+);
 
 FOR t IN (SELECT x FROM UNNEST(src_tables) AS x) DO
   BEGIN

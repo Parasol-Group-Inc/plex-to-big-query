@@ -62,6 +62,7 @@ PAUSED_OK = {"monday-daily-sync", "plex-label-design-sync-test"}
 
 def q(c, sql, **params):
     cfg = bigquery.QueryJobConfig(query_parameters=[
+        bigquery.ArrayQueryParameter(k, "STRING", list(v)) if isinstance(v, (list, tuple)) else
         bigquery.ScalarQueryParameter(k, "STRING" if isinstance(v, str) else "INT64", v)
         for k, v in params.items()])
     return list(c.query(sql, job_config=cfg).result())
@@ -336,10 +337,25 @@ BACKUP_SQL_PATHS = [os.path.join(os.path.dirname(os.path.abspath(__file__)), p)
                     for p in ("backup_snapshots.sql", os.path.join("terraform", "backup_snapshots.sql"))]
 
 
+def _backup_block(sql_text, name):
+    start = sql_text.index(f"DECLARE {name} ")
+    return sql_text[start:sql_text.index("];", start)]
+
+
 def backup_list(sql_text):
-    """The 'Dataset.table' names in backup_snapshots.sql's src_tables array."""
-    block = sql_text[sql_text.index("src_tables"):sql_text.index("];")]
-    return re.findall(r"'([A-Za-z_]\w*\.\w+)'", block)
+    """The 'Dataset.table' names in backup_snapshots.sql's `required` array (since 2026-12-03 the
+    other tables are found by the query itself; these must exist and be in every set)."""
+    return re.findall(r"'([A-Za-z_]\w*\.\w+)'", _backup_block(sql_text, "required"))
+
+
+def backup_datasets(sql_text):
+    """The datasets backup_snapshots.sql searches for tables."""
+    return re.findall(r"'([A-Za-z_]\w*)'", _backup_block(sql_text, "datasets"))
+
+
+def backup_skipped(table_name):
+    """Tables the weekly backup leaves out on purpose: they rebuild themselves (same rule as the SQL)."""
+    return table_name.startswith(("raw_", "live_")) or table_name in ("data_freshness_facts",)
 
 
 def backup_list_gaps(listed, newest_ids):
@@ -384,25 +400,70 @@ def check_backups(c, now_mt):
         return ["backup_snapshots.sql is not in the watchdog image, so the weekly backup cannot be "
                 "checked table by table (Dockerfile copies it next to watchdog.py)."]
     with open(path) as f:
-        listed = backup_list(f.read())
+        sql_text = f.read()
+    listed, datasets = backup_list(sql_text), backup_datasets(sql_text)
     stamp = full[0].stamp
     ids = [r.table_id for r in q(c, f"""
         SELECT table_id FROM `{PROJECT}.Backups.__TABLES__`
         WHERE ENDS_WITH(table_id, CONCAT('_', @s))""", s=stamp)]
-    gone = []
-    for name in backup_list_gaps(listed, ids):
-        ds, tbl = name.split(".", 1)
-        try:
-            exists = q(c, f"SELECT COUNT(*) n FROM `{PROJECT}.{ds}.__TABLES__` WHERE table_id = @t", t=tbl)[0].n
-        except Exception:
-            exists = 0
-        if exists:
-            gone.append(name)
-    if not gone:
+    # Every ordinary table that existed before the set was taken (since 2026-12-03 the query
+    # finds them itself), plus the required ones even if they are gone (renamed or deleted).
+    existing = {} if not datasets else {f"{r.ds}.{r.t}": r.created for r in q(c, f"""
+        SELECT table_schema AS ds, table_name AS t, creation_time AS created
+        FROM `{PROJECT}.region-us.INFORMATION_SCHEMA.TABLES`
+        WHERE table_schema IN UNNEST(@ds) AND table_type = 'BASE TABLE'""", ds=datasets)
+        if not backup_skipped(r.t)}
+    set_day = dt.datetime.strptime(stamp, "%Y%m%d").replace(tzinfo=dt.timezone.utc)
+    wanted = sorted({n for n, created in existing.items() if created and created < set_day} | set(listed))
+    gaps = backup_list_gaps(wanted, ids)
+    gone = [n for n in gaps if n in existing]
+    vanished = [n for n in gaps if n not in existing]
+    probs = []
+    if gone:
+        probs.append(f"The weekly backup {stamp} is missing {len(gone)} table(s) that exist: "
+                     f"{', '.join(gone[:15])}{' ...' if len(gone) > 15 else ''}. The scheduled query "
+                     f"backup_snapshots_weekly skipped them (its run log names why); fix "
+                     f"terraform/backup_snapshots.sql and deploy.")
+    if vanished:
+        probs.append(f"Required backup table(s) no longer exist (renamed or deleted?): {', '.join(vanished)}. "
+                     f"Update the `required` list in terraform/backup_snapshots.sql and deploy.")
+    # The daily copy of every view / function definition (terraform/backup_definitions.sql).
+    try:
+        last = q(c, f"SELECT MAX(checked_at) t FROM `{PROJECT}.Backups.object_definitions_runs`")[0].t
+    except Exception:
+        last = None
+    if last is None or last < dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=50):
+        probs.append(f"The daily copy of view and function definitions has not run since "
+                     f"{last:%Y-%m-%d %H:%M} UTC" if last else
+                     "The daily copy of view and function definitions (Backups.object_definitions) has never run")
+        probs[-1] += " (scheduled query backup_definitions_daily)."
+    return probs
+
+
+DR_PROJECT = os.environ.get("DR_PROJECT", "")
+
+
+def check_dr_copy(c, now_mt):
+    """The weekly off-project copy (since 2026-12-03, scripts/dr/): its run log in the DR project
+    must show a run in the last 9 days with nothing failed. Skipped until DR_PROJECT is set."""
+    if not DR_PROJECT:
         return []
-    return [f"The weekly backup {stamp} is missing {len(gone)} listed table(s) that exist: "
-            f"{', '.join(gone)}. The scheduled query backup_snapshots_weekly skipped them (its run "
-            f"log names why); fix terraform/backup_snapshots.sql and deploy."]
+    try:
+        rows = q(c, f"""SELECT run_at, tables, failed, detail FROM `{DR_PROJECT}.dr_meta.dr_copy_runs`
+                        ORDER BY run_at DESC LIMIT 1""")
+    except Exception as e:
+        return [f"Cannot read the DR copy log {DR_PROJECT}.dr_meta.dr_copy_runs: {str(e).splitlines()[0][:160]}. "
+                f"Off-project copies are unverified (docs/DISASTER_RECOVERY.md)."]
+    if not rows:
+        return [f"The weekly DR copy into {DR_PROJECT} has never run (scheduled query dr_copy_weekly there)."]
+    r = rows[0]
+    if r.run_at < dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=9):
+        return [f"The weekly DR copy into {DR_PROJECT} last ran {r.run_at:%Y-%m-%d}: off-project copies are "
+                f"going stale (scheduled query dr_copy_weekly in {DR_PROJECT})."]
+    if r.failed:
+        return [f"The DR copy of {r.run_at:%Y-%m-%d} into {DR_PROJECT} missed {r.failed} of {r.tables} table(s): "
+                f"{(r.detail or '')[:300]}"]
+    return []
 
 
 def check_test_cascade(c, now_mt):
@@ -470,6 +531,7 @@ CHECKS = [
     ("msl_daily", check_msl_daily),
     ("usage_monthly", check_usage_monthly),
     ("backups", check_backups),
+    ("dr_copy", check_dr_copy),
     ("test_cascade", check_test_cascade),
     ("schedulers", check_schedulers),
     ("image_drift", check_image_drift),

@@ -277,6 +277,16 @@ resource "google_secret_manager_secret" "access_token_gcp" {
   }
 }
 
+# Cloud copy of the gitignored terraform/terraform.tfvars (since 2026-12-03). No version here:
+# ./scripts/deploy.sh adds one through scripts/sync_tfvars_secret.py whenever the file changed,
+# and the DR project copies it off-project weekly (docs/DISASTER_RECOVERY.md).
+resource "google_secret_manager_secret" "terraform_tfvars" {
+  secret_id = "terraform-tfvars"
+  replication {
+    auto {}
+  }
+}
+
 # SendGrid API key — optional, only needed when SENDGRID_ENABLED=true
 resource "google_secret_manager_secret" "sendgrid_api_key" {
   secret_id = var.secret_sendgrid_key
@@ -6019,7 +6029,7 @@ resource "google_cloud_scheduler_job" "etl_dispatcher" {
 }
 
 # Weekly snapshots of the BigQuery-only tables (no Plex source, no copy in git) into
-# voxdatalake.Backups, 90-day expiry. The table list lives in backup_snapshots.sql.
+# voxdatalake.Backups, 90-day expiry. backup_snapshots.sql finds the tables (since 12-03).
 # Monday 06:00 UTC, as the ETL service account (project-wide dataEditor + jobUser).
 resource "google_bigquery_data_transfer_config" "backup_snapshots_weekly" {
   display_name         = "backup_snapshots_weekly"
@@ -6029,6 +6039,22 @@ resource "google_bigquery_data_transfer_config" "backup_snapshots_weekly" {
   service_account_name = google_service_account.etl.email
   params = {
     query = file("${path.module}/backup_snapshots.sql")
+  }
+}
+
+# Daily history of every view / table / routine definition in the project (since 2026-12-03),
+# into voxdatalake.Backups.object_definitions (a row only when something changed; no expiry).
+# Covers the console-built views (VoxScorecardsLive) whose SQL was only copied by hand from a
+# laptop (scripts/backup_custom_views.py). Read-only on every dataset but Backups.
+# 12:00 UTC = 5 AM MT. The watchdog's `backups` check reads object_definitions_runs.
+resource "google_bigquery_data_transfer_config" "backup_definitions_daily" {
+  display_name         = "backup_definitions_daily"
+  location             = "US"
+  data_source_id       = "scheduled_query"
+  schedule             = "every day 12:00"
+  service_account_name = google_service_account.etl.email
+  params = {
+    query = file("${path.module}/backup_definitions.sql")
   }
 }
 
@@ -6580,6 +6606,11 @@ resource "google_cloud_run_v2_job" "watchdog" {
         env {
           name  = "SECRET_SENDGRID_KEY"
           value = var.secret_sendgrid_key
+        }
+        # The DR project (scripts/dr/setup_dr.sh, since 12-03). Empty = not set up, check skipped.
+        env {
+          name  = "DR_PROJECT"
+          value = var.dr_project
         }
       }
       max_retries = 0

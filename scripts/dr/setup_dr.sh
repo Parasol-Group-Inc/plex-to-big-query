@@ -128,6 +128,10 @@ for b in "${SRC_BUCKETS[@]}"; do
 done
 
 step "6. Secret copies"
+# New projects build functions as the default compute account, which no longer gets build rights by
+# itself; without this the deploy fails with "missing permission on the build service account".
+gcloud projects add-iam-policy-binding "$DR" --member="serviceAccount:${DR_NUMBER}-compute@developer.gserviceaccount.com" \
+  --role=roles/cloudbuild.builds.builder --condition=None -q >/dev/null || true
 gcloud functions deploy dr-secret-mirror --gen2 --runtime=python312 --region="$REGION" \
   --source=scripts/dr/secret_mirror --entry-point=mirror --trigger-http --no-allow-unauthenticated \
   --service-account="$SA" --set-env-vars="DR_PROJECT=${DR},SOURCE_PROJECT=${SRC}" \

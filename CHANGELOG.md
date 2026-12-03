@@ -14,6 +14,26 @@ infrastructure, or a deployed report gets a matching entry here, added in
 the same commit. Pure doc-typo fixes and this file's own housekeeping
 don't need an entry.
 
+## 2026-12-02 - data_freshness reads stored facts (150 MiB -> 20 MiB per read)
+
+### Changed
+- **`PlexOps.data_freshness`** worked out its inputs on every read: the newest change in 4 raw tables per
+  dataset, their load times and the `live_*` read times, 15 tables at BigQuery's 10 MiB minimum = 150 MiB.
+  The 16 reports with the Data Source label carry it, so every Looker tile, push and check on them paid it:
+  2,185 reads in 7 days, ~320 GiB a week. The inputs now sit in **`PlexOps.data_freshness_facts`**, rebuilt by
+  the new procedure **`PlexOps.refresh_data_freshness(ds)`** (`terraform/refresh_data_freshness.sql`), which
+  returns after a metadata check when no input changed. The view reads facts + `live_source`: 20 MiB. Same
+  columns and rules; the time-dependent parts stay in the view. Checked on 12-02: all 6 rows equal to the
+  old view.
+- Callers: `main.py` after a run rewrote one of the 4 raw tables (`FRESHNESS_INPUTS`, before its views and
+  digest); `screen_recon.py` after a live load or empty, before it starts the push; the watchdog's new first
+  check **`freshness_facts`** every pass (PlexProd), which mails if the refresh fails. None of them fail a run.
+- `live_source.latest_verdicts` is ordered (it came back "history, revenue" or "revenue, history" at random).
+- Docs: `docs/reports/data_freshness.md` ("How it is kept current"), `CLAUDE.md`, `docs/OPERATIONS.md`,
+  `docs/COST_ANALYSIS.md`, Budget tab. Tests: `tests/test_freshness_facts.py`.
+- Deploy: `./scripts/deploy.sh` (facts table, routine, view, live_source), then
+  `CALL refresh_data_freshness` for PlexProd and PlexTest at once, then Cloud Build (main.py, screens, watchdog).
+
 ## 2026-12-02 - Budget tab: the 12-02 BigQuery cuts
 
 ### Changed

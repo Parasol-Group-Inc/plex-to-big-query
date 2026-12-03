@@ -791,6 +791,7 @@ Since 2026-11-10 two jobs watch the ETL from outside it:
 
 | Check | Fails when | Usual cause and fix |
 |---|---|---|
+| `freshness_facts` | `CALL PlexOps.refresh_data_freshness('PlexProd')` fails (since 12-02; it runs first every pass and returns after a metadata check when no input changed) | the routine or `data_freshness_facts` is missing or broken: `./scripts/deploy.sh`; until fixed the Data Source labels and ODBC alerts read the last stored facts. `docs/reports/data_freshness.md` |
 | `dispatch_missed` | a slot in `etl_schedule` older than 35 min has no dispatch row | the `etl-dispatcher` function or `plex-etl-dispatcher` scheduler is down; redeploy the function |
 | `dispatch_stuck` | a dispatch row still open after 150 min | the dispatcher is not ticking (it closes runs as lost at 120 min) |
 | `label_design_running` | weekdays 5:30-17:45, no Label Design log row for 40 min | runs killed by the timeout, or the scheduler stopped |

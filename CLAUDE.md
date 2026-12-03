@@ -433,6 +433,11 @@ All angles: `docs/PLEX_API_THIRD_SOURCE.md` (hub tab "API third source").
 its unchanged query (`SELECT __b.*, ... FROM (...) __b LEFT JOIN data_freshness ON TRUE`), marked
 "DATA SOURCE LABEL (2026-11-10)". **A new view built on one of them needs the same wrapper**, unless
 it is `SELECT *` over a wrapped view (it inherits; a second wrapper duplicates the columns).
+**Since 2026-12-02 the view reads stored facts** (`PlexOps.data_freshness_facts`, 20 MiB a read instead of
+150): `PlexOps.refresh_data_freshness(ds)` rebuilds them when an input changed. main.py calls it after
+writing one of its 4 raw tables, screen_recon after a live load, the watchdog every pass. A new input to
+the view goes in `terraform/refresh_data_freshness.sql` (both the change check and the MERGE) and in
+`main.FRESHNESS_INPUTS`. `docs/reports/data_freshness.md`.
 Monday's "Data Source" text column (both boards) gets `data_label` from the push. The screens job
 sends a digest at 9:20/13:20/17:20 MT to REPORT_TO_EMAILS.
 

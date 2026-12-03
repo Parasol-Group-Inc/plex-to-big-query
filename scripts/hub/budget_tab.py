@@ -46,7 +46,6 @@ DONE = [
 ]
 
 NEXT = [
-    ("data_freshness: every read of the 16 wrapped reports (Looker tiles included) pays ~150 MiB of 10 MiB minimums for ~15 tables; materialize its facts when the ETL / screens write them", "1-3", "main.py, screen_recon.py, Terraform", "medium: freshness labels and alerts depend on it"),
     ("Screens job at 1 vCPU / 2 GiB (now 2 / 4)", "1.7", "1 Terraform line", "medium: watch timeouts"),
     ("Artifact Registry cleanup policy (keep ~10 images); delete the unused cloud-run-source-deploy repository", "1.1", "policy JSON", "low"),
     ("Watchdog hourly at night on weekdays too", "0.4", "cron", "low"),
@@ -82,6 +81,9 @@ BQ_DONE = [
     ("Watchdog label_design_pending: skip the view while its inputs are unchanged and the last count was 0", 36, 10,
      "pending lines always re-checked"),
     ("Dispatcher: one dispatch-log read per tick instead of three", 80, 40, "the schedule read stays: 10 MiB minimum per table"),
+    ("data_freshness: inputs stored in data_freshness_facts, rebuilt only when a raw/live input changes; "
+     "every read of the 16 wrapped reports (Looker tiles included) pays 20 MiB instead of 150 MiB", 320, 60,
+     "2,185 reads in 7 days; same 6 rows as the old view (checked 12-02); lowers Looker's bill without changing a tile"),
 ]
 BQ_KEPT = ("Looker Studio scorecard (243 GiB a week, ~$6.5 a month): kept as is on 12-02 (Emilio): executives rely on it. "
            "Label Design push reads (42 GiB) and the screens job's hourly data_source check (21 GiB) are in the team's "

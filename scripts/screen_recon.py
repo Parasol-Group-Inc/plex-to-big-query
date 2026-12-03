@@ -565,6 +565,16 @@ def insert(c, table, rows):
         job.result()
 
 
+def refresh_freshness(c):
+    """CALL PlexOps.refresh_data_freshness('PlexProd') after the live_* tables were loaded or
+    emptied (since 2026-12-02 data_freshness reads stored facts). Cheap when nothing changed;
+    a failure is only printed: the watchdog calls it every pass."""
+    try:
+        c.query(f"CALL `{OPS}.refresh_data_freshness`('PlexProd')").result()
+    except Exception as e:
+        print(f"data_freshness facts not refreshed (the watchdog retries): {str(e).splitlines()[0][:150]}")
+
+
 def live_source(c):
     return {r.report_group: dict(r) for r in c.query(f"SELECT * FROM `{LIVE_SOURCE}`").result()}
 
@@ -1006,6 +1016,7 @@ def run(args):
                     except Exception as e:
                         actions.append(f"{table}: NOT LOADED: {str(e).splitlines()[0][:200]}")
                 if group == "label_design":
+                    refresh_freshness(c)   # before the push reads label_design_report
                     try:
                         push_note = pls.maybe_start_push(c, live_mode=True)
                     except Exception as e:
@@ -1018,6 +1029,7 @@ def run(args):
                     actions.append(empty_live(c, s, today))
                 except Exception as e:
                     actions.append(f"{LIVE_TABLE[s]}: could not empty: {str(e).splitlines()[0][:200]}")
+    refresh_freshness(c)   # no-op unless a live_* table changed above
     for a in actions + ([push_note] if push_note else []):
         print(a)
     for group, screens in GROUPS.items():

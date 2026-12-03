@@ -16,6 +16,16 @@ don't need an entry.
 
 
 
+
+## 2026-12-03 - Picking tracker: last-seen screens while the app starts
+
+### Added
+- `deploy/picking_tracker/sw.js` (service worker, served at `/sw.js`): during a cold start (app not answering within
+  1.5 s, or unreachable) the pick board, Who's picking and Recently picked show this device's last copy at once, greyed
+  out and read-only with an "as of" banner, and reload themselves when the app's warm-up is done. Working screens
+  (picker view, Create pick, pick pages, Admin) are never cached. Tests: `tests/picking_sw_test.mjs` (7 cases in node)
+  and 2 pytest tests (33 pass). Checked in Chrome against Plex TEST: copy shown while the app was down, live board
+  again ~9 s after it came back.
 ## 2026-12-03 - Picking tracker: waking-up and loading messages
 
 ### Added

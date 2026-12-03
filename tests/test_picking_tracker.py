@@ -479,3 +479,26 @@ def test_every_page_has_the_loader_and_toast(client):
     page = client.get("/tablet").get_data(as_text=True)
     for frag in ('id="progress"', 'id="toast"', "Reading live from Plex", "Still working", "Can't reach the app", "Back online"):
         assert frag in page
+
+
+def test_service_worker_is_served_from_the_root(client):
+    # 12-03: last-seen list screens while the app starts (sw.js). Root scope, never stale after a deploy.
+    r = client.get("/sw.js")
+    assert r.status_code == 200 and r.mimetype == "application/javascript"
+    assert r.headers["Service-Worker-Allowed"] == "/" and r.headers["Cache-Control"] == "no-cache"
+    body = r.get_data(as_text=True)
+    assert 'LISTS = ["/", "/tablet", "/recent"]' in body   # only the list screens
+    page = client.get("/").get_data(as_text=True)
+    assert "serviceWorker.register" in page and 'id="cached"' in page and "updates by itself" in page
+
+
+def test_service_worker_behaviour():
+    # The worker's own logic (fast, slow, offline, never seen, working screens, sign-in redirects) in node.
+    import os, shutil, subprocess
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+    here = os.path.dirname(os.path.abspath(__file__))
+    out = subprocess.run([node, os.path.join(here, "picking_sw_test.mjs")], capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr
+    assert "sw ok" in out.stdout

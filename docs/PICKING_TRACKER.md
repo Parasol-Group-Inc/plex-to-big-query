@@ -33,7 +33,14 @@ wait (the app is not running yet). After it answers:
   form out.
 - **Connection:** when the 10 s background check fails twice, "Can't reach the app. Retrying…"; then "Back online.".
 
-The blank first wait goes away only with an instance kept running (`--min-instances=1` in `deploy.sh`, about $10 a
+- **Last-seen screens (`sw.js`, a service worker):** each browser keeps its last copy of the three list screens (pick
+  board, Who's picking, Recently picked). When the app has not answered in 1.5 s, or cannot be reached, that copy shows
+  at once, greyed out, nothing clickable, under "Showing this screen as it was at 12:42 PM. The app is starting…", and
+  reloads itself once `/api/version` says the warm-up is done. Never cached: picker view, Create pick, pick pages, Admin
+  (an old copy there could show a container another pick has since taken), sign-in redirects, errors. A device that
+  never opened a list screen still waits on the blank page. Tests: `tests/picking_sw_test.mjs` (node, run by pytest).
+
+The blank first wait on the working screens goes away only with an instance kept running (`--min-instances=1` in `deploy.sh`, about $10 a
 month at idle prices) or a working keep-warm ping (blocked by IAP, open item 3).
 
 ## The spec

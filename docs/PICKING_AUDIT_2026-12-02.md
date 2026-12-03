@@ -26,6 +26,47 @@ containers the written rules treat as equal.
   app on 14 jobs (28 materials). Plus unit checks on 468 BOM lines, speed, and job sets.
 - After the fixes, a live re-check on Plex TEST of each high bug, and the full test suite.
 
+## Tested on the deployed app (2026-12-03)
+
+After the fixes were deployed (revision `picking-app-00007-6kq`, image `picking-tracker:ea4c2b9`, Plex TEST), Claude used
+the real app in Chrome under Emilio's own sign-in, through IAP, the way Diego will. Two picks on job 127, named
+"CLAUDE TEST": one picked to Done, one cancelled. `PlexOps.pick_events` holds 22 events from it, one per action; a
+refused action wrote none. Rules and pickers were put back to default. **20 of 20 checks passed.**
+
+| Feature | Result |
+|---|---|
+| Look up a job | Job 74 (completed since 12-02) refused: "closed jobs cannot be picked". Job 127: 3 materials in 5.0 s (first read) |
+| Create (name, destination, picker, High, note) | On the board, "given to Alan Jeronimo" |
+| Same job twice (AT7) | Eligible bottles 7,217 → 6,774, lids 12,012 → 10,400 while pick 1 was open; other containers suggested |
+| No destination | Not saved (browser check; the server check was tested 12-02) |
+| Leave a line off at creation | Saved with 2 items |
+| Priority and reassign from the board | Saved |
+| Edit (destination, note) | The tablet showed the new destination |
+| Leave off, put back on, history | Both in the history; 5 entries with who and when |
+| Untick (AT6), other options (AT5) | 443 → 438 at once; other options collapsed |
+| Mark done (AT8), Recently picked, search by serial | Done; 3 rows under Bottling 3a, job 127, Alan; serial found |
+| Report a problem | Red on the board |
+| Someone else's pick | Refused: "... is Carlos Leon's pick. Ask a creator to reassign it." |
+| Where are they now in Plex? | "0 of 3 containers are at Bottling 4", each with its live location |
+| Cancel, undo cancel | Containers freed, then held again |
+| Take an unassigned pick | Opens in the picker's own list |
+| Part of a pallet, short | LP-094391: 1 of 4 cartons; with it unticked, "215 eaches still needed" and Done greyed out |
+| Rule changed on Admin | Excluding Component Sample Room removed its 2 containers from the next suggestion (bottle 158 → 153, lid 1,612 → 1,600); back to default worked |
+| Hide / show a picker | Gone from the tablet, then back |
+
+Small things seen, not fixed:
+- The picker view's first read took 4.2 s (target 3 s); later reads 1.5-1.8 s.
+- The board's "…" menu is clipped by the table: only Reassign and Priority show.
+- On Create pick, an unticked line still says "Covered · N over".
+- Leave off and picker Hide / Show save without a message.
+- Tablet events record the signed-in Google account as `actor` and the picker in `picker`. On the shared tablet
+  account, `actor` will be that account for every tablet action.
+- Questions 1 and 6 showed up live: 1,612 lids suggested for 300; containers in Component Sample Room.
+- CLAUDE TEST 1 stays on Recently picked until 12-10 (events are append-only).
+
+Videos (GIF, about 2 minutes in all) are in the Claude Doc "Picking tracker audit · 12-02"
+(https://claude.ai/artifact/LRk1FiwgxQ2xRNQVbuA8rJ), section "Tested on the deployed app (12-03)".
+
 ## Jennilyn's acceptance tests
 
 | # | Test | Result |
@@ -123,8 +164,8 @@ Also noted:
 - **A container moved on the handheld, then Refresh, live.** We can't move containers in Plex TEST from here. The
   automated test passes.
 - **Expired stock live.** No OK container in TEST is past its date (30,371 checked). Tested with made-up data.
-- **The deployed app itself:** sign-in (IAP), the BigQuery store, Cloud Run speed. It sits behind company sign-in,
-  which the agents can't pass. Covered by Diego's run.
+- **The deployed app itself:** sign-in (IAP), the BigQuery store, Cloud Run speed. Done on 12-03 (section above),
+  under Emilio's sign-in. Diego's run still covers the shared tablet account.
 - **Buttons that only work in a browser on Create pick:** Pick partial, Leave off, name following the destination.
   Their server side was tested by posting the same fields.
 - **Two tablets or two creators acting at once.**

@@ -24,6 +24,13 @@ don't need an entry.
 
 
 
+
+## 2026-12-03 - Picking test app: test banner
+
+### Added
+- The test app shows a striped banner under the navigation bar on every screen (tablet included): "THIS IS A TEST
+  ENVIRONMENT CONNECTED TO PLEX TEST", practice picks only, with a link to the production app (`PICK_PROD_URL`).
+  Not shown on production. Test `test_test_app_shows_the_test_banner_on_every_screen` (42 pass).
 ## 2026-12-03 - Picking: a test app and a production app, one build
 
 ### Added

@@ -48,6 +48,8 @@ IAP_REQUIRED = os.environ.get("PICK_IAP_REQUIRED") == "1"
 RECENT_DAYS = int(os.environ.get("PICK_RECENT_DAYS", "5"))
 MORE_UNITS = int(os.environ.get("PICK_MORE_UNITS", "40"))
 LIVE_TTL = int(os.environ.get("PICK_LIVE_TTL", "60"))          # containers: "under a minute old"
+# The production app's address, linked from the test app's banner (docs/PICKING_TRACKER.md "Two apps").
+PROD_URL = os.environ.get("PICK_PROD_URL", "https://picking-app-prod-651304971296.us-central1.run.app")
 COPY_DATASET = os.environ.get("PICK_COPY_DATASET", "PlexProd" if ENV == "prod" else "PlexTest")
 # Approved creators come from config (admin screen). These may always act, so the list can be started.
 BOOTSTRAP = {e.strip().lower() for e in os.environ.get(
@@ -470,7 +472,7 @@ def warming() -> bool:
 def common():
     return {"env": ENV, "user": who(), "csrf": csrf_token(), "areas": tracker.AREAS, "priorities": tracker.PRIORITIES,
             "version": store.version, "creator": is_creator(), "reasons": tracker.PROBLEM_REASONS,
-            "warming": warming(), "copy_at": safe(copy_refreshed, None)}
+            "warming": warming(), "copy_at": safe(copy_refreshed, None), "prod_url": PROD_URL}
 
 
 def due_label(p: dict) -> str:

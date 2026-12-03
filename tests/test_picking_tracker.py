@@ -620,3 +620,15 @@ def test_void_also_undoes_admin_config():
             "data": {"event_ids": ["b"]}}]
     assert tracker.fold_config(tracker.active(evs))["creator"]["x@y"]["active"] is True
     assert tracker.fold_config(evs)["creator"]["x@y"]["active"] is False
+
+
+def test_test_app_shows_the_test_banner_on_every_screen(client):
+    # 12-03 (Emilio): "THIS IS A TEST ENVIRONMENT CONNECTED TO PLEX TEST", below the navigation bar; not on production.
+    for url in ("/", "/tablet", "/recent", "/new?job=897"):
+        h = client.get(url).get_data(as_text=True)
+        assert "THIS IS A TEST ENVIRONMENT CONNECTED TO PLEX TEST" in h and "picking-app-prod" in h, url
+    client.mod.ENV = "prod"
+    try:
+        assert "THIS IS A TEST ENVIRONMENT" not in client.get("/").get_data(as_text=True)
+    finally:
+        client.mod.ENV = "test"

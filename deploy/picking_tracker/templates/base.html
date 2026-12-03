@@ -41,6 +41,14 @@ textarea{height:auto;padding:8px 12px}label.f{display:flex;flex-direction:column
 #stale{display:none;position:fixed;bottom:16px;left:50%;transform:translateX(-50%);z-index:9;box-shadow:0 4px 14px rgba(0,0,0,.2)}
 #cached{display:none;position:sticky;top:0;z-index:13;padding:10px 16px;background:var(--warn-bg);color:var(--warn-ink);border-bottom:1px solid var(--warn);font-weight:600;text-align:center}
 body[data-cached] #cached{display:block}body[data-cached] header.top,body[data-cached] main{opacity:.55;filter:grayscale(.4)}
+/* Test app banner (12-03): unmistakable on every screen, below the navigation bar. */
+.testenv{display:flex;align-items:center;justify-content:center;gap:10px 18px;flex-wrap:wrap;padding:10px 24px;
+  background:repeating-linear-gradient(135deg,#FFD24D 0 18px,#FFC21A 18px 36px);color:#2B2100;border-bottom:3px solid #B88600;
+  text-align:center}
+.testenv strong{font-size:15px;font-weight:800;letter-spacing:.06em}
+.testenv span{font-size:13px;font-weight:500}.testenv a{color:#2B2100;font-weight:700;text-decoration:underline}
+.testenv .dot{width:10px;height:10px;border-radius:50%;background:#B3261E;box-shadow:0 0 0 3px rgba(179,38,30,.25);flex:none}
+@media (max-width:800px){.testenv{padding:10px 16px}.testenv strong{font-size:13px}}
 #progress{position:fixed;top:0;left:0;height:3px;width:0;background:var(--accent);z-index:11;transition:width 8s cubic-bezier(.1,.7,.3,1),opacity .3s;opacity:0}
 #progress.on{width:85%;opacity:1}
 #toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);z-index:12;max-width:min(560px,calc(100vw - 32px));display:none;
@@ -65,6 +73,8 @@ body[data-cached] #cached{display:block}body[data-cached] header.top,body[data-c
 <span class="src" title="Jobs, BOMs, containers and lots are read live from Plex (cached 1 minute). Location groups, job sets and workcenter groups come from our copy of Plex, refreshed every morning."><b>Live from Plex</b><span>Copy refreshed {{ copy_at|mt if copy_at else 'unknown' }}</span></span><span class="muted">{{ user }}</span>
 {% if creator %}<a class="btn" href="{{ url_for('new_pick') }}">+ New pick</a>{% endif %}</div></header>
 {% endblock %}
+{% if env != 'prod' %}<div class="testenv" role="note"><i class="dot" aria-hidden="true"></i><strong>THIS IS A TEST ENVIRONMENT CONNECTED TO PLEX TEST</strong>
+<span>Picks made here are practice: nothing is real stock or a real pick.{% if prod_url %} For the floor, use <a href="{{ prod_url }}">the production app</a>.{% endif %}</span></div>{% endif %}
 <main id="main">{% with msgs = get_flashed_messages(with_categories=true) %}{% for c, m in msgs %}<div class="flash {{ c }}">{{ m }}</div>{% endfor %}{% endwith %}
 {% block body %}{% endblock %}</main>
 <button id="stale" type="button" onclick="location.reload()">Updated on another screen · tap to refresh</button>

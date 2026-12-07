@@ -85,7 +85,8 @@ class PlexApi:
         for attempt in range(3):
             try:
                 with _PARALLEL:
-                    r = self._session().get(self.base + path, timeout=120)
+                    # PLEX_API_TIMEOUT: the picking tracker sets 20 s (12-07) so a hung Plex answers inside the page's time
+                    r = self._session().get(self.base + path, timeout=float(os.environ.get("PLEX_API_TIMEOUT", "120")))
                 if r.status_code == 404:
                     return None
                 if r.status_code < 500:

@@ -37,6 +37,9 @@ from flask import Flask, abort, flash, has_request_context, redirect, render_tem
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+# Connection fail-safe (12-07): a Plex read gives up after 20 s (3 tries, under a minute in all), so a hung Plex shows
+# "Plex is not answering" instead of a blank page that Cloud Run cuts at 120 s.
+os.environ.setdefault("PLEX_API_TIMEOUT", "20")
 sys.path.append(str(HERE.parent / "picking_app"))   # the read-only REST client, shared with the old app (after HERE)
 import tracker  # noqa: E402
 from plex_api import PlexApi  # noqa: E402
@@ -189,6 +192,33 @@ def _back() -> str:
     """Where to send someone back to: the page they came from (same site only), else the board."""
     ref = request.referrer or ""
     return ref if ref.startswith(request.host_url) else url_for("board")
+
+
+def _plex_down(e) -> bool:
+    try:
+        import requests
+        return isinstance(e, requests.RequestException)
+    except ImportError:
+        return False
+
+
+@app.errorhandler(Exception)
+def _any_error(e):
+    """Plex unreachable or another unexpected error: a page that says so, never a bare server error (12-07)."""
+    from werkzeug.exceptions import HTTPException
+    if isinstance(e, HTTPException):
+        return _error_page(e)
+    app.logger.error("unhandled on %s: %r", request.path, e)
+    if _plex_down(e):
+        msg = ("Plex is not answering right now (it may be slow or down). Nothing was lost: what you ticked is saved. "
+               "Try again in a minute.")
+        if request.headers.get("X-CSRF-Token") is not None:
+            return {"ok": False, "error": "Not saved: Plex is not answering. It retries with your next tick."}, 503
+        try:
+            return render_template("error.html", code=503, msg=msg, back=_back()), 503
+        except Exception:  # noqa: BLE001
+            return msg, 503
+    return _error_page(e)
 
 
 @app.errorhandler(400)

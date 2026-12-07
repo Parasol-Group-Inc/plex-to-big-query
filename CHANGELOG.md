@@ -30,6 +30,20 @@ don't need an entry.
 
 
 
+
+## 2026-12-07 - Picking app: connection fail-safes
+
+### Added
+- **Lost connection on the tablet:**
+  - a red bar shows at once;
+  - forms are held with "not sent, press it again" instead of the browser's error page;
+  - an unsaved tick is re-sent every 10 s and when the network returns;
+  - leaving the page with an unsaved tick asks first.
+- **Plex slow or down:** a Plex read gives up after 20 s (`PLEX_API_TIMEOUT`; it was 120 s per try, with 3 tries,
+  past Cloud Run's 120 s cut). Pages and tick saves say "Plex is not answering ... Nothing was lost" (503), not a
+  bare error.
+- The table "Connection fail-safes" in docs/PICKING_TRACKER.md lists every layer. Checked in WebKit offline/online.
+  53 tests pass (1 new); test_picking_app 35 pass.
 ## 2026-12-07 - Picking test app: picks by job set (Blending / Pre-Weigh)
 
 ### Added

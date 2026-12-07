@@ -1,0 +1,10 @@
+{% extends "base.html" %}{% block title %}{{ 'Not found' if code == 404 else 'Something went wrong' }} · Vox Picking{% endblock %}{% block poll %}off{% endblock %}
+{% block body %}
+<section class="card pad" style="max-width:640px;display:flex;flex-direction:column;gap:14px">
+  <div style="font-size:22px;font-weight:700">{{ 'Not found' if code == 404 else ('Not allowed' if code == 403 else 'That did not work') }}</div>
+  <div>{{ msg }}</div>
+  <div class="row"><a class="btn" href="{{ back }}">Go back</a><a class="btn ghost" href="{{ url_for('board') }}">Pick board</a>
+    <a class="btn ghost" href="{{ url_for('tablet') }}">Picker view</a></div>
+  <div class="muted small">Error {{ code }}</div>
+</section>
+{% endblock %}

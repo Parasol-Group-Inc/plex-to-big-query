@@ -27,6 +27,28 @@ don't need an entry.
 
 
 
+
+## 2026-12-07 - Picking app: a double tap saves once; friendly errors; dark-mode contrast
+
+### Fixed
+- **A double tap saved twice** (audit with a Sonnet and a Haiku reviewer, reproduced on a local copy). Three taps on
+  Create pick made three picks, and two devices marking a line done at once wrote two events. Fixes:
+  - every POST form now sends a one-time token that the server keeps, and its buttons are disabled until the page
+    answers;
+  - checks for done, reopen, take, cancel and reopen run under the store's write lock (`store.add(guard=)`, `Refused`).
+
+  Verified: 4 simultaneous taps gave 1 pick, and 3 devices at once gave 1 done. Production had no duplicates (the
+  12-07 near-pairs were deliberate splits).
+- **Errors:**
+  - 400, 403, 404 and 500 show a page with a way back (they were bare server pages);
+  - a failed save no longer shows the raw database error;
+  - a tick save that gets a sign-in or error page says so, with a reload link;
+  - New pick keeps Create pick off while a line is re-read, and says so if Plex does not answer;
+  - a stuck submit gives up after 25 s with a "check before retrying" message;
+  - the iPad home-screen icon requests (the only errors in production) answer 204.
+- **Dark mode:** white text on buttons was 2.4:1 (accent) and 2.5:1 (green); it is now 5:1 or more. On phones, the
+  Admin page no longer scrolls sideways, and New pick inputs fit.
+- 50 tests pass (3 new).
 ## 2026-12-07 - Picking app: 201-204 locations back in; full iPad and workflow pass
 
 ### Fixed

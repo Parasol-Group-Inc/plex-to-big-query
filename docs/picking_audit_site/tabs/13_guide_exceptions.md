@@ -38,6 +38,16 @@ What the app does when a pick does not go the plain way. Each row comes from you
 | Container not where Plex says, wrong quantity, damaged | Report a problem; it shows in red on the board ✓. Since 12-07 the picker's own line shows it too |
 | The tablet is left idle 5 minutes | Back to Who's picking |
 
+## Pressed twice, slow or failed
+
+| Situation | What the app does |
+|---|---|
+| A button is pressed twice, or a form is sent again | Saved once. The second press shows "Already saved: that button was pressed twice, so it was saved once." (12-07) |
+| Two tablets mark the same line done at the same moment | One is saved; the other gets "Already marked done." (12-07) |
+| Nothing answers for 25 seconds | The buttons come back, and a message says to check whether it was saved before trying again (12-07) |
+| A tick cannot be saved (sign-in expired, app error) | A red message with a reload link. The tick is not shown as saved (12-07) |
+| A page or pick does not exist, or a form was open too long | A page that says so, with Go back and Pick board buttons (12-07) |
+
 ## After a pick
 
 | Situation | What the app does |

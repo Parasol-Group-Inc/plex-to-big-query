@@ -103,14 +103,17 @@
     var q=new URLSearchParams({job:'{{ job.jobNumber }}',i:i,need:tr.querySelector('[name=need_'+i+']').value});
     q.set('lockmode_'+i,mode);q.set('lot_'+i,tr.querySelector('[data-lot]').value);q.set('exp_'+i,tr.querySelector('[data-exp]').value);
     tr.querySelector('[data-describe]').textContent='Reading live from Plex…';
-    fetch('{{ url_for("new_line") }}?'+q,{credentials:'same-origin'}).then(function(r){return r.json()}).then(function(r){
+    tr.dataset.busy='1';gate();   // 12-07 audit: Create pick stays off while a line is re-read (it could save the old plan)
+    fetch('{{ url_for("new_line") }}?'+q,{credentials:'same-origin'}).then(function(r){var ct=r.headers.get('content-type')||'';if(ct.indexOf('json')<0)throw r;return r.json()}).then(function(r){
+      tr.dataset.busy='';gate();
       if(!r.ok){tr.querySelector('[data-describe]').textContent=r.error;return;}
       tr.querySelector('[data-describe]').textContent=r.describe+(r.mismatch?'':' = '+r.planned);
       tr.querySelector('[data-lots]').textContent=r.lots?'Lot '+r.lots:'';tr.querySelector('[data-eligible]').textContent=r.eligible;
       tr.querySelector('[data-check]').innerHTML=r.covered?'<span class="pill s-Done">Covered'+(r.over?' · '+r.over+' over':'')+'</span>':'<span class="pill s-short">Short '+r.gap+'</span>';
       tr.querySelector('[data-notes]').innerHTML=(r.lot_count>=3?'<span class="pill s-short">Uses '+r.lot_count+' lots</span> ':'')+(r.no_lot?'<span class="muted">No lot on '+r.no_lot+': expiry not checked</span>':'');
       tr.dataset.short=r.covered?'0':'1';tr.dataset.checkHtml='';leftOff(tr);gate();
-    });
+    }).catch(function(){tr.dataset.busy='';tr.dataset.failed='1';gate();
+      tr.querySelector('[data-describe]').textContent='Plex did not answer, or the sign-in expired. Reload the page before creating the pick.';});
   })});
   // 12-03 decision 5: a short line needs Pick partial or Leave off before the pick can be created.
   function row(i){return f.querySelector('tr[data-line="'+i+'"]');}
@@ -124,7 +127,8 @@
     var undecided=tr.dataset.short==='1'&&!tr.querySelector('[data-choice]').value;
     cell.innerHTML=(cb.checked||undecided)?tr.dataset.checkHtml:'<span class="pill s-Not-started">Left off</span>';}
   function gate(){if(!f.querySelector('tr[data-line]'))return;var open=[].some.call(f.querySelectorAll('tr[data-short="1"]'),function(tr){return !tr.querySelector('[data-choice]').value;});
-    document.getElementById('create').disabled=open;document.getElementById('undecided').style.display=open?'inline':'none';}
+    var busy=!!f.querySelector('tr[data-busy="1"],tr[data-failed="1"]');
+    document.getElementById('create').disabled=open||busy;document.getElementById('undecided').style.display=open?'inline':'none';}
   f.addEventListener('click',function(e){var b=e.target.closest('[data-partial],[data-leaveoff]');if(!b)return;
     choose(b.dataset.partial||b.dataset.leaveoff,b.dataset.partial?'partial':'off');});
   f.querySelectorAll('tr[data-line] input[type=checkbox]').forEach(function(cb){cb.addEventListener('change',function(){

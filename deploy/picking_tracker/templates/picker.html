@@ -155,13 +155,17 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);co
       p.checked=on===ks.length&&on>0;p.indeterminate=on>0&&on<ks.length;
       var tk=u.querySelector('[data-take]');if(tk)tk.textContent=(on>0&&on<ks.length)?'take '+on+' of ':''});
   }
+  var seq=0;   // only the newest save updates "Saved" (12-07 audit: an older answer could arrive last)
   function save(){
     clearTimeout(t);t=setTimeout(function(){
       var fd=new FormData();f.querySelectorAll('input[name=serial]:checked').forEach(function(c){fd.append('serial',c.value)});fd.append('picker','{{ pp.id }}');
-      var s=document.getElementById('saved');s.textContent='Saving…';
+      var s=document.getElementById('saved'),my=++seq;s.className='muted small grow';s.textContent='Saving…';
       fetch('{{ url_for("select", pid=p.id, n=n) }}',{method:'POST',body:fd,credentials:'same-origin',headers:{'X-CSRF-Token':'{{ csrf }}'}})
-        .then(function(r){return r.json()}).then(function(d){s.className=d.ok?'muted small grow':'flash error grow';if(d.ok){window.__v=d.v;s.textContent='Saved'}else{s.textContent=d.error}})
-        .catch(function(){s.className='flash error grow';s.textContent='Not saved: no connection. It saves with the next tick.'});
+        .then(function(r){var ct=r.headers.get('content-type')||'';if(ct.indexOf('json')<0)throw new Error('signin');return r.json()})
+        .then(function(d){if(my!==seq)return;s.className=d.ok?'muted small grow':'flash error grow';if(d.ok){window.__v=d.v;s.textContent='Saved'}else{s.textContent=d.error}})
+        .catch(function(err){if(my!==seq)return;s.className='flash error grow';
+          // 12-07 audit: a sign-in page or a server error page is not JSON; it read as "no connection" and the tick looked saved
+          s.innerHTML=err&&err.message==='signin'?'Not saved: the sign-in expired or the app had an error. <a href="" style="text-decoration:underline">Reload the page</a> and tick again.':'Not saved: no connection. It saves with the next tick.';});
     },400);
   }
   f.addEventListener('change',function(e){

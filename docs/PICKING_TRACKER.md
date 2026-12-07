@@ -21,6 +21,35 @@ https://claude.ai/artifact/CXF6aCCJk1SvDgwxSPzi3Z (questions, findings, videos w
 and a knowledge base of the rules and exceptions), built from [picking_audit_site/](picking_audit_site/README.md). Branch
 `dev-picking-tracker`, folder `ptbq-picking-tracker`.
 
+## Pressed twice, errors and loaders (since 2026-12-07)
+
+A UI/UX audit on 12-07 (one Sonnet and one Haiku reviewer, checked against the code and reproduced on a local copy)
+found that a double tap saved twice. Three taps on Create pick made three picks. Two devices marking the same line done
+at once wrote two `item_done` events, because the "already done" check ran before the write lock. Production had no
+such duplicates yet: the two near-pairs on 12-07 (jobs 4966 and 170) were deliberate splits.
+
+- **One-time form token.** Every POST form gets a token on its first submit (base.html), and its buttons are disabled
+  until the page answers. The server keeps the tokens for 6 hours. A token seen before is not saved again; the user sees
+  "Already saved: that button was pressed twice, so it was saved once." Verified on a local copy: 4 taps at once gave
+  1 pick.
+- **Checks under the lock.** `store.add(..., guard=)` runs its check on the state at the moment of the write, under the
+  lock, and raises `Refused` (nothing written). It is used by item done, item reopen, take, cancel and reopen.
+  Verified: 3 devices at once gave 1 done.
+- **Loaders.** A submit that gets no answer in 25 s turns its buttons back on, and the toast says to check whether it
+  was saved before trying again.
+- **Re-reading a material on New pick.** Changing a lot or the need re-reads that line. Create pick is off until the
+  re-read answers. If Plex does not answer, the line says to reload.
+- **Errors.**
+  - 400 (expired form), 403, 404 and 500 show a page with Go back / Pick board / Picker view. They used to be bare
+    server pages.
+  - A save that fails says "the app could not reach its database", not the raw error. The log line that the alert
+    watches is unchanged.
+  - A tick save that gets a sign-in page or an error page back says so, with a reload link. It used to read as "no
+    connection" while the box stayed ticked.
+- **iPad home-screen icons.** `/apple-touch-icon*.png` answer 204. They were the only errors in production logs.
+- **Dark mode.** Buttons use darker fills: white on the light accent was 2.4:1, now 5:1 or more.
+- **Phones.** The Admin page no longer scrolls sideways.
+
 ## Waking up and loading (since 2026-12-03)
 
 Cloud Run scales `picking-app` to zero, so the first visit after a quiet spell starts a new process: 12-03 measured

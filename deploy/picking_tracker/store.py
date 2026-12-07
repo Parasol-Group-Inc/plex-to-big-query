@@ -27,6 +27,10 @@ import tracker
 TABLE = os.environ.get("PICK_EVENTS_TABLE", "voxdatalake.PlexOps.pick_events")
 
 
+
+class Refused(Exception):
+    """A change refused because the pick changed first (pressed twice, or two devices at once). Nothing was written."""
+
 class Store:
     def __init__(self, env: str, path: str | None = None, client=None):
         self.env = env
@@ -96,14 +100,20 @@ class Store:
         return {**r, "data": json.loads(d) if isinstance(d, str) and d else (d or {})}
 
     def add(self, pick_id: str, kind: str, data: dict | None = None, actor: str | None = None,
-            picker: str | None = None, item: int | None = None) -> dict:
-        """Write one event, then apply it. Raises when the write fails (nothing applied)."""
+            picker: str | None = None, item: int | None = None, guard=None) -> dict:
+        """Write one event, then apply it. Raises when the write fails (nothing applied).
+
+        `guard(pick)` runs under the write lock, on the state just before this event, and returns a refusal message or
+        None (12-07 audit: "already done" was checked outside the lock, so two taps at once wrote two item_done
+        events). A refusal raises Refused and writes nothing."""
         self.load()
         row = {"event_id": uuid.uuid4().hex, "event_at": dt.datetime.now(dt.timezone.utc).isoformat(),
                "env": self.env, "pick_id": pick_id, "kind": kind, "actor": actor, "picker": picker, "item": item,
                "data": json.dumps(data or {}, default=str, separators=(",", ":")),
                "revision": os.environ.get("K_REVISION")}
         with self.lock:
+            if guard is not None and (msg := guard(self.picks.get(pick_id))):
+                raise Refused(msg)
             t = time.time()
             self._write(row)
             self.timings = (self.timings + [(time.time() - t) * 1000])[-200:]

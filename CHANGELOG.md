@@ -29,6 +29,14 @@ don't need an entry.
 
 
 
+
+## 2026-12-07 - Picking test app: picks by job set (Blending / Pre-Weigh)
+
+### Added
+- **One pick per job set** (Jennilyn, 12-07; test app only, `PICK_JOBSET`, off in production). New pick takes a job set
+  number and makes one pick with a line per member job's material, each with its job number. Closed jobs are left out,
+  and one container is never suggested on two lines. Plex TEST, set 595: 17 jobs, 17 lines, 208 containers,
+  0 duplicates, about 7 s. 52 tests pass (1 new, including that production has it off).
 ## 2026-12-07 - Picking app: Quality Released Staging picked from; safeguards from the first day of real use
 
 ### Changed

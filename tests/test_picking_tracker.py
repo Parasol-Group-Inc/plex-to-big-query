@@ -212,7 +212,7 @@ class FakeApi:
 
     def get(self, path, **params):
         if path == "/scheduling/v1/jobs":
-            return [self.JOB, self.DONE_JOB]
+            return [self.JOB, self.DONE_JOB] + getattr(self, "extra_jobs", [])
         if path.endswith("/operations"):
             return [{"operationCode": "Bottling", "workcenterCode": "Bottling 6"}]
         if path == "/engineering/v1/boms":
@@ -763,3 +763,36 @@ def test_usage_1207_lists_show_job_and_material_and_risky_taps_confirm(client):
     client.post(f"/picks/{pid}/items/0/done", data={"csrf": tok, "serial": ["b1", "b2", "b3"], "picker": "e-marian"})
     h = client.get(f"/tablet/e-marian?pick={pid}&item=0").get_data(as_text=True)
     assert 'data-confirm="Tap again to reopen"' in h
+
+
+
+def test_jobset_1207_one_pick_for_a_whole_job_set_test_app_only(client, monkeypatch):
+    # 12-07 (Jennilyn): Blending / Pre-Weigh picks by job set. One pick, a line per member job, each with its job number;
+    # one material needed by two jobs never gets the same container twice. TEST app only (JOBSET_PICKS).
+    f = client.fake
+    f.extra_jobs = [{**f.JOB, "id": f"j-{n}", "jobNumber": n, "quantity": 40.0} for n in ("901", "902")] + \
+                   [{**f.JOB, "id": "j-903", "jobNumber": "903", "jobStatus": "Completed"}]
+    client.mod._cache.clear()
+    monkeypatch.setattr(client.mod, "set_info", lambda no: {"set_no": no, "descr": "BLEND | Night Time Fat Burn", "due": None,
+                                                             "jobs": ["901", "902", "903"]} if no == "595" else None)
+    h = client.get("/new?set=595").get_data(as_text=True)
+    assert "Job set 595" in h and "2 open jobs" in h and "1 closed left out" in h and 'name="set_no" value="595"' in h
+    assert "Job 901" in h and "Job 902" in h
+    tok = token(client, "/new?set=595")
+    data = {"csrf": tok, "set_no": "595", "name": "NTFB / Bottling 6 / set 595", "area": "Bottling", "dest": "Bottling 6"}
+    for i in range(6):
+        data[f"include_{i}"] = "1"
+        data[f"short_{i}"] = "partial"
+    client.post("/picks", data=data, follow_redirects=True)
+    (pid, p), = client.mod.store.picks.items()
+    assert p["set_no"] == "595" and p["set_jobs"] == ["901", "902"] and len(p["items"]) == 6
+    assert [i["job_no"] for i in p["items"]] == ["901", "901", "901", "902", "902", "902"]
+    bottles = [set(i["plan"]) for i in p["items"] if i["part_id"] == "bottle"]
+    assert bottles[0] and bottles[1] and not (bottles[0] & bottles[1])          # never the same container twice
+    assert "Job set 595 · 2 jobs · 6 materials" in client.get("/").get_data(as_text=True)
+    r = client.get("/new/line?set=595&i=3&need=40").get_json()
+    assert r["ok"]
+    # production: switched off
+    monkeypatch.setattr(client.mod, "JOBSET_PICKS", False)
+    h = client.get("/new?set=595").get_data(as_text=True)
+    assert 'name="set"' not in h and "Job set 595" not in h

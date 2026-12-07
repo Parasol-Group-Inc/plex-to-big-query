@@ -21,6 +21,29 @@ https://claude.ai/artifact/CXF6aCCJk1SvDgwxSPzi3Z (questions, findings, videos w
 and a knowledge base of the rules and exceptions), built from [picking_audit_site/](picking_audit_site/README.md). Branch
 `dev-picking-tracker`, folder `ptbq-picking-tracker`.
 
+## Picks by job set (TEST app only, since 2026-12-07)
+
+Jennilyn (12-07): the team wants Blending / Pre-Weigh picks made by job set instead of one pick per job. On 12-07 they
+made 17 production picks for job set 595, one per Pre-Weigh job (2691-2707, one ingredient each).
+- **Making one:** New pick has a "Job set" field next to Job number. The set's member jobs come from our copy
+  (`raw_Part_v_Job_Set`, `raw_Part_v_Job_Set_Member`, refreshed every morning). Each open job's BOM is read live from
+  Plex, and closed jobs are left out and counted. The pick holds one line per BOM line of every member job, and each
+  line keeps its `job_no`.
+- **One container, one line.** When two jobs need the same material, later lines skip what earlier lines planned
+  ("on another line of this pick"). Checked on Plex TEST with set 595: 17 lines, 208 containers, 0 duplicates; the page
+  reads in about 7 s.
+- **Shown where it matters:**
+  - every line on New pick, the pick page and the picker view shows its job;
+  - lists say "Job set 595 · 17 jobs · 17 materials";
+  - Recently picked shows the line's own job.
+- **Stored as:**
+  - the create event has `job_no` = "set 595", `set_no`, `set_jobs`, and `job_no` / `job_id` on every item;
+  - `PlexOps.picks_done` still reads the pick-level `job_no`.
+- **Switch:** `PICK_JOBSET` is on by default in test and off in prod (`app.JOBSET_PICKS`). To turn it on in
+  production after the team approves, set `PICK_JOBSET=1` on picking-app-prod or change the default.
+- **Open:** the default destination for Pre-Weigh jobs is still empty ("?"), for single jobs too; the team chose
+  Pre-Weigh Staging by hand.
+
 ## First day of real use (2026-12-07) and the safeguards it led to
 
 Production events on 12-07 (`PlexOps.pick_events`, env prod): 22 creates (Isabel, Diego, Alan), 151 tick saves (Gary 66,

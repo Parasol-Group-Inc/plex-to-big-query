@@ -44,7 +44,7 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);co
 <section class="grow" style="display:flex;flex-direction:column;gap:16px;min-width:0">
   <div class="row" style="justify-content:space-between;align-items:flex-start">
     <div><div style="font-size:24px;font-weight:700">{{ p.name }}</div>
-      <div class="muted" style="margin-top:4px">Move everything to <strong style="color:var(--ink)">{{ p.dest or '(no destination: ask)' }}</strong> in Plex on the handheld · {{ p.priority or 'Normal' }}{{ ' · needed ' ~ p.due if p.due }} · job {{ p.job_no }}</div>
+      <div class="muted" style="margin-top:4px">Move everything to <strong style="color:var(--ink)">{{ p.dest or '(no destination: ask)' }}</strong> in Plex on the handheld · {{ p.priority or 'Normal' }}{{ ' · needed ' ~ p.due if p.due }} · {{ 'job set ' ~ p.set_no ~ ' (' ~ (p.set_jobs or [])|length ~ ' jobs)' if p.set_no else 'job ' ~ p.job_no }}</div>
       {% if p.note %}<div style="margin-top:6px"><b>Note:</b> {{ p.note }}</div>{% endif %}</div>
     <span class="pill s-{{ p.status|replace(' ','-') }}">{{ p.status }}</span>
   </div>
@@ -60,7 +60,7 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);co
   <section class="card pad" style="display:flex;flex-direction:column;gap:12px">
     <div class="row" style="justify-content:space-between;align-items:baseline">
       <div><div style="font-size:22px;font-weight:700">Pick up {{ item.need|q }} {{ item.uom }}</div>
-        <div class="muted">{{ item.part_no }} · {{ item.part_name }} · {{ lock_label }}</div></div>
+        <div class="muted">{{ item.part_no }} · {{ item.part_name }}{{ ' · job ' ~ item.job_no if p.set_no and item.job_no }} · {{ lock_label }}</div></div>
       <div style="text-align:right"><div style="font-size:22px;font-weight:700" id="tot">{{ selected_qty|q }} selected</div><div class="muted" style="font-size:14px" id="totsub"></div></div>
     </div>
     <div class="bar" style="height:10px"><div id="totbar" style="height:10px"></div></div>

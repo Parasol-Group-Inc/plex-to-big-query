@@ -3,7 +3,7 @@
 <div class="row" style="justify-content:space-between">
   <div><a href="{{ url_for('board') }}" class="muted b">← Pick board</a>
     <h1 style="margin:6px 0 2px;font-size:24px">{{ p.name }}</h1>
-    <div class="muted">Job {{ p.job_no }}{{ ' · set ' ~ p.job_set if p.job_set }} · {{ p.part_no }} {{ p.part_made or '' }} · {{ p.job_qty|q }} · to {{ p.dest or '—' }} · {{ p.picker_name or 'unassigned' }}
+    <div class="muted">{% if p.set_no %}Job set {{ p.set_no }} · jobs {{ (p.set_jobs or [])|join(', ') }}{% else %}Job {{ p.job_no }}{{ ' · set ' ~ p.job_set if p.job_set }} · {{ p.part_no }} {{ p.part_made or '' }} · {{ p.job_qty|q }}{% endif %} · to {{ p.dest or '—' }} · {{ p.picker_name or 'unassigned' }}
       · made by {{ p.created_by }} {{ p.created_at|mt }}{% if p.due %} · needed {{ p.due }}{% endif %}</div></div>
   <div class="row"><span class="pill p-{{ p.priority or 'Normal' }}">{{ p.priority or 'Normal' }}</span>
     {% if p.short and p.status != 'Cancelled' %}<span class="pill s-short">{{ p.status }} · short</span>{% else %}<span class="pill s-{{ p.status|replace(' ','-') }}">{{ p.status }}</span>{% endif %}</div>
@@ -42,7 +42,7 @@
   <table><thead><tr><th>Material</th><th class="n">Need</th><th>State</th><th>Containers (by pallet)</th><th></th></tr></thead><tbody>
   {% for it in p['items'] %}
   <tr>
-    <td><div class="b">{{ it.part_no }}</div><div class="muted small">{{ it.part_name }}</div>
+    <td><div class="b">{{ it.part_no }}</div><div class="muted small">{{ it.part_name }}</div>{% if p.set_no and it.job_no %}<div class="small b">Job {{ it.job_no }}</div>{% endif %}
       {% if it.lock and (it.lock.lot or it.lock.exp_on_or_after) %}<div class="small">Lock: {{ 'lot ' ~ it.lock.lot if it.lock.lot else 'expiring on/after ' ~ it.lock.exp_on_or_after }}</div>{% endif %}</td>
     <td class="n">{{ it.need|q }} <span class="muted small">{{ it.uom }}</span><div class="muted small">{{ it.eligible_qty|q }} eligible at creation</div>
       {% if it.approved_short %}<div class="small" style="color:var(--warn-ink)">Approved short ({{ it.available_qty|q }} available) by {{ it.approved_by }}</div>{% endif %}

@@ -156,16 +156,22 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);co
       var tk=u.querySelector('[data-take]');if(tk)tk.textContent=(on>0&&on<ks.length)?'take '+on+' of ':''});
   }
   var seq=0;   // only the newest save updates "Saved" (12-07 audit: an older answer could arrive last)
+  // Connection fail-safe (12-07): a tick that could not be saved is re-sent every 10 s and when the network is back,
+  // and leaving the page while one is unsaved asks first.
+  var unsaved=false;
+  setInterval(function(){if(unsaved&&navigator.onLine!==false)save();},10000);
+  window.addEventListener('online',function(){if(unsaved)save();});
+  window.addEventListener('beforeunload',function(e){if(unsaved&&!f.dataset.sent){e.preventDefault();e.returnValue='';}});
   function save(){
-    clearTimeout(t);t=setTimeout(function(){
+    unsaved=true;clearTimeout(t);t=setTimeout(function(){
       var fd=new FormData();f.querySelectorAll('input[name=serial]:checked').forEach(function(c){fd.append('serial',c.value)});fd.append('picker','{{ pp.id }}');
       var s=document.getElementById('saved'),my=++seq;s.className='muted small grow';s.textContent='Saving…';
       fetch('{{ url_for("select", pid=p.id, n=n) }}',{method:'POST',body:fd,credentials:'same-origin',headers:{'X-CSRF-Token':'{{ csrf }}'}})
         .then(function(r){var ct=r.headers.get('content-type')||'';if(ct.indexOf('json')<0)throw new Error('signin');return r.json()})
-        .then(function(d){if(my!==seq)return;s.className=d.ok?'muted small grow':'flash error grow';if(d.ok){window.__v=d.v;s.textContent='Saved'}else{s.textContent=d.error}})
-        .catch(function(err){if(my!==seq)return;s.className='flash error grow';
+        .then(function(d){if(my!==seq)return;s.className=d.ok?'muted small grow':'flash error grow';if(d.ok){unsaved=false;window.__v=d.v;s.textContent='Saved'}else{s.textContent=d.error}})
+        .catch(function(err){if(my!==seq)return;s.className='flash error grow';unsaved=!(err&&err.message==='signin');
           // 12-07 audit: a sign-in page or a server error page is not JSON; it read as "no connection" and the tick looked saved
-          s.innerHTML=err&&err.message==='signin'?'Not saved: the sign-in expired or the app had an error. <a href="" style="text-decoration:underline">Reload the page</a> and tick again.':'Not saved: no connection. It saves with the next tick.';});
+          s.innerHTML=err&&err.message==='signin'?'Not saved: the sign-in expired or the app had an error. <a href="" style="text-decoration:underline">Reload the page</a> and tick again.':'Not saved: no connection. Trying again every 10 s; it also goes with Mark done.';});
     },400);
   }
   f.addEventListener('change',function(e){

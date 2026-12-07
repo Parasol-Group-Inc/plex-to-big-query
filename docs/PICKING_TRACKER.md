@@ -21,6 +21,27 @@ https://claude.ai/artifact/CXF6aCCJk1SvDgwxSPzi3Z (questions, findings, videos w
 and a knowledge base of the rules and exceptions), built from [picking_audit_site/](picking_audit_site/README.md). Branch
 `dev-picking-tracker`, folder `ptbq-picking-tracker`.
 
+## Connection fail-safes (summary, 2026-12-07)
+
+These are simple fail-safes, not an offline mode: nothing is queued or merged later. They do three things: nothing is
+saved twice, nothing looks saved when it is not, and nobody loses the screen.
+
+| What fails | What happens |
+|---|---|
+| The tablet loses its network | A red bar at once: "No connection. Nothing can be saved until it is back". Forms are held, with "not sent, press it again", instead of the browser's error page (which lost the screen). Back online: the bar goes |
+| A tick cannot be saved | "Not saved", re-sent every 10 s and when the network returns. The ticks also go with Mark done, which posts them. Leaving the page with an unsaved tick asks first |
+| A button pressed twice, or a retry after a drop | Saved once (one-time form token; checks under the write lock) |
+| A page answers nothing for 25 s | The buttons come back, with "check whether it was saved before you try again" |
+| The app is asleep or starting (Cloud Run) | The list screens show their last copy, greyed and not clickable, and reload when the app answers (sw.js). Shift hours keep production running on weekdays 5:30 AM-3:30 PM |
+| The app cannot be reached at all | After two 10 s checks fail: "Can't reach the app. Retrying every 10 s"; then "Back online" |
+| Plex slow or down | A Plex read gives up after 20 s (`PLEX_API_TIMEOUT`, 3 tries, under a minute). The page says "Plex is not answering ... Nothing was lost". A tick save gets the same message and is retried |
+| BigQuery write fails | Nothing changes in the app ("Not saved: ... try again"). The write-failure alert emails Emilio |
+| The app restarts | It re-reads every event from BigQuery (state is the event log); a void / restore and a restart undo creator mistakes (`scripts/picking_admin.py`) |
+| Data loss | Daily snapshot of `pick_events`, BigQuery time travel (7 days), weekly copies in and outside the project |
+
+Checked in WebKit on 12-07: offline bar shown, tick shown "Not saved", Done held on the page, and the tick saved by
+itself when the connection returned.
+
 ## Picks by job set (TEST app only, since 2026-12-07)
 
 Jennilyn (12-07): the team wants Blending / Pre-Weigh picks made by job set instead of one pick per job. On 12-07 they

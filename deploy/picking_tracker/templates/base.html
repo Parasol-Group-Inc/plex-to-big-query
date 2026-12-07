@@ -52,6 +52,8 @@ body[data-cached] #cached{display:block}body[data-cached] header.top,body[data-c
 .testenv span{font-size:13px;font-weight:500}.testenv a{color:#2B2100;font-weight:700;text-decoration:underline}
 .testenv .dot{width:10px;height:10px;border-radius:50%;background:#B3261E;box-shadow:0 0 0 3px rgba(179,38,30,.25);flex:none}
 @media (max-width:800px){.testenv{padding:10px 16px}.testenv strong{font-size:13px}}
+#offline{display:none;position:sticky;top:0;z-index:14;padding:12px 16px;background:var(--bad-bg);color:var(--bad-ink);border-bottom:2px solid var(--bad-ink);font-weight:700;text-align:center}
+body.offline #offline{display:block}
 #progress{position:fixed;top:0;left:0;height:3px;width:0;background:var(--accent);z-index:11;transition:width 8s cubic-bezier(.1,.7,.3,1),opacity .3s;opacity:0}
 #progress.on{width:85%;opacity:1}
 #toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);z-index:12;max-width:min(560px,calc(100vw - 32px));display:none;
@@ -90,6 +92,7 @@ label.f input,label.f select,label.f textarea{min-width:0;width:100%}[style*="gr
 {% block body %}{% endblock %}</main>
 <button id="stale" type="button" onclick="location.reload()">Updated on another screen · tap to refresh</button>
 <div class="loading" id="loading"><div>Reading live from Plex…</div></div>
+<div id="offline" role="alert">No connection. Nothing can be saved until it is back; this page keeps what you see and ticked.</div>
 <div id="progress" aria-hidden="true"></div>
 <div id="toast" role="status" aria-live="polite"><span class="spin" aria-hidden="true"></span><span id="toast-msg"></span></div>
 <script>
@@ -135,6 +138,21 @@ window.voxToast=(function(){
       }).catch(function(){});
     },3000);
   }
+})();
+</script>
+<script>
+// Connection fail-safe (12-07). The browser says when the network drops: a red bar shows at once, and a form sent while
+// offline is held (a toast says so) instead of leaving the page for the browser's "cannot open the page" screen, which
+// lost what was on it. Back online: the bar goes and the page carries on (unsaved ticks are re-sent by the picker page).
+(function(){
+  function set(){document.body.classList.toggle('offline',navigator.onLine===false);}
+  window.addEventListener('offline',set);window.addEventListener('online',function(){set();voxToast('Back online.',{done:true,hideAfter:2500});});
+  set();
+  document.addEventListener('submit',function(e){
+    if(navigator.onLine!==false)return;
+    e.preventDefault();e.stopImmediatePropagation();
+    voxToast('No connection: not sent. Press it again when the connection is back.',{done:true,hideAfter:5000});
+  },true);
 })();
 </script>
 <script>

@@ -796,3 +796,21 @@ def test_jobset_1207_one_pick_for_a_whole_job_set_test_app_only(client, monkeypa
     monkeypatch.setattr(client.mod, "JOBSET_PICKS", False)
     h = client.get("/new?set=595").get_data(as_text=True)
     assert 'name="set"' not in h and "Job set 595" not in h
+
+
+
+def test_connection_failsafes_1207(client, monkeypatch):
+    import requests
+    tok = token(client, "/new?job=897")
+    create(client, tok)
+    (pid, p), = client.mod.store.picks.items()
+    h = client.get(f"/tablet/e-marian?pick={pid}&item=0").get_data(as_text=True)
+    assert 'id="offline"' in h and "navigator.onLine" in h and "if(unsaved)save()" in h
+    assert client.mod.os.environ["PLEX_API_TIMEOUT"] == "20"
+    def down(*a, **k):
+        raise requests.ConnectionError("Plex unreachable")
+    monkeypatch.setattr(client.mod, "candidates", down)
+    r = client.get(f"/tablet/e-marian?pick={pid}&item=0")
+    assert r.status_code == 503 and "Plex is not answering" in r.get_data(as_text=True)
+    r = client.post(f"/picks/{pid}/items/0/select", data={"serial": ["b1"], "picker": "e-marian"}, headers={"X-CSRF-Token": tok})
+    assert r.status_code == 503 and "Plex is not answering" in r.get_json()["error"]

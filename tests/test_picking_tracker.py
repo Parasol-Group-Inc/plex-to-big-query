@@ -632,3 +632,29 @@ def test_test_app_shows_the_test_banner_on_every_screen(client):
         assert "THIS IS A TEST ENVIRONMENT" not in client.get("/").get_data(as_text=True)
     finally:
         client.mod.ENV = "test"
+
+
+def test_untick_everything_keeps_the_plan_in_recommended(client):
+    # 12-07 (Gary, job 4966, production): unticking all containers emptied Recommended ("Nothing planned").
+    tok = token(client, "/new?job=897")
+    create(client, tok)
+    (pid, p), = client.mod.store.picks.items()
+    r = client.post(f"/picks/{pid}/items/0/select", data={"csrf": tok, "picker": "e-marian"})   # nothing ticked
+    assert r.status_code == 200
+    h = client.get(f"/tablet/e-marian?pick={pid}&item=0").get_data(as_text=True)
+    rec = h.split('id="morebtn"')[0]
+    assert "Nothing planned for this material" not in rec
+    assert all(s in rec for s in client.mod.store.picks[pid]["items"][0]["plan"][:1])
+
+
+def test_picker_rows_always_carry_lot_best_by_and_the_pallet_button(client):
+    # 12-07 (Diego, iPad): lot / best by were hidden under 900 px and the pallet button was cut off above it.
+    tok = token(client, "/new?job=897")
+    create(client, tok)
+    (pid, p), = client.mod.store.picks.items()
+    h = client.get(f"/tablet/e-marian?pick={pid}&item=1").get_data(as_text=True)
+    assert "@container (max-width:700px)" in h
+    assert ".c3,.c4{display:none}" not in h
+    row = h[h.index('<div class="unit" data-unit>'):]
+    row = row[:row.index('<div class="unit" data-unit>', 10)] if row.count('<div class="unit" data-unit>') > 1 else row
+    assert 'class="meta"' in row and 'class="c3"' in row and 'class="c4"' in row and "data-expand" in h

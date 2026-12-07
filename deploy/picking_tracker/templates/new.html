@@ -10,22 +10,29 @@
 <div class="row"><a href="{{ url_for('board') }}" class="muted b">← Pick board</a><h1 style="margin:0;font-size:22px">New pick</h1></div>
 
 <form class="card pad row" method="get" action="{{ url_for('new_pick') }}" data-loading style="align-items:flex-end">
-  <label class="f">Job number<input type="text" name="job" value="{{ job_no }}" inputmode="numeric" autofocus style="width:180px;font-size:16px;height:44px"></label>
+  <label class="f">Job number<input type="text" name="job" value="{{ job_no }}" inputmode="numeric" {{ 'autofocus' if not set_no }} style="width:180px;font-size:16px;height:44px"></label>
+  {% if jobset_on %}<span class="muted" style="padding-bottom:12px">or</span>
+  <label class="f">Job set <span class="h">(Blending / Pre-Weigh: one pick for all its jobs)</span><input type="text" name="set" value="{{ set_no }}" inputmode="numeric" style="width:180px;font-size:16px;height:44px"></label>{% endif %}
   <button class="outline" type="submit" style="height:44px">Look up in Plex</button>
-  {% if job %}<div class="grow" style="padding:10px 14px;background:var(--accent-bg);border-radius:8px;color:var(--accent-ink)">
+  {% if set %}<div class="grow" style="padding:10px 14px;background:var(--accent-bg);border-radius:8px;color:var(--accent-ink)">
+    <strong>Job set {{ set.set_no }}{{ ' · ' ~ set.descr if set.descr }}</strong> · {{ set_jobs|length }} open job{{ 's' if set_jobs|length != 1 }}
+    ({{ set_jobs|map(attribute='jobNumber')|join(', ') }}){% if set_closed %} · {{ set_closed|length }} closed left out{% endif %}
+    {% if set.due %}· due {{ set.due[:10] }}{% endif %}
+    <span class="muted small">· read live in {{ secs }} s</span></div>
+  {% elif job %}<div class="grow" style="padding:10px 14px;background:var(--accent-bg);border-radius:8px;color:var(--accent-ink)">
     <strong>{{ job.partNumber }} · {{ part_name }}</strong> · job set {{ job_set or '—' }} · {{ job.quantity|q }} {{ job.unit or '' }} · {{ job.jobStatus }}
     {% if job.dueDate %}· due {{ job.dueDate[:10] }}{% endif %}
     {% for o in ops %}· scheduled on {{ o.workcenterCode or '?' }}{% endfor %}
     <span class="muted small">· read live in {{ secs }} s</span></div>{% endif %}
 </form>
 {% if error %}<div class="flash error">{{ error }}</div>{% endif %}
-{% if open_same %}<div class="note">This job already has {{ open_same|length }} open pick{{ 's' if open_same|length > 1 }}:
+{% if open_same %}<div class="note">{{ 'Jobs in this set already have' if set else 'This job already has' }} {{ open_same|length }} open pick{{ 's' if open_same|length > 1 }}:
   {% for p in open_same %}<a href="{{ url_for('pick_detail', pid=p.id) }}">{{ p.name }}</a> ({{ p.picker_name or 'unassigned' }}){{ ', ' if not loop.last }}{% endfor %}.
   You can still make another; containers on it are not suggested again.</div>{% endif %}
 
 {% if job %}
 <form method="post" action="{{ url_for('create_pick') }}" data-loading style="display:flex;flex-direction:column;gap:16px" id="pform">
-<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="job_no" value="{{ job.jobNumber }}">
+<input type="hidden" name="csrf" value="{{ csrf }}">{% if set %}<input type="hidden" name="set_no" value="{{ set.set_no }}">{% else %}<input type="hidden" name="job_no" value="{{ job.jobNumber }}">{% endif %}
 <section class="card pad" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px">
   <label class="f" style="grid-column:span 2">Pick name <span class="h">(part / destination / job)</span><input type="text" name="name" value="{{ name }}" required id="pname"></label>
   <label class="f">Area<select name="area" id="parea" required><option value="">—</option>{% for a in areas %}<option {{ 'selected' if a == area }}>{{ a }}</option>{% endfor %}</select></label>
@@ -53,7 +60,7 @@
     <tr data-line="{{ i }}" data-short="{{ 0 if m.covered else 1 }}">
       <td><input type="checkbox" name="include_{{ i }}" value="1" id="inc{{ i }}" {{ 'checked' if m.covered }} aria-label="Include {{ m.part_no }}" style="width:28px;height:28px;margin:8px">
         <input type="hidden" name="short_{{ i }}" value="" data-choice></td>
-      <td><div class="b">{{ m.part_no }}</div><div class="muted small">{{ m.part_name }}</div></td>
+      <td><div class="b">{{ m.part_no }}</div><div class="muted small">{{ m.part_name }}</div>{% if set %}<div class="small b" style="color:var(--accent-ink)">Job {{ m.job_no }}</div>{% endif %}</td>
       <td data-l="Need" class="n"><input type="number" step="any" min="0" name="need_{{ i }}" value="{{ '%g'|format(m.need) }}" aria-label="Need for {{ m.part_no }}" style="width:120px;text-align:right" data-rerun> <span class="muted small">{{ m.uom }}</span></td>
       <td data-l="Eligible on hand" class="n"><span data-eligible>{{ m.eligible_qty|q }}</span>{% if m.hidden %}<details class="muted small"><summary style="cursor:pointer">+ {{ m.hidden.values()|sum|q }} not eligible</summary>{% for k, v in m.hidden.items() %}<div>{{ k }}: {{ v|q }}</div>{% endfor %}</details>{% endif %}</td>
       <td data-l="Lot / expiration"><select name="lockmode_{{ i }}" aria-label="Lot rule for {{ m.part_no }}" data-rerun data-lockmode style="max-width:200px">
@@ -100,7 +107,7 @@
     var tr=el.closest('tr'),i=tr.dataset.line,mode=tr.querySelector('[data-lockmode]').value;
     tr.querySelector('[data-lot]').style.display=mode==='lot'?'block':'none';tr.querySelector('[data-exp]').style.display=mode==='exp'?'block':'none';
     if(mode==='exp'&&!tr.querySelector('[data-exp]').value)return;
-    var q=new URLSearchParams({job:'{{ job.jobNumber }}',i:i,need:tr.querySelector('[name=need_'+i+']').value});
+    var q=new URLSearchParams({% if set %}{set:'{{ set.set_no }}',{% else %}{job:'{{ job.jobNumber }}',{% endif %}i:i,need:tr.querySelector('[name=need_'+i+']').value});
     q.set('lockmode_'+i,mode);q.set('lot_'+i,tr.querySelector('[data-lot]').value);q.set('exp_'+i,tr.querySelector('[data-exp]').value);
     tr.querySelector('[data-describe]').textContent='Reading live from Plex…';
     tr.dataset.busy='1';gate();   // 12-07 audit: Create pick stays off while a line is re-read (it could save the old plan)

@@ -10,6 +10,7 @@ What the app does when a pick does not go the plain way. Each row comes from you
 | The job is Completed, Cancelled or Closed | Refuses: "closed jobs cannot be picked" ✓ |
 | The job already has an open pick | Warns, still lets you create one; its containers are excluded from the new suggestion ✓ |
 | No destination chosen | Not saved ✓ |
+| A job set instead of a job (test app only, 12-07) | One pick for all the set's open jobs, a line per material with its job number; closed jobs are left out and counted; one container is never suggested on two lines |
 | Every material left off, or the job has no BOM | Not saved: "Nothing to pick" |
 | Not enough eligible stock | The line shows Short and Create pick stays off until the creator chooses **Pick partial** (kept as approved short, in their name) or **Leave off** |
 | More than needed (containers are never split) | "Covered · N over goes to the line" |

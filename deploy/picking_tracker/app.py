@@ -49,6 +49,9 @@ RECENT_DAYS = int(os.environ.get("PICK_RECENT_DAYS", "5"))
 MORE_UNITS = int(os.environ.get("PICK_MORE_UNITS", "40"))
 LIVE_TTL = int(os.environ.get("PICK_LIVE_TTL", "60"))          # containers: "under a minute old"
 # The production app's address, linked from the test app's banner (docs/PICKING_TRACKER.md "Two apps").
+# Job-set picks (12-07, Jennilyn: the team asked to pick Blending / Pre-Weigh by job set instead of by job). One pick
+# holds a line per member job, each line keeping its own job number. TEST app only until the team approves it.
+JOBSET_PICKS = os.environ.get("PICK_JOBSET", "0" if ENV == "prod" else "1") == "1"
 PROD_URL = os.environ.get("PICK_PROD_URL", "https://picking-app-prod-651304971296.us-central1.run.app")
 COPY_DATASET = os.environ.get("PICK_COPY_DATASET", "PlexProd" if ENV == "prod" else "PlexTest")
 # Approved creators come from config (admin screen). These may always act, so the list can be started.
@@ -361,6 +364,49 @@ def job_set_of(job_no: str) -> str | None:
     return cached(("jobset", job_no), 3600, get)
 
 
+def set_info(set_no: str) -> dict | None:
+    """A Plex job set from our copy: its description, due date and member job numbers (Part_v_Job_Set_Member)."""
+    def get():
+        rows = bq_rows("SELECT CAST(s.Job_Set_No AS STRING) AS set_no, s.Description AS descr, CAST(s.Due_Date AS STRING) AS due, "
+                       "CAST(j.Job_No AS STRING) AS job_no FROM `{ds}.raw_Part_v_Job_Set` s "
+                       "JOIN `{ds}.raw_Part_v_Job_Set_Member` m ON SAFE_CAST(m.Job_Set_Key AS INT64) = SAFE_CAST(s.Job_Set_Key AS INT64) "
+                       "JOIN `{ds}.raw_Part_v_Job` j ON SAFE_CAST(j.Job_Key AS INT64) = SAFE_CAST(m.Job_Key AS INT64) "
+                       "WHERE CAST(s.Job_Set_No AS STRING) = @no", no=set_no)
+        if not rows:
+            return None
+        jobs = sorted({r["job_no"] for r in rows}, key=lambda x: (len(x), x))
+        return {"set_no": set_no, "descr": rows[0]["descr"] or "", "due": rows[0]["due"], "jobs": jobs}
+    return cached(("set", set_no), 600, get)
+
+
+def source(job_no: str = "", set_no: str = "") -> dict:
+    """What a pick is made from: one job, or (JOBSET_PICKS) every open job of a job set. Returns {error} or
+    {job: the job shown on the page (the set's first open job for a set), jobs, lines: BOM lines each with its job,
+    set: set_info or None, closed: member jobs left out because they are closed}."""
+    if set_no:
+        if not JOBSET_PICKS:
+            return {"error": "Picks by job set are not switched on in this app."}
+        info = safe(lambda: set_info(set_no), None)
+        if not info:
+            return {"error": f"Job set {set_no} is not in our copy of Plex (refreshed every morning)."}
+        found = [j for j in _pool.map(find_job, info["jobs"]) if j]
+        jobs = [j for j in found if j.get("jobStatus") not in tracker.CLOSED_JOB]
+        closed = [j["jobNumber"] for j in found if j.get("jobStatus") in tracker.CLOSED_JOB]
+        if not jobs:
+            return {"error": f"Job set {set_no} has no open jobs in Plex ({len(closed)} closed)."}
+    else:
+        job = find_job(job_no)
+        if not job:
+            return {"error": f"Job {job_no} is not in Plex."}
+        if job.get("jobStatus") in tracker.CLOSED_JOB:
+            return {"error": f"Job {job_no} is {job['jobStatus']} in Plex: closed jobs cannot be picked."}
+        info, jobs, closed = None, [job], []
+    lines = []
+    for j, ls in zip(jobs, _pool.map(bom_lines, jobs)):
+        lines += [{**l, "job_no": j["jobNumber"], "job_id": j["id"]} for l in ls]
+    return {"job": jobs[0], "jobs": jobs, "lines": lines, "set": info, "closed": closed}
+
+
 def loc_index() -> dict:
     return cached(("loc_index", store.version), 3600, lambda: tracker.location_index(locations(), loc_groups(), rules()))
 
@@ -434,9 +480,12 @@ def bom_lines(job: dict) -> list[dict]:
     return list(lines.values())
 
 
-def material(m: dict, need: float, lock: dict | None, except_pick: str | None = None) -> dict:
-    """One material line: eligible stock, the suggestion, coverage, what is hidden and why, unit check."""
+def material(m: dict, need: float, lock: dict | None, except_pick: str | None = None, exclude=()) -> dict:
+    """One material line: eligible stock, the suggestion, coverage, what is hidden and why, unit check. `exclude`:
+    containers an earlier line of the same pick already holds (a job set can need one material on two jobs)."""
     cs = candidates(m["part_id"], except_pick, lock=lock)
+    if exclude:
+        cs = [{**c, "eligible": False, "why": "on another line of this pick"} if c["serial"] in exclude else c for c in cs]
     mismatch = tracker.unit_mismatch(m["uom"], cs)
     plan = [] if mismatch else tracker.suggest(cs, need)
     sel = set(plan)
@@ -459,15 +508,24 @@ def material(m: dict, need: float, lock: dict | None, except_pick: str | None = 
             "eligible_lots": sorted({c["lot"] for c in cs if c["eligible"] and c["lot"]})}
 
 
-def materials(job: dict, needs: dict | None = None, locks: dict | None = None) -> list[dict]:
-    lines = bom_lines(job)
+def materials(job: dict, needs: dict | None = None, locks: dict | None = None, lines: list | None = None) -> list[dict]:
+    lines = lines if lines is not None else bom_lines(job)
+    groups: dict = {}
+    for i, m in enumerate(lines):
+        groups.setdefault(m["part_id"], []).append(i)
 
-    def one(i, m):
-        f_name = _side.submit(part, m["part_id"])
-        r = material(m, (needs or {}).get(i, m["need"]), (locks or {}).get(i))
-        r["part_name"] = f_name.result().get("name") or ""
-        return r
-    out = list(_pool.map(lambda im: one(*im), enumerate(lines)))
+    def group(idx):
+        # lines of the same material run in order, each skipping what the earlier ones planned
+        used, out = set(), []
+        name = part(lines[idx[0]]["part_id"]).get("name") or ""
+        for i in idx:
+            r = material(lines[i], (needs or {}).get(i, lines[i]["need"]), (locks or {}).get(i), exclude=used)
+            used |= set(r["plan"])
+            r["part_name"] = name
+            out.append((i, r))
+        return out
+    res = dict(r for g in _pool.map(group, groups.values()) for r in g)
+    out = [res[i] for i in range(len(lines))]
     for m in out:
         m["short_name"] = tracker.short_name(m["part_name"])
     return out
@@ -545,6 +603,8 @@ def what_label(p: dict) -> str:
     """Job and material, shown under every pick name (12-07 usage: 17 of 22 production picks were all named "Night
     Time Fat Burn / Blend / 595", one per Pre-Weigh job; the picker's list showed 17 identical names)."""
     on = [i for i in p.get("items") or [] if i.get("state") != tracker.ITEM_OFF]
+    if p.get("set_no"):
+        return f"Job set {p['set_no']} · {len(p.get('set_jobs') or [])} jobs · {len(on)} materials"
     if len(on) == 1:
         it = on[0]
         mat = f"{it.get('part_no')}{' · ' + tracker.short_name(it.get('part_name')) if it.get('part_name') else ''}"
@@ -674,30 +734,37 @@ def default_needed_by() -> str:
 def new_pick():
     store.load()
     job_no = (request.args.get("job") or "").strip()
-    ctx = {"job_no": job_no, "job": None, "mats": [], "dests": safe(dest_options, {}), "people": safe(pickers, []),
+    set_no = (request.args.get("set") or "").strip() if JOBSET_PICKS else ""
+    ctx = {"job_no": job_no, "set_no": set_no, "jobset_on": JOBSET_PICKS, "job": None, "mats": [], "set": None,
+           "dests": safe(dest_options, {}), "people": safe(pickers, []),
            "everyone": safe(everyone, []), "secs": None, "needed_by": default_needed_by(), "error": None}
-    if job_no:
+    if job_no or set_no:
         t = time.time()
-        job = find_job(job_no)
-        if not job:
-            ctx["error"] = f"Job {job_no} is not in Plex."
-        elif job.get("jobStatus") in tracker.CLOSED_JOB:
-            ctx["error"] = f"Job {job_no} is {job['jobStatus']} in Plex: closed jobs cannot be picked."
+        src = source(job_no=job_no, set_no=set_no)
+        if src.get("error"):
+            ctx["error"] = src["error"]
         else:
+            job = src["job"]
             # Everything at once: operations, part, job set (BigQuery) and the materials (Plex, in parallel inside).
             f_ops = _pool.submit(operations, job["id"])
             f_part = _pool.submit(part, job["partId"])
-            f_set = _pool.submit(lambda: safe(lambda: job_set_of(job_no), None))
-            mats = materials(job)
+            f_set = _pool.submit(lambda: set_no or safe(lambda: job_set_of(job["jobNumber"]), None))
+            mats = materials(job, lines=src["lines"])
             ops, jp = f_ops.result(), f_part.result()
             dests = ctx["dests"]
             dest, area = tracker.default_destination(ops, safe(wc_groups, {}), rules(),
                                                      {d for ds in dests.values() for d in ds})
-            open_same = [p for p in store.picks.values() if p["open"] and p.get("job_no") == job_no]
+            members = {j["jobNumber"] for j in src["jobs"]}
+            open_same = [p for p in store.picks.values() if p["open"] and (
+                p.get("job_no") in members or any(i.get("job_no") in members for i in p["items"]))]
+            if set_no:
+                d = tracker.short_name(src["set"]["descr"]) or src["set"]["descr"]
+                name = f"{d} / {dest or '?'} / set {set_no}" if d else f"Job set {set_no} / {dest or '?'}"
+            else:
+                name = f"{tracker.short_name(jp.get('name')) or job['partNumber']} / {dest or '?'} / {job_no}"
             ctx.update(job=job, mats=mats, ops=ops, dest=dest, area=area or "", part_name=jp.get("name") or "",
-                       job_set=f_set.result(),
-                       name=f"{tracker.short_name(jp.get('name')) or job['partNumber']} / {dest or '?'} / {job_no}",
-                       open_same=open_same, secs=round(time.time() - t, 1))
+                       job_set=f_set.result(), set=src["set"], set_jobs=src["jobs"], set_closed=src["closed"],
+                       name=name, open_same=open_same, secs=round(time.time() - t, 1))
     return render_template("new.html", **ctx)
 
 
@@ -705,12 +772,12 @@ def new_pick():
 @creator_only
 def new_line():
     """Re-run one material's suggestion after a lot lock or need change (Create pick page)."""
-    job = find_job(request.args.get("job", ""))
-    if not job:
-        return {"ok": False, "error": "job not found"}, 404
+    src = source(job_no=request.args.get("job", ""), set_no=request.args.get("set", "") if JOBSET_PICKS else "")
+    if src.get("error"):
+        return {"ok": False, "error": src["error"]}, 404
     try:
         i = int(request.args.get("i", ""))
-        m = bom_lines(job)[i]
+        m = src["lines"][i]
         need = float(request.args.get("need") or m["need"])
     except (ValueError, IndexError):
         return {"ok": False, "error": "bad line"}, 400
@@ -724,11 +791,13 @@ def new_line():
 @creator_only
 def create_pick():
     store.load()
-    job = find_job(_form("job_no", ""))
-    if not job or job.get("jobStatus") in tracker.CLOSED_JOB:
-        flash("That job is not in Plex, or it is closed.", "error")
+    set_no = _form("set_no", "") if JOBSET_PICKS else ""
+    src = source(job_no=_form("job_no", ""), set_no=set_no)
+    if src.get("error"):
+        flash(src["error"], "error")
         return redirect(url_for("new_pick"))
-    lines = bom_lines(job)
+    job, lines = src["job"], src["lines"]
+    again = url_for("new_pick", set=set_no) if set_no else url_for("new_pick", job=job["jobNumber"])
     needs, locks = {}, {}
     for i, m in enumerate(lines):
         try:
@@ -736,7 +805,7 @@ def create_pick():
         except ValueError:
             needs[i] = m["need"]
         locks[i] = lock_from(request.form, i)
-    mats = materials(job, needs, locks)
+    mats = materials(job, needs, locks, lines=lines)
     me = creator_name(who())
     items = []
     undecided = []
@@ -750,7 +819,7 @@ def create_pick():
                 undecided.append(m["part_no"])
             include = choice == "partial"
         short = include and not m["covered"]
-        items.append({"part_id": m["part_id"], "part_no": m["part_no"], "part_name": m["part_name"], "uom": m["uom"],
+        items.append({"job_no": lines[i]["job_no"], "job_id": lines[i]["job_id"], "part_id": m["part_id"], "part_no": m["part_no"], "part_name": m["part_name"], "uom": m["uom"],
                       "need": m["need"], "bom_need": lines[i]["need"], "eligible_qty": m["eligible_qty"], "include": include,
                       "lock": m["lock"], "plan": m["plan"] if include else [], "plan_locs": m["plan_locs"] if include else {},
                       "plan_lps": m.get("plan_lps", {}) if include else {},
@@ -759,18 +828,20 @@ def create_pick():
     if undecided:
         flash("Choose Pick partial or Leave off for each short material before creating the pick: "
               + ", ".join(undecided) + ".", "error")
-        return redirect(url_for("new_pick", job=job["jobNumber"]))
+        return redirect(again)
     dest = _form("dest") or None
     if not dest:          # audit 12-02: the form marks it required; the server did not check
         flash("Choose where the material goes (destination) before creating the pick.", "error")
-        return redirect(url_for("new_pick", job=job["jobNumber"]))
+        return redirect(again)
     if not any(it["include"] for it in items):
         flash("Nothing to pick: every material is left off. Tick at least one material, or don't create the pick.", "error")
-        return redirect(url_for("new_pick", job=job["jobNumber"]))
+        return redirect(again)
     picker_id = _form("picker") or None
     pp = person_by_id(picker_id) if picker_id else None
     pid = uuid.uuid4().hex[:12]
-    data = {"job_no": job["jobNumber"], "job_id": job["id"], "job_set": safe(lambda: job_set_of(job["jobNumber"]), None),
+    data = {"job_no": f"set {set_no}" if set_no else job["jobNumber"], "job_id": job["id"],
+            "job_set": set_no or safe(lambda: job_set_of(job["jobNumber"]), None),
+            "set_no": set_no or None, "set_jobs": [j["jobNumber"] for j in src["jobs"]] if set_no else None,
             "part_id": job["partId"], "part_no": job["partNumber"], "part_made": part(job["partId"]).get("name"),
             "job_qty": job.get("quantity"), "job_due": job.get("dueDate"), "name": _form("name") or job["jobNumber"],
             "area": _form("area") or tracker.area_of_group(safe(wc_groups, {}).get(dest or ""), rules()) or tracker.area_by_name(dest),
@@ -778,7 +849,7 @@ def create_pick():
             "needed_by": _form("needed_by") or None, "note": _form("note") or None,
             "picker_id": pp["id"] if pp else None, "picker_name": pp["name"] if pp else None, "items": items}
     if _write(lambda: store.add(pid, "create", data, actor=who())) is None:
-        return redirect(url_for("new_pick", job=job["jobNumber"]))
+        return redirect(again)
     if pp:
         safe(lambda: add_other_picker(pp), None)          # "Other (search Plex users; adds them to the picker list)"
     flash(f"Pick '{data['name']}' created" + (f" and given to {pp['name']}." if pp else " (unassigned)."), "ok")
@@ -1207,7 +1278,7 @@ def recent():
                 d = it["picked"] or {}
                 lines.add(p.get("dest") or "")
                 cs = d.get("containers") or []
-                r = {"when": it["done_at"], "line": p.get("dest") or "", "area": p.get("area") or "", "job": p.get("job_no"),
+                r = {"when": it["done_at"], "line": p.get("dest") or "", "area": p.get("area") or "", "job": it.get("job_no") or p.get("job_no"),
                      "job_part": tracker.short_name(p.get("part_made")) if p.get("part_made") else "",
                      "mat": it.get("part_no"), "mat_name": tracker.short_name(it.get("part_name")), "lot": d.get("lots"),
                      "qty": d.get("qty"), "uom": d.get("uom") or "", "lps": d.get("lps"), "containers": cs,

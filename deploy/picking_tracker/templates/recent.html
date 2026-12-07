@@ -17,14 +17,14 @@
     <td><a href="{{ url_for('pick_detail', pid=r.pick) }}">{{ r.job }}</a>{{ ' · ' ~ r.job_part if r.job_part }}</td>
     <td>{{ r.mat_name or '' }} <span class="muted small">{{ r.mat }}</span></td>
     <td class="muted">{{ r.lot or '' }}</td>
-    <td class="n">{{ r.qty|q }} <span class="muted small">{{ r.uom }}</span>{% if r.short %}<div><span class="pill s-short">short</span></div>{% endif %}</td>
+    <td class="n">{{ r.qty|q }} <span class="muted small">{{ r.uom }}</span>{% if r.short %}<div><span class="pill s-short">short</span></div>{% endif %}{% if r.cancelled %}<div><span class="pill s-Cancelled">pick cancelled</span></div>{% endif %}</td>
     <td class="muted">{% if r.lps %}LP {{ r.lps }}{% else %}{{ r.n }} container{{ 's' if r.n != 1 }}{% endif %}
       <details><summary class="small">every serial ({{ r.n }})</summary>
         <table style="margin-top:6px"><tbody>{% for c in r.containers %}<tr><td class="small" style="padding:4px 6px">{{ c.serial }}</td><td class="small n" style="padding:4px 6px">{{ c.qty|q if c.qty is not none else '?' }}</td>
           <td class="small" style="padding:4px 6px">{{ c.lot or '' }}</td><td class="small" style="padding:4px 6px">from {{ c.loc or '?' }}</td></tr>{% endfor %}</tbody></table></details></td>
     <td>{{ r.who }}</td>
   </tr>{% else %}
-  <tr><td colspan="8" class="muted" style="padding:28px 16px">Nothing picked in this window yet.</td></tr>{% endfor %}</tbody>
+  <tr><td colspan="8" class="muted" style="padding:28px 16px">Nothing picked in this window{{ " with these filters" if f.area or f.line or f.q }} yet.</td></tr>{% endfor %}</tbody>
 </table></div>
 <div class="muted small">Weekends don't count. Rows older than the window aren't shown; everything is kept (BigQuery PlexOps.picks_done).</div>
 {% endblock %}

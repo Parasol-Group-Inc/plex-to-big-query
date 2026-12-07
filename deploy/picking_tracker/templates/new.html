@@ -1,5 +1,11 @@
 {% extends "base.html" %}{% block title %}New pick · Vox Picking{% endblock %}{% block poll %}banner{% endblock %}
-{% block style %}[data-banner] button[aria-pressed="true"]{box-shadow:0 0 0 3px var(--warn);font-weight:700}[data-banner] button[aria-pressed="true"]::before{content:"\2713  "}{% endblock %}
+{% block style %}/* 12-07 iPad pass: under 1000 px each material is a block; the 7-column table hid Suggested pick and Check off to the side. */
+@media (max-width:1000px){.mats table,.mats tbody{display:block}.mats thead{display:none}
+  .mats tr[data-line]{display:grid;grid-template-columns:44px repeat(2,minmax(0,1fr));gap:8px 16px;padding:12px 16px;border-top:1px solid var(--line2)}
+  .mats tr[data-line]>td{border:0;padding:0!important;text-align:left}.mats tr[data-line]>td:first-child{grid-row:span 4}
+  .mats tr[data-line]>td:nth-child(2),.mats tr[data-line]>td:nth-child(7){grid-column:2/4}
+  .mats td[data-l]::before{content:attr(data-l);display:block;font-size:12px;font-weight:600;color:var(--muted);margin-bottom:2px}}
+[data-banner] button[aria-pressed="true"]{box-shadow:0 0 0 3px var(--warn);font-weight:700}[data-banner] button[aria-pressed="true"]::before{content:"\2713  "}{% endblock %}
 {% block body %}
 <div class="row"><a href="{{ url_for('board') }}" class="muted b">← Pick board</a><h1 style="margin:0;font-size:22px">New pick</h1></div>
 
@@ -38,25 +44,25 @@
   <label class="f">Note to picker<input type="text" name="note" placeholder="Optional"></label>
 </section>
 
-<section class="card tbl">
+<section class="card tbl mats">
   <div class="pad" style="padding-bottom:8px"><div class="b" style="font-size:16px">Materials ({{ mats|length }})</div>
     <div class="muted">Read live from Plex. Need = job quantity × BOM. The app suggests what to pick; the picker confirms on the tablet.</div></div>
   <table>
     <thead><tr><th>Include</th><th>Material</th><th class="n">Need</th><th class="n">Eligible on hand</th><th>Lot / expiration</th><th>Suggested pick</th><th>Check</th></tr></thead>
     <tbody>{% for m in mats %}{% set i = loop.index0 %}
     <tr data-line="{{ i }}" data-short="{{ 0 if m.covered else 1 }}">
-      <td><input type="checkbox" name="include_{{ i }}" value="1" id="inc{{ i }}" {{ 'checked' if m.covered }} aria-label="Include {{ m.part_no }}" style="width:22px;height:22px">
+      <td><input type="checkbox" name="include_{{ i }}" value="1" id="inc{{ i }}" {{ 'checked' if m.covered }} aria-label="Include {{ m.part_no }}" style="width:28px;height:28px;margin:8px">
         <input type="hidden" name="short_{{ i }}" value="" data-choice></td>
       <td><div class="b">{{ m.part_no }}</div><div class="muted small">{{ m.part_name }}</div></td>
-      <td class="n"><input type="number" step="any" min="0" name="need_{{ i }}" value="{{ '%g'|format(m.need) }}" aria-label="Need for {{ m.part_no }}" style="width:120px;text-align:right" data-rerun> <span class="muted small">{{ m.uom }}</span></td>
-      <td class="n"><span data-eligible>{{ m.eligible_qty|q }}</span>{% if m.hidden %}<div class="muted small" title="{% for k, v in m.hidden.items() %}{{ k }}: {{ v|q }}&#10;{% endfor %}">+ {{ m.hidden.values()|sum|q }} not eligible</div>{% endif %}</td>
-      <td><select name="lockmode_{{ i }}" aria-label="Lot rule for {{ m.part_no }}" data-rerun data-lockmode style="max-width:200px">
+      <td data-l="Need" class="n"><input type="number" step="any" min="0" name="need_{{ i }}" value="{{ '%g'|format(m.need) }}" aria-label="Need for {{ m.part_no }}" style="width:120px;text-align:right" data-rerun> <span class="muted small">{{ m.uom }}</span></td>
+      <td data-l="Eligible on hand" class="n"><span data-eligible>{{ m.eligible_qty|q }}</span>{% if m.hidden %}<details class="muted small"><summary style="cursor:pointer">+ {{ m.hidden.values()|sum|q }} not eligible</summary>{% for k, v in m.hidden.items() %}<div>{{ k }}: {{ v|q }}</div>{% endfor %}</details>{% endif %}</td>
+      <td data-l="Lot / expiration"><select name="lockmode_{{ i }}" aria-label="Lot rule for {{ m.part_no }}" data-rerun data-lockmode style="max-width:200px">
           <option value="any">Any lot (FEFO)</option><option value="lot">Specific lot…</option><option value="exp">Expiration on/after…</option></select>
         <select name="lot_{{ i }}" data-rerun data-lot aria-label="Lot" style="display:none;margin-top:6px;max-width:200px">{% for l in m.eligible_lots %}<option>{{ l }}</option>{% endfor %}</select>
         <input type="date" name="exp_{{ i }}" data-rerun data-exp aria-label="Expiration on or after" style="display:none;margin-top:6px"></td>
-      <td class="muted"><span data-describe style="{{ 'color:var(--bad-ink);font-weight:600' if m.mismatch }}">{{ m.describe }}{% if m.plan %} = {{ m.planned_qty|q }} {{ m.uom }}{% endif %}</span>
+      <td data-l="Suggested pick" class="muted"><span data-describe style="{{ 'color:var(--bad-ink);font-weight:600' if m.mismatch }}">{{ m.describe }}{% if m.plan %} = {{ m.planned_qty|q }} {{ m.uom }}{% endif %}</span>
         <div class="small" data-lots>{% if m.lots %}Lot {{ m.lots|join(', ') }}{% endif %}</div></td>
-      <td><span data-check>{% if m.covered %}<span class="pill s-Done">Covered{% if m.over %} · {{ m.over|q }} over{% endif %}</span>{% else %}<span class="pill s-short">Short {{ (m.need - m.planned_qty)|q }}</span>{% endif %}</span>
+      <td data-l="Check"><span data-check>{% if m.covered %}<span class="pill s-Done">Covered{% if m.over %} · {{ m.over|q }} over{% endif %}</span>{% else %}<span class="pill s-short">Short {{ (m.need - m.planned_qty)|q }}</span>{% endif %}</span>
         <div class="small" data-notes style="margin-top:4px">{% if m.lot_count >= 3 %}<span class="pill s-short">Uses {{ m.lot_count }} lots</span> {% endif %}{% if m.no_lot %}<span class="muted">No lot on {{ m.no_lot }}: expiry not checked</span>{% endif %}</div></td>
     </tr>
     {% else %}<tr><td colspan="7"><div class="note">Nothing to pick: Plex has no active BOM lines for {{ job.partNumber }}, so the app cannot tell which materials this job needs. Check the part's BOM in Plex (it may be inactive or not set up yet), then look the job up again.</div></td></tr>{% endfor %}</tbody>
@@ -69,7 +75,7 @@
 </section>
 
 <div class="row">
-  <div class="muted small grow" style="max-width:760px">Suggested only: status OK or Released, not past best-by / use-by, not on another open pick, not at a line, not in a Retains or Quality Holding location, and not in the excluded locations (Admin). Oldest first: an older lot that cannot cover the need is used up first, then the smallest container or pallet that covers the rest. Not in Retains, Quality Holding, Sample Room or Quarantine. Every short line needs Pick partial or Leave off; a line you pick partial is approved short in your name and the picker sees it.</div>
+  <div class="muted small grow" style="max-width:760px">Suggested only: status OK or Released, not past best-by / use-by, not on another open pick, not at a line, not in a Retains, Sample Room or Quarantine (205) location, and not in the excluded locations (Admin). Oldest first: an older lot that cannot cover the need is used up first, then the smallest container or pallet that covers the rest. Every short line needs Pick partial or Leave off; a line you pick partial is approved short in your name and the picker sees it.</div>
   <a class="btn ghost" href="{{ url_for('board') }}">Cancel</a>
   <span class="muted small" id="undecided" style="display:none">Choose Pick partial or Leave off for each short line</span>
   <button type="submit" id="create" {{ 'disabled' if not mats }}>Create pick</button>
@@ -81,8 +87,11 @@
   n.addEventListener('input',function(){typed=true});
   function rename(){if(typed)return;var p=n.value.split(' / ');if(p.length>=3){p[p.length-2]=d.value||'?';n.value=p.join(' / ')}}
   // Destination follows the area (its workcenters); picking a destination from another group sets the area.
-  function filter(){[].forEach.call(d.querySelectorAll('optgroup'),function(g){g.hidden=!!a.value&&g.dataset.area!==a.value});
-    var o=d.options[d.selectedIndex];if(o&&o.parentNode.hidden){d.value='';rename();}}
+  // iOS ignores hidden optgroups in its picker (12-07 review): the other areas' groups are taken out, not hidden.
+  var groups=[].slice.call(d.querySelectorAll('optgroup'));
+  function filter(){var v=d.value;groups.forEach(function(g){if(g.parentNode)d.removeChild(g)});
+    groups.forEach(function(g){if(!a.value||g.dataset.area===a.value)d.appendChild(g)});
+    d.value=v;if(d.value!==v){d.value='';rename();}}
   a.addEventListener('change',filter);
   d.addEventListener('change',function(){var g=d.options[d.selectedIndex].parentNode;if(g.dataset&&g.dataset.area&&!a.value){a.value=g.dataset.area;filter();}rename();});
   filter();

@@ -944,7 +944,8 @@ def item_done(pid, n):
     # An approved-short line with nothing eligible in stock can be closed with nothing ticked (audit 12-02, B-4).
     nothing_to_pick = it.get("approved_short") and not any(c["eligible"] for c in live.values())
     if (not serials and not nothing_to_pick) or (not covered and not it.get("approved_short")):
-        flash("Not covered yet: tick what you moved until it covers the need, or report a problem.", "error")
+        flash(f"Not covered yet: {tracker.fmt(d['qty'])} of {tracker.fmt(float(it.get('need') or 0))} {it.get('uom') or ''} "
+              "ticked. Tick what you moved until it covers the need, or report a problem.", "error")
         return redirect(back)
     kind = "item_done" if covered else "item_short"
     if _write(lambda: store.add(pid, kind, d, actor=who(), picker=_tablet_picker(), item=n)) is None:
@@ -1039,12 +1040,22 @@ def picker_view(picker_id):
     ctx = {"pp": pp, "mine": mine, "p": row(p) if p else None, "item": None, "units": [], "n": None}
     if p:
         items = [i for i in p["items"] if i["state"] != tracker.ITEM_OFF]
+        ctx["left_off"] = [i for i in p["items"] if i["state"] == tracker.ITEM_OFF]
+        # 12-07 review: a pick reassigned to someone else looked fully live here; ticks failed only in a small grey line
+        if p.get("picker_id") and p["picker_id"] != picker_id:
+            ctx["not_mine"] = p.get("picker_name") or "someone else"
         try:
             n = int(request.args.get("item"))
         except (TypeError, ValueError):
             n = next((i["n"] for i in items if i["state"] == tracker.ITEM_OPEN), items[0]["n"] if items else None)
+        if n is not None and 0 <= n < len(p["items"]) and p["items"][n]["state"] == tracker.ITEM_OFF:
+            # 12-07 review: a line left off by a creator while the picker had it open was a bare 404
+            flash(f"{p['items'][n].get('part_no')} was left off this pick by a creator: nothing to pick for it.", "error")
+            return redirect(url_for("picker_view", picker_id=picker_id, pick=p["id"]))
         if n is not None and n not in {i["n"] for i in items}:
             abort(404)        # audit 12-02: item=99 was a 500, item=-1 showed the last line
+        if n is not None:
+            ctx["problems"] = [x for x in p.get("problems") or [] if x.get("item") == n]
         if n is not None:
             ctx.update(item_context(p, n, fresh=request.args.get("fresh") == "1"), items=items)
     return render_template("picker.html", **ctx)
@@ -1123,7 +1134,9 @@ def recent():
                      "job_part": tracker.short_name(p.get("part_made")) if p.get("part_made") else "",
                      "mat": it.get("part_no"), "mat_name": tracker.short_name(it.get("part_name")), "lot": d.get("lots"),
                      "qty": d.get("qty"), "uom": d.get("uom") or "", "lps": d.get("lps"), "containers": cs,
-                     "n": len(cs), "who": it["done_by"], "short": it["state"] == tracker.ITEM_SHORT, "pick": p["id"]}
+                     "n": len(cs), "who": it["done_by"], "short": it["state"] == tracker.ITEM_SHORT, "pick": p["id"],
+                     # 12-07 review: a cancelled pick's lines stayed listed as if the material went to the line
+                     "cancelled": bool(p.get("cancelled"))}
                 hay = " ".join([str(r[k] or "") for k in ("job", "lot", "lps", "mat", "mat_name", "line", "who")] +
                                [c.get("serial") or "" for c in cs]).lower()
                 if area and r["area"] != area:

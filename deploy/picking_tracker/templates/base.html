@@ -57,6 +57,13 @@ body[data-cached] #cached{display:block}body[data-cached] header.top,body[data-c
 #toast.done .spin{display:none}@keyframes spin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){ #toast .spin{animation:none} #progress{transition:none} }
 .loading{position:fixed;inset:0;background:rgba(0,0,0,.25);display:none;align-items:center;justify-content:center;z-index:10}.loading div{background:var(--card);padding:18px 24px;border-radius:10px;font-weight:600}
+/* 12-07 full iPad pass: on touch screens inputs are 16 px (iOS zooms the page on a smaller one) and every control is
+   at least 44 px; the bottom of each page stays clear of the "tap to refresh" bar and the toast. */
+@media (pointer:coarse){select,input[type=text],input[type=search],input[type=number],input[type=datetime-local],textarea{font-size:16px}
+  select,input[type=text],input[type=search],input[type=number],input[type=datetime-local]{height:44px}button,.btn{min-height:44px}.chip{height:44px}}
+main{padding-bottom:calc(84px + env(safe-area-inset-bottom,0px))}
+#stale{bottom:calc(72px + env(safe-area-inset-bottom,0px))}#toast{bottom:calc(16px + env(safe-area-inset-bottom,0px))}
+details>summary::-webkit-details-marker{display:none}body[data-cached] main,body[data-cached] header.top{pointer-events:none}
 @media (max-width:800px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}main{padding:16px}header.top{padding:0 16px}
 [style*="grid-template-columns:repeat"]:not(.stats){grid-template-columns:1fr!important}[style*="grid-column:span"]{grid-column:auto!important}aside{width:100%!important}}
 {% block style %}{% endblock %}
@@ -175,7 +182,9 @@ document.addEventListener('toggle',function(e){
   var below=innerHeight-r.bottom;
   if(below<box.offsetHeight+16&&r.top>below)box.style.bottom=(innerHeight-r.top+4)+'px';else box.style.top=(r.bottom+4)+'px';
 },true);
-window.addEventListener('scroll',function(){document.querySelectorAll('details[data-menu][open]').forEach(function(d){d.open=false});},{passive:true});
+// Only pop-up menus close on scroll, and only after a real scroll: iOS scrolls a little when a select or the keyboard opens.
+var menuY=0;document.addEventListener('toggle',function(e){if(e.target.open)menuY=scrollY},true);
+window.addEventListener('scroll',function(){if(Math.abs(scrollY-menuY)<40)return;document.querySelectorAll('details[data-menu][open]').forEach(function(d){if(d.querySelector(':scope>div'))d.open=false});},{passive:true});
 </script>
 <script>
 // Last-seen screens (sw.js, since 2026-12-03). A copy shown while the app starts is marked data-cached: nothing on it

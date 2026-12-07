@@ -25,20 +25,24 @@ What the app does when a pick does not go the plain way. Each row comes from you
 | Situation | What the app does |
 |---|---|
 | The pick is unassigned | Anyone takes it from Who's picking ✓ |
-| A picker opens someone else's pick | Can look, cannot tick or close: "Ask a creator to reassign it" ✓ |
+| A picker opens someone else's pick | Can look, cannot tick or close. Since 12-07 a red line at the top says "This is <name>'s pick now" and the tick boxes and green button are not shown ✓ |
+| A creator leaves a line off while the picker has it open | Since 12-07 the picker is sent to the pick with "<part> was left off this pick by a creator", and the left-off lines are listed under the tabs |
+| The picker unticks everything | The planned containers stay in Recommended, unticked, so they can be ticked back (12-07, Gary on job 4966) |
+| Mark done with too little ticked | Refused with the numbers: "Not covered yet: 300 of 544 kg ticked" (12-07) |
+| Nothing in stock passes the rules and the line is not approved short | "Nothing in Plex stock passes the pick rules for this material. Report a problem so the pick creator can decide." (12-07) |
 | Only part of a pallet is needed | Open the pallet and tick some cartons: "take 1 of 4 ctn" ✓ |
 | The picker takes less than needed | "N still needed"; Done stays grey unless the creator approved short ✓ |
 | Approved short with nothing in stock | Done works with nothing ticked |
 | A ticked container moved or disappeared in Plex | Refresh flags it and ticks a replacement |
 | A serial that is not a container of this material, or is on another pick | Refused (fixed 12-02) |
-| Container not where Plex says, wrong quantity, damaged | Report a problem; it shows in red on the board ✓ |
+| Container not where Plex says, wrong quantity, damaged | Report a problem; it shows in red on the board ✓. Since 12-07 the picker's own line shows it too |
 | The tablet is left idle 5 minutes | Back to Who's picking |
 
 ## After a pick
 
 | Situation | What the app does |
 |---|---|
-| A pick is cancelled | Its containers are free for other picks at once ✓. Nothing on it can be ticked or marked done any more, and the tablet no longer shows it (fixed 12-03) |
+| A pick is cancelled | Its containers are free for other picks at once ✓. Nothing on it can be ticked or marked done any more, and the tablet no longer shows it (fixed 12-03). Recently picked keeps its lines marked "pick cancelled" (12-07) |
 | Undo cancel, or put a line back on | Allowed only if no other open pick took its containers since; otherwise refused, naming that pick ✓ |
 | Where is the material now? | "Where are they now in Plex?" shows each container's live location ✓ |
 | Which job was material at a line for? | Recently picked, searchable by job, lot, LP or serial, for 5 business days ✓ |

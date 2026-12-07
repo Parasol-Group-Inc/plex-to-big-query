@@ -26,6 +26,34 @@ don't need an entry.
 
 
 
+
+## 2026-12-07 - Picking app: 201-204 locations back in; full iPad and workflow pass
+
+### Fixed
+- **201-204 locations were never suggested.** In Plex they are location group Quality Holding (567 locations), which the
+  rules excluded, so the written rule "not 205*, 201-204 stay in" never took effect. The group is no longer excluded
+  (team, 12-07: "we want 201-204 locations, just avoid 205"); its two other named locations, Customer Returns and
+  Quality Released Staging, are excluded by name. 205 stays out (Quarantine group and the 205* pattern). Production has
+  no Admin override, so the new default applies at deploy.
+- **iPad pass** (two Haiku and two Sonnet reviewers, findings checked against the code and re-rendered in WebKit at
+  810-1194 px):
+  - on touch screens, inputs are 16 px (iOS no longer zooms the page) and controls are 44 px; board menu buttons 44 px;
+  - the page bottom stays clear of the "tap to refresh" bar and the toast;
+  - New pick under 1000 px shows each material as a block, so Suggested pick and Check are no longer off to the side;
+    "+N not eligible" opens its breakdown (it was a tooltip, unreachable by touch);
+  - the Destination list really drops other areas' lines on iOS (hidden optgroups showed anyway);
+  - "Other" on Who's picking opens full width (names were cut off);
+  - the picker rows also wrap on iPads older than iOS 16 (no container queries); Report a problem opens there too.
+- **Picker workflow:**
+  - another picker's pick says so at the top and cannot be ticked;
+  - a line left off by a creator redirects with a message (was a 404);
+  - a reported problem shows on the picker's line;
+  - "Not covered yet" gives the numbers;
+  - the sidebar says "in progress" instead of "not started";
+  - save errors show in red;
+  - a line with nothing eligible says to report a problem;
+  - Recently picked marks cancelled picks.
+- 47 tests pass.
 ## 2026-12-07 - Picking tablet: rows fit the iPad, the plan stays visible
 
 ### Fixed

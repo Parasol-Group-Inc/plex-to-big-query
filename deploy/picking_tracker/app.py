@@ -1081,6 +1081,7 @@ def item_context(p: dict, n: int, fresh: bool) -> dict:
         if have < need:
             replaced = tracker.suggest([c for c in cands if c["serial"] not in set(sel)], need - have)
     on = set(keep) | set(replaced)
+    plan = set(it.get("plan") or [])
     us = tracker.units([c for c in cands if c["eligible"] or c["serial"] in set(sel)])
     for u in us:
         for c in u["items"]:
@@ -1088,7 +1089,9 @@ def item_context(p: dict, n: int, fresh: bool) -> dict:
             c["flag"] = flags.get(c["serial"])
             c["replacement"] = c["serial"] in replaced
         u["on"] = sum(1 for c in u["items"] if c["on"])
-        u["planned"] = any(c["serial"] in set(sel) or c["serial"] in on for c in u["items"])
+        # 12-07 (Gary, job 4966): unticking everything emptied Recommended ("Nothing planned") although the pick had a
+        # plan; the planned units now stay in Recommended, unticked, so the picker can tick them back.
+        u["planned"] = any(c["serial"] in set(sel) or c["serial"] in on or c["serial"] in plan for c in u["items"])
     more = [u for u in us if not u["planned"]]
     planned_lots = {u["lot"] for u in us if u["planned"]}
     return {"item": it, "n": n, "units": [u for u in us if u["planned"]], "more": more[:MORE_UNITS],

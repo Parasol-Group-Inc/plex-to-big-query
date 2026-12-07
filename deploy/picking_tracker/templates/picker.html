@@ -1,16 +1,29 @@
 {% extends "base.html" %}{% block title %}{{ pp.name }}'s picks · Vox Picking{% endblock %}{% block poll %}banner{% endblock %}
 {% block style %}body{font-size:16px}input[type=checkbox]{width:28px;height:28px;margin:8px;accent-color:var(--accent);flex:none}
-.unit{border-top:1px solid var(--line2)}.urow{display:flex;align-items:center;gap:14px;padding:6px 20px 6px 12px;min-height:56px;cursor:pointer}
+.unit{border-top:1px solid var(--line2)}
+/* 12-07 (Diego, iPad): fixed column widths clipped the quantity and the pallet button on wide screens and hid lot / best by
+   on narrow ones. Now a grid sized to the card: one line when it fits, two lines when it does not; nothing hidden or cut. */
+.units{container-type:inline-size}
+.urow{display:grid;grid-template-columns:44px minmax(0,1.4fr) minmax(0,1fr) minmax(0,1.1fr) minmax(0,.9fr) auto 44px;
+  align-items:center;column-gap:12px;padding:6px 16px 6px 8px;min-height:56px;cursor:pointer}
+.urow>*{min-width:0;overflow-wrap:anywhere}.urow .meta{display:contents}.urow .qty{text-align:right;white-space:nowrap}
+.urow.head{min-height:0;padding-top:8px;padding-bottom:8px;background:var(--head);color:var(--soft);font-size:13px;font-weight:600}
+@container (max-width:700px){
+  .urow{grid-template-columns:44px minmax(0,1fr) auto 44px;grid-template-areas:"chk id qty btn" "chk meta meta btn";row-gap:2px}
+  .urow>.chk{grid-area:chk}.urow>.c1{grid-area:id}.urow>.qty{grid-area:qty}.urow>.btnc{grid-area:btn}
+  .urow .meta{grid-area:meta;display:flex;flex-wrap:wrap;gap:2px 14px;font-size:14px}
+  .urow .meta>*{font-weight:500}.urow .c3::before{content:"Lot "}.urow .c4::before{content:"Best by "}
+  .urow.head{display:none}}
 .kids{background:var(--bg);padding:8px 20px 12px 58px;display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:6px 16px;font-size:14px}
 .kids label{display:flex;align-items:center;gap:8px;min-height:44px;cursor:pointer}.kids input{width:26px;height:26px;margin:4px}
-.c1{width:190px;flex:none}.c2{width:120px;flex:none;font-weight:600}.c3{width:150px;flex:none;color:var(--soft);font-size:14px}.c4{width:110px;flex:none;color:var(--soft);font-size:14px}
+.c2{font-weight:600}.c3,.c4{color:var(--soft);font-size:14px}
 .mine{text-align:left;display:flex;flex-direction:column;gap:4px;padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
 .mine.on{border:2px solid var(--accent);background:var(--accent-bg)}
 .tab{height:44px;padding:0 16px;border-radius:22px;border:1px solid #C9CED5;background:var(--card);color:var(--ink);display:inline-flex;align-items:center}
 .tab.on{border-color:var(--accent);background:var(--accent-bg);color:var(--accent-ink);font-weight:600}.tab.done{border-color:#9CCFB0;background:var(--ok-bg);color:var(--ok-ink)}.tab.short{border-color:#F0C28A;background:var(--warn-bg);color:var(--warn-ink)}
 .flag{font-size:12px;color:var(--warn-ink);font-weight:600}.repl{font-size:12px;color:var(--accent-ink);font-weight:600}
 dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);padding:20px;max-width:440px;width:92vw}dialog::backdrop{background:rgba(0,0,0,.4)}
-@media (max-width:900px){.c3,.c4{display:none}}{% endblock %}
+{% endblock %}
 {% block header %}
 <header class="top" style="min-height:72px"><div class="brand" style="font-size:20px">{{ pp.name }}'s picks <span class="env {{ env }}">PLEX {{ env|upper }}</span></div>
 <div class="row"><a class="btn ghost" href="{{ url_for('recent') }}" style="min-height:44px">Recently picked</a>
@@ -68,20 +81,20 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);co
       <div class="b">Recommended · oldest first, partials first</div>
       <div class="row muted" style="font-size:14px">Untick to skip · open a pallet to take part of it · read {{ 'just now' if fresh else 'live' }} ({{ secs }} s)
         <a class="btn ghost" href="{{ url_for('picker_view', picker_id=pp.id, pick=p.id, item=n, fresh=1) }}" data-loading style="min-height:44px">Refresh</a></div></div>
-    <div class="urow" style="background:var(--head);color:var(--soft);font-size:13px;font-weight:600;min-height:0;padding:8px 20px">
-      <span style="width:24px"></span><span class="c1">Pallet / container</span><span class="c2">Location</span><span class="c3">Lot</span><span class="c4">Best by</span><span class="grow n">Qty</span><span style="width:44px"></span></div>
+    <div class="units">
+    <div class="urow head"><span class="chk"></span><span class="c1">Pallet / container</span><span class="meta"><span class="c2">Location</span><span class="c3x">Lot</span><span class="c4x">Best by</span></span><span class="qty">Qty</span><span class="btnc"></span></div>
     {% macro unitrow(u, open) %}
     <div class="unit" data-unit>
       <div class="urow">
-        {% if u.kind == 'pallet' %}<input type="checkbox" data-pallet aria-label="Whole pallet {{ u.lp }}" {{ 'checked' if u.on == u['items']|length }}>
-        {% else %}{% set c = u['items'][0] %}<input type="checkbox" name="serial" value="{{ c.serial }}" data-qty="{{ c.qty }}" aria-label="Include {{ c.serial }}" {{ 'checked' if c.on }}>{% endif %}
+        <span class="chk">{% if u.kind == 'pallet' %}<input type="checkbox" data-pallet aria-label="Whole pallet {{ u.lp }}" {{ 'checked' if u.on == u['items']|length }}>
+        {% else %}{% set c = u['items'][0] %}<input type="checkbox" name="serial" value="{{ c.serial }}" data-qty="{{ c.qty }}" aria-label="Include {{ c.serial }}" {{ 'checked' if c.on }}>{% endif %}</span>
         <div class="c1"><div class="b">{{ u.lp if u.kind == 'pallet' else u['items'][0].serial }}</div>
           <div class="muted" style="font-size:13px">{% if u.kind == 'pallet' %}Pallet · <span data-take>{{ ('take ' ~ u.on ~ ' of ') if 0 < u.on < u['items']|length }}</span>{{ u['items']|length }} ctn{{ ' · partial' if u.partial }}{% else %}{{ 'Loose · partial' if u.partial else 'Loose' }}{% endif %}</div>
           {% if u.kind != 'pallet' and u['items'][0].flag %}<div class="flag">{{ u['items'][0].flag }}</div>{% endif %}
           {% if u.kind != 'pallet' and u['items'][0].replacement %}<div class="repl">replacement</div>{% endif %}</div>
-        <div class="c2">{{ u.loc }}</div><div class="c3">{{ u.lot }}</div><div class="c4">{{ u.exp if u.exp and u.exp != '9999-12-31' else '—' }}</div>
-        <div class="grow n b">{{ u.qty|q }} {{ u['items'][0].uom }}</div>
-        {% if u.kind == 'pallet' %}<button type="button" class="ghost" data-expand aria-label="Show the containers on {{ u.lp }}" style="width:44px;min-height:44px;padding:0">{{ '▴' if open else '▾' }}</button>{% else %}<span style="width:44px"></span>{% endif %}
+        <div class="meta"><div class="c2">{{ u.loc }}</div><div class="c3">{{ u.lot or '—' }}</div><div class="c4">{{ u.exp if u.exp and u.exp != '9999-12-31' else '—' }}</div></div>
+        <div class="qty b">{{ u.qty|q }} {{ u['items'][0].uom }}</div>
+        <span class="btnc">{% if u.kind == 'pallet' %}<button type="button" class="ghost" data-expand aria-label="Show the containers on {{ u.lp }}" style="width:44px;min-height:44px;padding:0">{{ '▴' if open else '▾' }}</button>{% endif %}</span>
       </div>
       {% if u.kind == 'pallet' %}<div class="kids" data-kids data-n="{{ u['items']|length }}" style="{{ '' if open else 'display:none' }}">{% for c in u['items'] %}
         <label><input type="checkbox" name="serial" value="{{ c.serial }}" data-qty="{{ c.qty }}" {{ 'checked' if c.on }}>{{ c.serial }} · {{ c.qty|q }}{{ ' · ' ~ c.loc if c.loc != u.loc }}{% if c.flag %} <span class="flag">{{ c.flag }}</span>{% endif %}{% if c.replacement %} <span class="repl">replacement</span>{% endif %}</label>{% endfor %}</div>{% endif %}
@@ -91,7 +104,8 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);co
     <button type="button" id="morebtn" class="ghost" style="width:100%;min-height:52px;border:0;border-top:1px solid var(--line2);border-radius:0;color:var(--accent)" {{ 'disabled' if not more }}>{% if more %}Show other options ({{ more_pallets }} more pallet{{ 's' if more_pallets != 1 }}{{ ', ' ~ more_loose ~ ' loose' if more_loose }}{{ ', ' ~ more_lots ~ ' more lot' ~ ('s' if more_lots != 1) if more_lots }}){% else %}No other options: nothing else eligible{% endif %}</button>
     <div id="more" style="display:none">{% for u in more %}{{ unitrow(u, false) }}{% else %}<div class="pad muted">No other eligible containers.</div>{% endfor %}
       {% if more_left %}<div class="pad muted small" style="border-top:1px solid var(--line2)">{{ more_left }} more after these (later dates). Ask the pick creator if you need them.</div>{% endif %}
-      <div class="pad muted small" style="border-top:1px solid var(--line2)">Never listed: holds and other statuses, expired, other picks' containers, anything at a line, Retains, Quality Holding and the excluded locations.</div></div>
+      <div class="pad muted small" style="border-top:1px solid var(--line2)">Never listed: holds and other statuses, expired, other picks' containers, anything at a line, Retains, Quality Holding, Sample Room, Quarantine and the excluded locations.</div></div>
+    </div>
   </section>
   <div class="row" style="justify-content:flex-end">
     <span class="muted small grow" id="saved"></span>

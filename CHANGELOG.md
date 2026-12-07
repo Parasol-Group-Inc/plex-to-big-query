@@ -25,6 +25,16 @@ don't need an entry.
 
 
 
+
+## 2026-12-07 - Picking tablet: rows fit the iPad, the plan stays visible
+
+### Fixed
+- **Picker view rows on iPad** (Diego, production): fixed column widths cut off the quantity and the pallet button
+  (▾) on wide screens and hid Lot / Best by under 900 px (Safari with the sidebar open). The row is now a grid sized
+  to the card: one line when it fits, two lines when it does not (Lot and Best by on the second line); nothing hidden or
+  cut. Checked in WebKit at 1194 and 810 px.
+- **"Nothing planned" after unticking** (Gary, job 4966): unticking every container emptied Recommended although the
+  pick had a plan. Planned units now stay in Recommended, unticked. Tests (44 pass; the plan test fails on the old code).
 ## 2026-12-03 - Picking test app: test banner
 
 ### Added

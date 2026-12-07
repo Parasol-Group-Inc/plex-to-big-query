@@ -25,9 +25,12 @@ td{border-top:1px solid var(--line2);padding:11px 8px;vertical-align:top}th:firs
 .p-Urgent{background:var(--bad-bg);color:var(--bad-ink)}.p-High{background:var(--warn-bg);color:var(--warn-ink)}.p-Normal{background:var(--gray-bg);color:var(--soft)}
 .s-Not-started,.s-Cancelled{background:var(--gray-bg);color:var(--soft)}.s-In-progress{background:var(--accent-bg);color:var(--accent-ink)}.s-Done{background:var(--ok-bg);color:var(--ok-ink)}.s-short{background:var(--warn-bg);color:var(--warn-ink)}
 .bar{height:8px;background:var(--line2);border-radius:4px;overflow:hidden}.bar>div{height:8px;border-radius:4px;background:var(--accent)}.bar>div.full{background:var(--ok)}
-button,.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:40px;padding:0 16px;border-radius:8px;border:1px solid var(--accent);background:var(--accent);color:#fff;font:inherit;font-weight:600;cursor:pointer}
+/* 12-07 audit: in dark mode white text on the light accent / green was 2.4:1; buttons use their own darker fills. */
+:root{--btn:var(--accent);--btn-ok:var(--ok)}
+@media (prefers-color-scheme:dark){:root{--btn:#2D6AC7;--btn-ok:#1F7A3E}}
+button,.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:40px;padding:0 16px;border-radius:8px;border:1px solid var(--btn);background:var(--btn);color:#fff;font:inherit;font-weight:600;cursor:pointer}
 .btn:hover{color:#fff}button.ghost,.btn.ghost{background:var(--card);color:var(--ink);border-color:#C9CED5}button.outline,.btn.outline{background:var(--card);color:var(--accent)}
-button.green{background:var(--ok);border-color:var(--ok)}button.warn{background:var(--card);color:var(--warn-ink);border-color:var(--warn)}button.danger{background:var(--card);color:var(--bad-ink);border-color:var(--bad-ink)}
+button.green{background:var(--btn-ok);border-color:var(--btn-ok)}button.warn{background:var(--card);color:var(--warn-ink);border-color:var(--warn)}button.danger{background:var(--card);color:var(--bad-ink);border-color:var(--bad-ink)}
 button:disabled{opacity:.5;cursor:not-allowed}
 select,input[type=text],input[type=search],input[type=number],input[type=datetime-local],textarea{height:40px;border:1px solid #C9CED5;border-radius:8px;padding:0 12px;font:inherit;background:var(--card);color:var(--ink)}
 textarea{height:auto;padding:8px 12px}label.f{display:flex;flex-direction:column;gap:6px;font-weight:600}label.f span.h{font-weight:400;color:var(--muted)}
@@ -65,7 +68,8 @@ main{padding-bottom:calc(84px + env(safe-area-inset-bottom,0px))}
 #stale{bottom:calc(72px + env(safe-area-inset-bottom,0px))}#toast{bottom:calc(16px + env(safe-area-inset-bottom,0px))}
 details>summary::-webkit-details-marker{display:none}body[data-cached] main,body[data-cached] header.top{pointer-events:none}
 @media (max-width:800px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}main{padding:16px}header.top{padding:0 16px}
-[style*="grid-template-columns:repeat"]:not(.stats){grid-template-columns:1fr!important}[style*="grid-column:span"]{grid-column:auto!important}aside{width:100%!important}}
+[style*="grid-template-columns:repeat"]:not(.stats),[style*="grid-template-columns:280px"]{grid-template-columns:1fr!important}
+label.f input,label.f select,label.f textarea{min-width:0;width:100%}[style*="grid-column:span"]{grid-column:auto!important}aside{width:100%!important}}
 {% block style %}{% endblock %}
 </style></head>
 <body data-version="{{ version }}" data-warming="{{ 1 if warming else 0 }}" data-poll="{% block poll %}swap{% endblock %}" data-area-key="{% block areakey %}{% endblock %}">
@@ -126,11 +130,32 @@ window.voxToast=(function(){
   if(b.dataset.warming==='1'&&!b.dataset.cached){
     voxToast('The app just woke up and is loading Plex jobs, people and locations. The first screens may take a few seconds.');
     var w=setInterval(function(){
-      fetch('{{ url_for("version") }}',{credentials:'same-origin'}).then(function(r){return r.json()}).then(function(d){
+      fetch('{{ url_for("version") }}',{credentials:'same-origin'}).then(function(r){if(!r.ok)throw r;return r.json()}).then(function(d){
         if(!d.warming){clearInterval(w);b.dataset.warming='0';voxToast('Ready.',{done:true,hideAfter:2500});}
       }).catch(function(){});
     },3000);
   }
+})();
+</script>
+<script>
+// Pressed twice (12-07 audit). A POST form gets a one-time token on its first submit, and its buttons are disabled
+// until the page answers: a second tap, or the same form sent again, is not saved twice (the server keeps the tokens).
+// If nothing answers in 25 s the buttons come back and the toast says to check before trying again.
+(function(){
+  function tok(){try{return crypto.randomUUID()}catch(e){return Date.now().toString(36)+Math.random().toString(36).slice(2)}}
+  document.addEventListener('submit',function(e){
+    var f=e.target;if(e.defaultPrevented||(f.method||'').toLowerCase()!=='post')return;
+    if(f.dataset.sent==='1'){e.preventDefault();return;}
+    if(!f.querySelector('input[name=once]')){var i=document.createElement('input');i.type='hidden';i.name='once';i.value=tok();f.appendChild(i);}
+    f.dataset.sent='1';
+    var bs=[].slice.call(f.querySelectorAll('button,input[type=submit]')).filter(function(b){return !b.disabled});
+    setTimeout(function(){bs.forEach(function(b){b.disabled=true;b.dataset.was='1'})},0);   // after the browser read the pressed button
+    setTimeout(function(){f.dataset.sent='';bs.forEach(function(b){if(b.dataset.was){b.disabled=false;delete b.dataset.was}});
+      var l=document.getElementById('loading');if(l)l.style.display='none';
+      voxToast('This is taking longer than usual. Check whether it was saved before you try again.',{done:true});},25000);
+  });
+  window.addEventListener('pageshow',function(e){if(!e.persisted)return;document.querySelectorAll('form[data-sent]').forEach(function(f){f.dataset.sent='';
+    f.querySelectorAll('[data-was]').forEach(function(b){b.disabled=false;delete b.dataset.was})})});
 })();
 </script>
 <script>

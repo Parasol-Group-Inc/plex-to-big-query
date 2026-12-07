@@ -703,3 +703,44 @@ def test_review_1207_touch_inputs_and_ios_fallbacks(client):
     h = client.get(f"/tablet/e-marian?pick={pid}&item=0").get_data(as_text=True)
     assert "@supports not (container-type:inline-size)" in h and "if(d.showModal)" in h
     assert "Quality Holding" not in h                                       # 201-204 are picked from since 12-07
+
+
+def test_audit_1207_pressed_twice_saves_once(client):
+    # 12-07 audit (Sonnet, reproduced locally): 3 taps on Create pick made 3 picks; two "done" at once wrote two events.
+    tok = token(client, "/new?job=897")
+    create(client, tok, once="tap-1")
+    create(client, tok, once="tap-1")                                    # same form sent again
+    assert len(client.mod.store.picks) == 1
+    (pid, p), = client.mod.store.picks.items()
+    done = {"csrf": tok, "serial": ["b1", "b2", "b3"], "picker": "e-marian"}
+    client.post(f"/picks/{pid}/items/0/done", data={**done, "once": "d-1"})
+    r = client.post(f"/picks/{pid}/items/0/done", data={**done, "once": "d-1"}, follow_redirects=True)
+    assert "pressed twice, so it was saved once" in r.get_data(as_text=True)
+    kinds = [e["kind"] for e in client.mod.store.events]
+    assert kinds.count("create") == 1 and kinds.count("item_done") == 1
+
+
+def test_audit_1207_guards_run_under_the_lock(client):
+    import store as store_mod
+    tok = token(client, "/new?job=897")
+    create(client, tok)
+    (pid, p), = client.mod.store.picks.items()
+    client.post(f"/picks/{pid}/items/0/done", data={"csrf": tok, "serial": ["b1", "b2", "b3"], "picker": "e-marian"})
+    # a second done that passed the route's early check (two devices at once) is refused by the guard inside add()
+    with pytest.raises(store_mod.Refused):
+        client.mod.store.add(pid, "item_done", {}, guard=lambda q: "Already marked done." if q["items"][0]["state"] != "open" else None)
+    client.post(f"/picks/{pid}/cancel", data={"csrf": tok, "reason": "x"})
+    r = client.post(f"/picks/{pid}/cancel", data={"csrf": tok, "reason": "x"}, follow_redirects=True)
+    assert "already cancelled" in r.get_data(as_text=True)
+    assert [e["kind"] for e in client.mod.store.events].count("cancel") == 1
+
+
+def test_audit_1207_error_pages_have_a_way_back(client):
+    r = client.get("/picks/nope")
+    assert r.status_code == 404 and "Pick board" in r.get_data(as_text=True) and "does not exist" in r.get_data(as_text=True)
+    r = client.post("/picks/nope/cancel", data={"csrf": "wrong"})
+    assert r.status_code == 400 and "Reload it" in r.get_data(as_text=True) and "Pick board" in r.get_data(as_text=True)
+    assert client.get("/apple-touch-icon.png").status_code == 204
+    h = client.get("/").get_data(as_text=True)
+    assert "name='once'" in h.replace('"', "'") or "i.name='once'" in h      # every POST form gets a one-time token
+    assert "--btn:#2D6AC7" in h                                               # dark-mode buttons readable

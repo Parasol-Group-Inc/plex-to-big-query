@@ -40,7 +40,7 @@ sys.path.insert(0, str(HERE))
 sys.path.append(str(HERE.parent / "picking_app"))   # the read-only REST client, shared with the old app (after HERE)
 import tracker  # noqa: E402
 from plex_api import PlexApi  # noqa: E402
-from store import Store  # noqa: E402
+from store import Refused, Store  # noqa: E402
 
 ENV = os.environ.get("PLEX_ENV", "test").lower()
 MT = __import__("zoneinfo").ZoneInfo("America/Denver")
@@ -156,9 +156,57 @@ def _guard():
         if not tok or not secrets.compare_digest(str(tok), str(session.get("csrf", ""))):
             if request.headers.get("X-CSRF-Token") is not None:
                 return {"ok": False, "error": "This page is out of date. Reload it and try again."}, 400
-            return "This page is out of date (form token). Go back, reload it and try again.", 400
+            try:
+                return render_template("error.html", code=400, back=_back(),
+                                       msg="This page was open too long (its form expired). Reload it and do it again."), 400
+            except Exception:  # noqa: BLE001
+                return "This page is out of date. Go back, reload it and try again.", 400
         if IAP_REQUIRED and who() == "unverified":
             return "Your sign-in could not be verified. Reload the page.", 403
+        # 12-07 audit: a double tap (or a resubmitted form) saved twice: two identical picks, two "done" events.
+        # Every form carries a token made when the page loaded (base.html); a token seen before is not saved again.
+        once = request.form.get("once")
+        if once:
+            with _ONCE_LOCK:
+                now = time.time()
+                for k in [k for k, t in _ONCE.items() if now - t > 6 * 3600]:
+                    del _ONCE[k]
+                seen = once in _ONCE
+                _ONCE[once] = now
+            if seen:
+                flash("Already saved: that button was pressed twice, so it was saved once.", "ok")
+                return redirect(_back())
+
+
+_ONCE: dict = {}
+_ONCE_LOCK = threading.Lock()
+
+
+def _back() -> str:
+    """Where to send someone back to: the page they came from (same site only), else the board."""
+    ref = request.referrer or ""
+    return ref if ref.startswith(request.host_url) else url_for("board")
+
+
+@app.errorhandler(400)
+@app.errorhandler(403)
+@app.errorhandler(404)
+@app.errorhandler(500)
+def _error_page(e):
+    """12-07 audit: errors were bare server pages with no way back."""
+    code = getattr(e, "code", 500) or 500
+    if request.headers.get("X-CSRF-Token") is not None or request.path.startswith("/api/"):
+        return {"ok": False, "error": f"Error {code}. Reload the page."}, code
+    if code >= 500:
+        app.logger.error("page error on %s: %s", request.path, getattr(e, "original_exception", e))
+    msg = {400: "That request was not complete. Go back, reload the page and try again.",
+           403: "Only approved pick creators can do this. Ask Jennilyn or Emilio to add you on the Admin page.",
+           404: "That page or pick does not exist (it may have been cancelled or the link is old).",
+           }.get(code, "Something went wrong on our side. Nothing was saved. Try again; if it keeps happening, tell Emilio.")
+    try:
+        return render_template("error.html", code=code, msg=msg, back=_back()), code
+    except Exception:  # noqa: BLE001 - the error page must never fail
+        return f"{msg} <a href='/'>Back to the pick board</a>", code
 
 
 @app.after_request
@@ -506,9 +554,13 @@ def _write(fn):
     try:
         r = fn()
         return True if r is None else r       # None means "not saved"; a config write returns None (audit 12-02)
+    except Refused as e:                      # the pick changed first (pressed twice, two devices): nothing written
+        flash(str(e), "error")
+        return None
     except Exception as e:  # noqa: BLE001
-        app.logger.error("pick event write failed: %s", e)
-        flash(f"Not saved: {e}", "error")
+        app.logger.error("pick event write failed: %s", e)        # the write-failure alert watches this line
+        # 12-07 audit: the raw database error was shown to pickers
+        flash("Not saved: the app could not reach its database. Nothing changed; try again in a minute.", "error")
         return None
 
 
@@ -543,7 +595,10 @@ def service_worker():
 
 
 @app.get("/favicon.ico")
+@app.get("/apple-touch-icon.png")
+@app.get("/apple-touch-icon-precomposed.png")
 def favicon():
+    # iPads ask for the home-screen icons on every visit (the only errors in production logs, 12-07): answer "none".
     return "", 204
 
 
@@ -770,7 +825,8 @@ def edit(pid):
 @creator_only
 def cancel(pid):
     get_pick(pid)
-    if _write(lambda: store.add(pid, "cancel", {"reason": _form("reason")}, actor=who())) is not None:
+    if _write(lambda: store.add(pid, "cancel", {"reason": _form("reason")}, actor=who(),
+                                guard=lambda q: "This pick was already cancelled." if q and q.get("cancelled") else None)) is not None:
         flash("Pick cancelled; its containers are free for other picks.", "ok")
     return redirect(request.form.get("next") or url_for("pick_detail", pid=pid))
 
@@ -797,7 +853,8 @@ def reopen(pid):
         flash(f"Not reopened. {held_message(held)} Cancel or change that pick first, or create a new pick for this job.",
               "error")
         return redirect(url_for("pick_detail", pid=pid))
-    if _write(lambda: store.add(pid, "reopen", {}, actor=who())) is not None:
+    if _write(lambda: store.add(pid, "reopen", {}, actor=who(),
+                                guard=lambda q: None if q and q.get("cancelled") else "This pick is not cancelled.")) is not None:
         flash("Pick reopened.", "ok")
     return redirect(url_for("pick_detail", pid=pid))
 
@@ -842,8 +899,11 @@ def take(pid):
     if p.get("picker_id"):
         flash(f"{p['name']} was already taken by {p.get('picker_name')}.", "error")
         return redirect(url_for("tablet"))
-    _write(lambda: store.add(pid, "assign", {"picker_id": pp["id"], "picker_name": pp["name"], "took": True},
-                             actor=who(), picker=pp["name"]))
+    if _write(lambda: store.add(pid, "assign", {"picker_id": pp["id"], "picker_name": pp["name"], "took": True},
+                                actor=who(), picker=pp["name"],
+                                guard=lambda q: f"{q['name']} was already taken by {q.get('picker_name')}."
+                                if q and q.get("picker_id") and q["picker_id"] != pp["id"] else None)) is None:
+        return redirect(url_for("tablet"))
     return redirect(url_for("picker_view", picker_id=pp["id"], pick=pid))
 
 
@@ -948,7 +1008,9 @@ def item_done(pid, n):
               "ticked. Tick what you moved until it covers the need, or report a problem.", "error")
         return redirect(back)
     kind = "item_done" if covered else "item_short"
-    if _write(lambda: store.add(pid, kind, d, actor=who(), picker=_tablet_picker(), item=n)) is None:
+    if _write(lambda: store.add(pid, kind, d, actor=who(), picker=_tablet_picker(), item=n,
+                                guard=lambda q: "Already marked done." if q and q["items"][n]["state"] != tracker.ITEM_OPEN
+                                else None)) is None:
         return redirect(back)
     msg = f"{it.get('part_no')}: {tracker.fmt(d['qty'])} {it.get('uom') or ''} recorded{' (short, approved)' if kind == 'item_short' else ''}."
     if d["missing"]:
@@ -973,7 +1035,9 @@ def item_reopen(pid, n):
     if held:
         flash(f"Not reopened. {held_message(held)} Tick other containers on a new pick, or ask a creator.", "error")
     elif not (msg := not_yours(p)):
-        _write(lambda: store.add(pid, "item_reopen", {}, actor=who(), picker=_tablet_picker(), item=n))
+        _write(lambda: store.add(pid, "item_reopen", {}, actor=who(), picker=_tablet_picker(), item=n,
+                                 guard=lambda q: "Already reopened." if q and q["items"][n]["state"] == tracker.ITEM_OPEN
+                                 else None))
     else:
         flash(msg, "error")
     return redirect(url_for("picker_view", picker_id=tablet_id, pick=pid, item=n) if tablet_id else url_for("pick_detail", pid=pid))

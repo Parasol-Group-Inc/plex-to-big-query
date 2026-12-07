@@ -35,7 +35,7 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);co
 <aside style="width:270px;flex:none;display:flex;flex-direction:column;gap:10px">
   {% for m in mine %}
   <a class="mine {{ 'on' if p and m.id == p.id }}" href="{{ url_for('picker_view', picker_id=pp.id, pick=m.id) }}">
-    <span class="b" style="font-size:15px">{{ m.name }}</span>
+    <span class="b" style="font-size:15px">{{ m.name }}</span><span style="font-size:13px">{{ m.what }}</span>
     <span class="muted" style="font-size:13px">{{ m.priority or 'Normal' }} · {{ 'done' if m.status == 'Done' else (m.n_done ~ ' of ' ~ m.n_items ~ ' done' if m.n_done else ('in progress' if m.status == 'In progress' else 'not started')) }}{{ ' · ' ~ m.due if m.due }}</span></a>
   {% else %}<div class="card pad muted">No picks for you right now. Check "Unassigned" on the <a href="{{ url_for('tablet') }}">first screen</a>.</div>{% endfor %}
 </aside>
@@ -75,7 +75,7 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);co
     <div class="b">{{ 'Done' if item.state == 'done' else 'Done short' }} by {{ item.done_by }} · {{ item.done_at|mt }}: {{ item.picked.qty|q }} {{ item.uom }} in {{ item.picked.containers|length }} container{{ 's' if item.picked.containers|length != 1 }}{{ ' · lot ' ~ item.picked.lots if item.picked.lots }}</div>
     <div class="small muted" style="margin-top:6px">{% for c in item.picked.containers %}{{ c.serial }}{{ ' (from ' ~ c.loc ~ ')' if c.loc }}{{ ', ' if not loop.last }}{% endfor %}</div>
     <form method="post" action="{{ url_for('item_reopen', pid=p.id, n=n) }}" style="margin-top:10px"><input type="hidden" name="csrf" value="{{ csrf }}">
-      <input type="hidden" name="picker" value="{{ pp.id }}"><button class="ghost">Reopen (fix the containers)</button></form>
+      <input type="hidden" name="picker" value="{{ pp.id }}"><button class="ghost" data-confirm="Tap again to reopen">Reopen (fix the containers)</button></form>
   </section>
   {% else %}
   <form id="doneform" method="post" action="{{ url_for('item_done', pid=p.id, n=n) }}" style="display:flex;flex-direction:column;gap:16px">
@@ -85,7 +85,7 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);co
   <section class="card" style="overflow:hidden">
     <div class="row" style="justify-content:space-between;padding:14px 20px;border-bottom:1px solid var(--line2)">
       <div class="b">Recommended · oldest first, partials first</div>
-      <div class="row muted" style="font-size:14px">Untick to skip · open a pallet to take part of it · read {{ 'just now' if fresh else 'live' }} ({{ secs }} s)
+      <div class="row muted" style="font-size:14px">Untick to skip · tap a pallet to see its containers · read {{ 'just now' if fresh else 'live' }} ({{ secs }} s)
         <a class="btn ghost" href="{{ url_for('picker_view', picker_id=pp.id, pick=p.id, item=n, fresh=1) }}" data-loading style="min-height:44px">Refresh</a></div></div>
     <div class="units">
     <div class="urow head"><span class="chk"></span><span class="c1">Pallet / container</span><span class="meta"><span class="c2">Location</span><span class="c3x">Lot</span><span class="c4x">Best by</span></span><span class="qty">Qty</span><span class="btnc"></span></div>
@@ -175,6 +175,9 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);co
   });
   // the whole row toggles its box (audit 12-02: 24 px boxes were the only target)
   f.addEventListener('click',function(e){var r=e.target.closest('.urow');if(!r||e.target.closest('input,button,a,label'))return;
+    // 12-07 usage: on a pallet row a tap ticked or unticked the whole pallet (Gary switched a 9-container pallet
+    // 12 times in a minute). Tapping a pallet row now opens its containers; its own box still takes the whole pallet.
+    var ex=r.querySelector('[data-expand]');if(ex){ex.click();return;}
     var c=r.querySelector('input[type=checkbox]');if(!c)return;c.checked=!c.checked;c.dispatchEvent(new Event('change',{bubbles:true}))});
   f.querySelectorAll('[data-expand]').forEach(function(b){b.addEventListener('click',function(){var k=b.closest('[data-unit]').querySelector('[data-kids]');var o=k.style.display==='none';k.style.display=o?'':'none';b.textContent=o?'▴':'▾'})});
   var mb=document.getElementById('morebtn'),ml=mb.textContent;

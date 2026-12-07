@@ -35,7 +35,7 @@
   <tr class="{{ 'hl' if p.id == new }}">
     <td class="muted" style="white-space:nowrap">{{ p.due or '—' }}</td>
     <td><a class="b" href="{{ url_for('pick_detail', pid=p.id) }}" style="color:var(--ink)">{{ p.name }}</a>
-      <div class="muted small">Job {{ p.job_no }} · {{ p.n_items }} item{{ 's' if p.n_items != 1 }}{% if p.note %} · {{ p.note }}{% endif %}</div>
+      <div class="muted small">{{ p.what }}{% if p.note %} · {{ p.note }}{% endif %}</div>
       {% if p.problems %}<div class="small" style="color:var(--bad-ink)">Problem: {{ p.problems[-1].text }} ({{ p.problems[-1].by }})</div>{% endif %}</td>
     <td>{{ p.area or '' }}</td><td>{{ p.dest or '—' }}</td>
     <td>{% if creator and p.open %}

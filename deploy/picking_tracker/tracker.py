@@ -30,10 +30,11 @@ DEFAULT_RULES = {
     # Sample Room (Component Sample Room, Sample Room, SR-A/B ...) and Quarantine: out since 12-03 (Jennilyn, decision 6).
     # Supply Crib, Subcontractor and Bottling Return stay in ("it would encourage them to put that stuff away or use it").
     # Quality Holding: back in on 12-07 (team: "we want 201-204 locations, just avoid 205"). Its 567 locations are the
-    # 201-204 racks plus four named ones; Customer Returns and Quality Released Staging stay out by name below.
+    # 201-204 racks plus four named ones; Customer Returns stays out by name below. Quality Released Staging is picked
+    # from (team, 12-07: "can we add this one to be picked from as well?").
     "exclude_groups": ["Retains", "Sample Room", "Quarantine"],
     "exclude_locations": ["R and D", "Receiving", "Receiving Dock", "Receiving Inspection", "Reefer Truck",
-                          "Customer Returns", "Quality Released Staging",
+                          "Customer Returns",
                           "Quarantine Labels", "Inspection Samples Room", "Warehouse Office", "WIP - CSR",
                           "z**DO NOT USE**", "Pre-Weigh Waste", "Pre-Weigh Returns"],
     "exclude_patterns": ["205*", "R[0-9]-[0-9]*", "R[0-9][0-9]-[0-9]*"],

@@ -3,6 +3,24 @@
 
 The app works end to end on the deployed site: 20 of 20 checks passed on 12-03, after 12 bugs found on 12-02 were fixed. Eight of your nine acceptance tests passed outright; the ninth (AT7) failed and is fixed.
 
+## First day live, and what changed because of it (12-07)
+
+The production app had its first real day on 12-07: Isabel, Diego and Alan made 22 picks, and Gary, Sebastian and Guadalupe ticked 151 times and finished 8 lines. Nothing was lost, and no pick was saved twice. Three things the data showed, all changed the same day:
+
+| What happened | Change |
+|---|---|
+| Guadalupe marked the label line of job 4966 done four times between 12:01 and 12:15 and reopened it three times in between, always with the same container, S063943. Reopen appears where the green Done button was, so the next tap hit it. | Reopen and Leave off now need a second tap ("Tap again to reopen", 4 seconds) |
+| At 11:18 Gary switched a 9-container pallet between all ticked and none about 12 times in one minute: a tap anywhere on a pallet row ticked or unticked the whole pallet. | Tapping a pallet row now opens its containers. The pallet's own box still takes the whole pallet |
+| 17 of the 22 picks were named "Night Time Fat Burn / Blend / 595", one for each Pre-Weigh job, so Sebastian's list showed 17 identical names. | Every list (board, picker list, unassigned) shows the job and the material under the name, e.g. "Job 2691 · 12368-01VOXNU-1" |
+
+Also on 12-07:
+- **201-204 and Quality Released Staging are picked from.** Only 205 is avoided.
+- **A double tap now saves once.**
+- **Error pages have a way back.**
+- **Dark mode is readable.**
+
+Jobs 4966 and 170 were each split into two picks, one per line (labels to one picker, bottles to another). That works today. Tell us if you would rather assign pickers per line inside one pick.
+
 ## Second audit, after your decisions (12-03 afternoon)
 
 Your seven decisions were checked two ways: an independent version of the rules agreed with the app on **84 of 84** real pick lines (40 jobs; 0 suggestions from Sample Room or Quarantine), and a test agent ran the whole workflow (24 of 26 checks pass, 1 partly, 1 not testable). It found one real bug, fixed the same afternoon: **a picker could still tick and mark done on a cancelled pick**; now refused. Your team's first use (6 picks by Diego, Marginoth and Alan, 66 ticks at a median of 0.13 s) is in the repo write-up `docs/PICKING_AUDIT_2026-12-03.md`. Two new data questions are on [Your decisions](#questions).

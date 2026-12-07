@@ -42,6 +42,8 @@ What the app does when a pick does not go the plain way. Each row comes from you
 
 | Situation | What the app does |
 |---|---|
+| Reopen a finished line, or leave a line off | Needs a second tap within 4 seconds ("Tap again to reopen"), so a tap that lands where the Done button was does not reopen it (12-07) |
+| A tap on a pallet row | Opens the pallet's containers. Only the pallet's own box ticks the whole pallet (12-07) |
 | A button is pressed twice, or a form is sent again | Saved once. The second press shows "Already saved: that button was pressed twice, so it was saved once." (12-07) |
 | Two tablets mark the same line done at the same moment | One is saved; the other gets "Already marked done." (12-07) |
 | Nothing answers for 25 seconds | The buttons come back, and a message says to check whether it was saved before trying again (12-07) |

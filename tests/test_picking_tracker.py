@@ -30,9 +30,9 @@ LOCS = tracker.location_index([{"locationCode": c, "locationType": t} for c, t i
     ("R5-3", "Storage"), ("R8-4", "Storage"), ("R and D", "Storage"), ("z**DO NOT USE**", "Storage"),
     ("Pre-Weigh Waste", "Storage"), ("Pre-Weigh Returns", "Storage"), ("Bottling 6", "Workcenter"),
     ("Roll Compaction", "Workcenter"), ("Receiving Inspection", "Storage"), ("QH-1", "Storage"), ("WIP - CSR", "Storage"),
-    ("Customer Returns", "Storage")]],
+    ("Customer Returns", "Storage"), ("Quality Released Staging", "Storage")]],
     {"QH-1": "Quality Holding", "203-01A-01": "Quality Holding", "205-01A-01": "Quarantine", "R5-3": "Retains",
-     "107-02A-01": "Warehouse", "Customer Returns": "Quality Holding"}, RULES)
+     "107-02A-01": "Warehouse", "Customer Returns": "Quality Holding", "Quality Released Staging": "Quality Holding"}, RULES)
 LOTS = tracker.lot_index([{"id": "L1", "lotNumber": "L1", "useByDateTime": "2054-02-15T07:00:00Z"},
                           {"id": "L2", "lotNumber": "L2", "useByDateTime": "2054-03-13T07:00:00Z"},
                           {"id": "L3", "lotNumber": "L3", "useByDateTime": "2054-06-01T07:00:00Z"},
@@ -53,16 +53,18 @@ def test_AT2_never_suggests_excluded_stock():
           cont("waste", 10, loc="Pre-Weigh Waste"), cont("ret", 10, loc="Pre-Weigh Returns"),
           cont("line", 10, loc="Bottling 6"), cont("roll", 10, loc="Roll Compaction"),
           cont("recv", 10, loc="Receiving Inspection"), cont("qh", 10, loc="QH-1"), cont("csr", 10, loc="WIP - CSR"),
-          cont("cret", 10, loc="Customer Returns"), cont("exp", 10, lot="OLD"), cont("empty", 0)]
+          cont("cret", 10, loc="Customer Returns"), cont("qrs", 10, loc="Quality Released Staging"),
+          cont("exp", 10, lot="OLD"), cont("empty", 0)]
     out = {c["serial"]: c["why"] for c in cl(cs)}
     # 201-204 are Plex group Quality Holding: picked from since 12-07 ("just avoid 205", Quarantine)
     assert out.pop("ok") is None and out.pop("rel") is None and out.pop("p203") is None and out.pop("qh") is None
+    assert out.pop("qrs") is None                       # Quality Released Staging: picked from since 12-07 (team)
     assert all(out.values()), out
     assert out["r53"] == "Retains" and out["r84"] == "excluded location" and out["p205"] == "Quarantine"
     assert out["cret"] == "excluded location"
     assert out["line"] == out["roll"] == "at a line" and out["exp"] == "expired"           # best-by 11-30 < today
     plan = tracker.suggest(cl(cs), 1000)
-    assert sorted(plan) == ["ok", "p203", "qh", "rel"]
+    assert sorted(plan) == ["ok", "p203", "qh", "qrs", "rel"]
 
 
 def test_AT3_partials_first_then_whole_pallets_then_containers_off_a_pallet():
@@ -744,3 +746,20 @@ def test_audit_1207_error_pages_have_a_way_back(client):
     h = client.get("/").get_data(as_text=True)
     assert "name='once'" in h.replace('"', "'") or "i.name='once'" in h      # every POST form gets a one-time token
     assert "--btn:#2D6AC7" in h                                               # dark-mode buttons readable
+
+
+
+def test_usage_1207_lists_show_job_and_material_and_risky_taps_confirm(client):
+    # 12-07 production usage: 17 picks shared one name; a pallet row tap flipped the whole pallet; Reopen right after Done.
+    tok = token(client, "/new?job=897")
+    create(client, tok, name="Same name")
+    (pid, p), = client.mod.store.picks.items()
+    assert "Job 897 · 3 materials" in client.get("/").get_data(as_text=True)
+    client.post(f"/picks/{pid}/items/1/leave_off", data={"csrf": tok, "off": "1"})
+    client.post(f"/picks/{pid}/items/2/leave_off", data={"csrf": tok, "off": "1"})
+    h = client.get(f"/tablet/e-marian?pick={pid}&item=0").get_data(as_text=True)
+    assert "Job 897 · " + client.mod.store.picks[pid]["items"][0]["part_no"] in h
+    assert "var ex=r.querySelector('[data-expand]');if(ex){ex.click();return;}" in h
+    client.post(f"/picks/{pid}/items/0/done", data={"csrf": tok, "serial": ["b1", "b2", "b3"], "picker": "e-marian"})
+    h = client.get(f"/tablet/e-marian?pick={pid}&item=0").get_data(as_text=True)
+    assert 'data-confirm="Tap again to reopen"' in h

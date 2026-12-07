@@ -537,7 +537,20 @@ def due_label(p: dict) -> str:
 
 
 def row(p: dict) -> dict:
-    return {**p, "due": due_label(p), "pct": round(100 * p["n_done"] / p["n_items"]) if p["n_items"] else 0}
+    return {**p, "due": due_label(p), "pct": round(100 * p["n_done"] / p["n_items"]) if p["n_items"] else 0,
+            "what": what_label(p)}
+
+
+def what_label(p: dict) -> str:
+    """Job and material, shown under every pick name (12-07 usage: 17 of 22 production picks were all named "Night
+    Time Fat Burn / Blend / 595", one per Pre-Weigh job; the picker's list showed 17 identical names)."""
+    on = [i for i in p.get("items") or [] if i.get("state") != tracker.ITEM_OFF]
+    if len(on) == 1:
+        it = on[0]
+        mat = f"{it.get('part_no')}{' · ' + tracker.short_name(it.get('part_name')) if it.get('part_name') else ''}"
+    else:
+        mat = f"{len(on)} materials"
+    return f"Job {p.get('job_no')} · {mat}"
 
 
 def sort_key(p: dict):

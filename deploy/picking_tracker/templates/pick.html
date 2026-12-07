@@ -54,9 +54,9 @@
         {% for c in cs %}{{ c.serial }}{% if c.qty is defined and c.qty is not none %} · {{ c.qty|q }}{% endif %}{% if c.loc %} · from {{ c.loc }}{% endif %}{{ '; ' if not loop.last }}{% endfor %}</div>{% endfor %}
       {% if it.picked and it.picked.reason %}<div class="small">Short because: {{ it.picked.reason }}</div>{% endif %}</td>
     <td style="white-space:nowrap">
-      {% if it.state in ('done','short') %}<form method="post" action="{{ url_for('item_reopen', pid=p.id, n=it.n) }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ghost">Reopen</button></form>
+      {% if it.state in ('done','short') %}<form method="post" action="{{ url_for('item_reopen', pid=p.id, n=it.n) }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ghost" data-confirm="Tap again to reopen">Reopen</button></form>
       {% elif creator and it.state == 'left off' %}<form method="post" action="{{ url_for('item_leave_off', pid=p.id, n=it.n) }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="off" value="0"><button class="ghost">Put back on</button></form>
-      {% elif creator and p.open %}<form method="post" action="{{ url_for('item_leave_off', pid=p.id, n=it.n) }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="off" value="1"><button class="ghost">Leave off</button></form>{% endif %}
+      {% elif creator and p.open %}<form method="post" action="{{ url_for('item_leave_off', pid=p.id, n=it.n) }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="off" value="1"><button class="ghost" data-confirm="Tap again to leave it off">Leave off</button></form>{% endif %}
     </td>
   </tr>{% endfor %}
   </tbody></table>

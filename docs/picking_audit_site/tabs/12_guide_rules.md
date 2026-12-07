@@ -9,8 +9,8 @@ A container is suggested only if it passes all eight checks; the app then picks 
 |---|---|---|---|
 | 1 | Status | Not OK or Released (Hold, Lot Hold, Quarantine, Allocated, Defective, Expired) | The status |
 | 2 | Location type | At a line (Plex location type Workcenter) | "at a line" |
-| 3 | Location group | In Retains, Sample Room or Quarantine (the last two since your 12-03 decision). Quality Holding, the 201-204 racks, is picked from since 12-07 | The group |
-| 4 | Named locations | R and D, Receiving, Receiving Dock, Receiving Inspection, Reefer Truck, Customer Returns, Quality Released Staging, Quarantine Labels, Inspection Samples Room, Warehouse Office, WIP - CSR, z\*\*DO NOT USE\*\*, Pre-Weigh Waste, Pre-Weigh Returns | "named location" |
+| 3 | Location group | In Retains, Sample Room or Quarantine (the last two since your 12-03 decision). Quality Holding (the 201-204 racks and Quality Released Staging) is picked from since 12-07 | The group |
+| 4 | Named locations | R and D, Receiving, Receiving Dock, Receiving Inspection, Reefer Truck, Customer Returns, Quarantine Labels, Inspection Samples Room, Warehouse Office, WIP - CSR, z\*\*DO NOT USE\*\*, Pre-Weigh Waste, Pre-Weigh Returns | "named location" |
 | 5 | Name patterns | Starts 205 (201-204 stay in), or R#-# / R##-# (retains racks) | "205\*" / the pattern |
 | 6 | Dates | Past best-by or use-by, whichever is first, against today in Mountain time | "expired" |
 | 7 | Other picks | Already on another open pick | "on another open pick" |
@@ -46,7 +46,7 @@ Never offered as destinations: Label Approval, Label Design, Label Rework.
 | Container statuses that can be picked | OK, Released |
 | Location types never picked from | Workcenter |
 | Location groups never picked from | Retains, Sample Room, Quarantine |
-| Locations never picked from | The 14 names in check 4 |
+| Locations never picked from | The 13 names in check 4 |
 | Location name patterns | 205\*, R#-#, R##-# |
 | Who counts as a picker | Plex position "Technician / Lead … Warehouse" |
 | Areas and destinations | The table above |

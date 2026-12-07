@@ -21,6 +21,23 @@ https://claude.ai/artifact/CXF6aCCJk1SvDgwxSPzi3Z (questions, findings, videos w
 and a knowledge base of the rules and exceptions), built from [picking_audit_site/](picking_audit_site/README.md). Branch
 `dev-picking-tracker`, folder `ptbq-picking-tracker`.
 
+## First day of real use (2026-12-07) and the safeguards it led to
+
+Production events on 12-07 (`PlexOps.pick_events`, env prod): 22 creates (Isabel, Diego, Alan), 151 tick saves (Gary 66,
+Sebastian 75, Guadalupe 10), 8 lines done, 3 line reopens, 1 reassign, no problems reported, no cancels, no duplicates.
+- **Accidental reopens.** Guadalupe's label line on pick b0b576c2c8da went done 12:01, 12:03, 12:03 and 12:15, reopened
+  after each of the first three, same container each time. Reopen and Leave off now take a second tap within 4 s
+  (`data-confirm` in base.html; also usable on any other button).
+- **Whole-pallet toggling.** Gary's pick 5a0088673e00 flipped a 9-container pallet between 9 and 0 about 12 times in
+  one minute (11:18). A tap on a pallet row now opens the pallet; the pallet's own checkbox still ticks it whole.
+- **Identical names.** 17 of 22 picks were all named "Night Time Fat Burn / Blend / 595" (one per Pre-Weigh job;
+  creators typed the blend's name). `what_label` puts "Job N · material" under every name on the board, the picker's
+  list and Unassigned.
+- **Not changed:**
+  - Jobs 4966 and 170 were split into two picks, one per line (labels / bottles) for two pickers. Per-line pickers
+    inside one pick would be a new feature.
+  - Pre-Weigh picks of 30-52 containers (12159-01VOXNU-1, 1,214.71 kg) look right for small kg containers.
+
 ## Pressed twice, errors and loaders (since 2026-12-07)
 
 A UI/UX audit on 12-07 (one Sonnet and one Haiku reviewer, checked against the code and reproduced on a local copy)
@@ -157,8 +174,8 @@ its reason:
    Subcontractor and Bottling Return stay eligible on purpose. **Quality Holding is NOT excluded since 12-07:** in Plex
    it is the 201-204 racks (567 locations) plus four named locations, and the team picks from 201-204 ("we want 201-204
    locations, just avoid 205"). Until 12-07 the group rule hid every 201-204 container although rule 5 meant to keep them.
-4. **Not named** R and D, Receiving, Receiving Dock, Receiving Inspection, Reefer Truck, Customer Returns, Quality
-   Released Staging (these two since 12-07, the other Quality Holding names), Quarantine Labels,
+4. **Not named** R and D, Receiving, Receiving Dock, Receiving Inspection, Reefer Truck, Customer Returns (since
+   12-07; Quality Released Staging, the other Quality Holding name, is picked from on purpose), Quarantine Labels,
    Inspection Samples Room, Warehouse Office, WIP - CSR, `z**DO NOT USE**`, Pre-Weigh Waste or Pre-Weigh
    Returns (the exact Plex names; her open question).
 5. **Name pattern:** not `205*` (201-204 stay eligible), not `R#-#` / `R##-#`.

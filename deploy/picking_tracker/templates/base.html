@@ -138,6 +138,16 @@ window.voxToast=(function(){
 })();
 </script>
 <script>
+// Second tap to confirm (12-07 usage: a picker reopened a line she had just marked done, three times in three minutes:
+// Reopen appears where the green Done button was). A button with data-confirm asks "Tap again ..." for 4 s first.
+document.addEventListener('click',function(e){
+  var b=e.target.closest('button[data-confirm]');if(!b)return;
+  if(b.dataset.armed==='1'){delete b.dataset.armed;return;}
+  e.preventDefault();b.dataset.armed='1';b.dataset.label=b.dataset.label||b.textContent;b.textContent=b.dataset.confirm;b.classList.add('warn');
+  setTimeout(function(){if(b.dataset.armed==='1'){delete b.dataset.armed;b.textContent=b.dataset.label;b.classList.remove('warn');}},4000);
+},true);
+</script>
+<script>
 // Pressed twice (12-07 audit). A POST form gets a one-time token on its first submit, and its buttons are disabled
 // until the page answers: a second tap, or the same form sent again, is not saved twice (the server keeps the tokens).
 // If nothing answers in 25 s the buttons come back and the toast says to check before trying again.

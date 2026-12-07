@@ -28,6 +28,18 @@ don't need an entry.
 
 
 
+
+## 2026-12-07 - Picking app: Quality Released Staging picked from; safeguards from the first day of real use
+
+### Changed
+- **Quality Released Staging is picked from** (team, 12-07). Customer Returns stays excluded by name.
+- **Safeguards from production use on 12-07** (22 picks, 151 tick saves, 8 lines done):
+  - Reopen and Leave off take a second tap within 4 s. A picker reopened a line she had just finished, three times in
+    three minutes.
+  - A tap on a pallet row opens its containers instead of ticking or unticking the whole pallet. One picker flipped a
+    9-container pallet about 12 times in a minute.
+  - Every list shows "Job N · material" under the pick name. 17 of 22 picks shared one name.
+- 51 tests pass.
 ## 2026-12-07 - Picking app: a double tap saves once; friendly errors; dark-mode contrast
 
 ### Fixed

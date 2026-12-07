@@ -29,8 +29,10 @@ LOCS = tracker.location_index([{"locationCode": c, "locationType": t} for c, t i
     ("107-02A-01", "Storage"), ("117-14C-05", "Storage"), ("205-01A-01", "Storage"), ("203-01A-01", "Storage"),
     ("R5-3", "Storage"), ("R8-4", "Storage"), ("R and D", "Storage"), ("z**DO NOT USE**", "Storage"),
     ("Pre-Weigh Waste", "Storage"), ("Pre-Weigh Returns", "Storage"), ("Bottling 6", "Workcenter"),
-    ("Roll Compaction", "Workcenter"), ("Receiving Inspection", "Storage"), ("QH-1", "Storage"), ("WIP - CSR", "Storage")]],
-    {"QH-1": "Quality Holding", "R5-3": "Retains", "107-02A-01": "Warehouse"}, RULES)
+    ("Roll Compaction", "Workcenter"), ("Receiving Inspection", "Storage"), ("QH-1", "Storage"), ("WIP - CSR", "Storage"),
+    ("Customer Returns", "Storage")]],
+    {"QH-1": "Quality Holding", "203-01A-01": "Quality Holding", "205-01A-01": "Quarantine", "R5-3": "Retains",
+     "107-02A-01": "Warehouse", "Customer Returns": "Quality Holding"}, RULES)
 LOTS = tracker.lot_index([{"id": "L1", "lotNumber": "L1", "useByDateTime": "2054-02-15T07:00:00Z"},
                           {"id": "L2", "lotNumber": "L2", "useByDateTime": "2054-03-13T07:00:00Z"},
                           {"id": "L3", "lotNumber": "L3", "useByDateTime": "2054-06-01T07:00:00Z"},
@@ -51,14 +53,16 @@ def test_AT2_never_suggests_excluded_stock():
           cont("waste", 10, loc="Pre-Weigh Waste"), cont("ret", 10, loc="Pre-Weigh Returns"),
           cont("line", 10, loc="Bottling 6"), cont("roll", 10, loc="Roll Compaction"),
           cont("recv", 10, loc="Receiving Inspection"), cont("qh", 10, loc="QH-1"), cont("csr", 10, loc="WIP - CSR"),
-          cont("exp", 10, lot="OLD"), cont("empty", 0)]
+          cont("cret", 10, loc="Customer Returns"), cont("exp", 10, lot="OLD"), cont("empty", 0)]
     out = {c["serial"]: c["why"] for c in cl(cs)}
-    assert out.pop("ok") is None and out.pop("rel") is None and out.pop("p203") is None   # 203/204 stay eligible
+    # 201-204 are Plex group Quality Holding: picked from since 12-07 ("just avoid 205", Quarantine)
+    assert out.pop("ok") is None and out.pop("rel") is None and out.pop("p203") is None and out.pop("qh") is None
     assert all(out.values()), out
-    assert out["r53"] == "Retains" and out["r84"] == "excluded location" and out["qh"] == "Quality Holding"
+    assert out["r53"] == "Retains" and out["r84"] == "excluded location" and out["p205"] == "Quarantine"
+    assert out["cret"] == "excluded location"
     assert out["line"] == out["roll"] == "at a line" and out["exp"] == "expired"           # best-by 11-30 < today
     plan = tracker.suggest(cl(cs), 1000)
-    assert sorted(plan) == ["ok", "p203", "rel"]
+    assert sorted(plan) == ["ok", "p203", "qh", "rel"]
 
 
 def test_AT3_partials_first_then_whole_pallets_then_containers_off_a_pallet():
@@ -658,3 +662,44 @@ def test_picker_rows_always_carry_lot_best_by_and_the_pallet_button(client):
     row = h[h.index('<div class="unit" data-unit>'):]
     row = row[:row.index('<div class="unit" data-unit>', 10)] if row.count('<div class="unit" data-unit>') > 1 else row
     assert 'class="meta"' in row and 'class="c3"' in row and 'class="c4"' in row and "data-expand" in h
+
+
+def test_review_1207_picker_page_says_what_happened(client):
+    # 12-07 full iPad/UX pass (2 Haiku + 2 Sonnet reviewers): states where the picker page hid what happened.
+    tok = token(client, "/new?job=897")
+    create(client, tok)                                                      # given to Marian
+    (pid, p), = client.mod.store.picks.items()
+    h = client.get(f"/tablet/e-diego?pick={pid}&item=0").get_data(as_text=True)
+    assert "This is Marian R's pick now" in h and 'id="doneform"' not in h            # another picker's pick: read only
+    r = client.post(f"/picks/{pid}/items/0/done", data={"csrf": tok, "serial": ["b1"], "picker": "e-marian"},
+                    follow_redirects=True)
+    assert "Not covered yet: " in r.get_data(as_text=True) and " ticked." in r.get_data(as_text=True)   # with numbers
+    client.post(f"/picks/{pid}/problem", data={"csrf": tok, "picker": "e-marian", "item": "0", "reason": "Damaged"})
+    assert "Problem reported" in client.get(f"/tablet/e-marian?pick={pid}&item=0").get_data(as_text=True)
+    client.post(f"/picks/{pid}/items/1/leave_off", data={"csrf": tok, "off": "1"})
+    r = client.get(f"/tablet/e-marian?pick={pid}&item=1", follow_redirects=True)
+    h = r.get_data(as_text=True)
+    assert r.status_code == 200 and "was left off this pick by a creator" in h and "Left off by a creator" in h
+
+
+def test_review_1207_recently_picked_marks_cancelled_picks(client):
+    tok = token(client, "/new?job=897")
+    create(client, tok)
+    (pid, p), = client.mod.store.picks.items()
+    client.post(f"/picks/{pid}/items/0/done", data={"csrf": tok, "serial": ["b1", "b2", "b3"], "picker": "e-marian"})
+    assert client.mod.store.picks[pid]["items"][0]["state"] == "done"
+    assert "pick cancelled" not in client.get("/recent").get_data(as_text=True)
+    client.post(f"/picks/{pid}/cancel", data={"csrf": tok, "reason": "test"})
+    assert client.mod.store.picks[pid].get("cancelled")
+    assert "pick cancelled" in client.get("/recent").get_data(as_text=True)
+
+
+def test_review_1207_touch_inputs_and_ios_fallbacks(client):
+    h = client.get("/").get_data(as_text=True)
+    assert "@media (pointer:coarse)" in h and "font-size:16px" in h and "safe-area-inset-bottom" in h
+    tok = token(client, "/new?job=897")
+    create(client, tok)
+    (pid, p), = client.mod.store.picks.items()
+    h = client.get(f"/tablet/e-marian?pick={pid}&item=0").get_data(as_text=True)
+    assert "@supports not (container-type:inline-size)" in h and "if(d.showModal)" in h
+    assert "Quality Holding" not in h                                       # 201-204 are picked from since 12-07

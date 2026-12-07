@@ -6,8 +6,8 @@ an event (BigQuery PlexOps.pick_events); `fold` turns the events into picks, and
 events (rules, approved creators, pickers added as "Other") into the settings Jennilyn edits without a deploy.
 
 Rules: Jennilyn's "Vox Picking App · Requirements v1" (2026-12-01), section "Pick rules":
-- eligible only if status OK or Released; not at a workcenter (a line); not in location group Retains or
-  Quality Holding; not in a named location (R and D, Receiving ..., DO NOT USE, pre-weigh waste / returns);
+- eligible only if status OK or Released; not at a workcenter (a line); not in location group Retains (Quality
+  Holding until 12-07: its 201-204 racks are picked from, only 205 is avoided); not in a named location (R and D, Receiving ..., DO NOT USE, pre-weigh waste / returns);
   not starting with 205; not R#-#; best-by / use-by not before today; not on another open pick; matching the
   line's lot or expiration lock;
 - order: oldest date first; partial containers and partial pallets first; stay on ONE lot when it can cover
@@ -29,8 +29,11 @@ DEFAULT_RULES = {
     "exclude_types": ["Workcenter"],
     # Sample Room (Component Sample Room, Sample Room, SR-A/B ...) and Quarantine: out since 12-03 (Jennilyn, decision 6).
     # Supply Crib, Subcontractor and Bottling Return stay in ("it would encourage them to put that stuff away or use it").
-    "exclude_groups": ["Retains", "Quality Holding", "Sample Room", "Quarantine"],
+    # Quality Holding: back in on 12-07 (team: "we want 201-204 locations, just avoid 205"). Its 567 locations are the
+    # 201-204 racks plus four named ones; Customer Returns and Quality Released Staging stay out by name below.
+    "exclude_groups": ["Retains", "Sample Room", "Quarantine"],
     "exclude_locations": ["R and D", "Receiving", "Receiving Dock", "Receiving Inspection", "Reefer Truck",
+                          "Customer Returns", "Quality Released Staging",
                           "Quarantine Labels", "Inspection Samples Room", "Warehouse Office", "WIP - CSR",
                           "z**DO NOT USE**", "Pre-Weigh Waste", "Pre-Weigh Returns"],
     "exclude_patterns": ["205*", "R[0-9]-[0-9]*", "R[0-9][0-9]-[0-9]*"],

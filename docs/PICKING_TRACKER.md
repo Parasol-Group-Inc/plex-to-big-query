@@ -71,7 +71,7 @@ month at idle prices) or a working keep-warm ping (blocked by IAP, open item 3).
 | Pull containers per material part, never all inventory | `containers?partId=` per material |
 | Flag a unit mismatch instead of suggesting | `tracker.unit_mismatch`: e.g. "the job needs kgs, the stock is in eaches". No suggestion; red on Create pick and on the tablet |
 | Exclusions in a config table Jennilyn edits without a deploy | **Admin page** (`/admin`) → config events in `PlexOps.pick_events` (`pick_id` `_config`). The defaults are her list (below). Every change is kept, with who made it |
-| Eligibility (status, workcenter type, Retains / Quality Holding groups, named locations, 205*, R#-#, DO NOT USE, pre-weigh waste / returns, expired, on another open pick, lot lock) | `tracker.classify`; reason shown per container |
+| Eligibility (status, workcenter type, Retains / Sample Room / Quarantine groups, named locations, 205*, R#-#, DO NOT USE, pre-weigh waste / returns, expired, on another open pick, lot lock) | `tracker.classify`; reason shown per container |
 | Suggestion order (oldest date, partials and partial pallets first, one lot when it covers, whole pallets, containers off a pallet only for the remainder, stop when covered) | `tracker.units` / `tracker.suggest` |
 | Overpick: last container whole, overage shown | Never splits a container. "Covered · 16.63 over goes to the line" |
 | Shortage: suggest everything, Short N, Pick partial / Leave off | Create pick: Short badge and banner with both buttons. A kept short line is **approved short** in the creator's name |
@@ -123,13 +123,16 @@ its reason:
 
 1. **Status OK or Released.** Hold, Lot Hold, Quarantine and Allocated are out.
 2. **Not a workcenter location** (Type = Workcenter: any line, Roll Compaction).
-3. **Not in location group Retains, Quality Holding, Sample Room or Quarantine** (R5-1 … R8-4, Receiving Inspection,
-   Component Sample Room, Sample Room, SR-A/B …, the 205 Quarantine locations). Sample Room and Quarantine since 12-03
-   (decision 6); Supply Crib, Subcontractor and Bottling Return stay eligible on purpose.
-4. **Not named** R and D, Receiving, Receiving Dock, Receiving Inspection, Reefer Truck, Quarantine Labels,
+3. **Not in location group Retains, Sample Room or Quarantine** (R5-1 … R8-4, Component Sample Room, Sample Room,
+   SR-A/B …, the 205 Quarantine locations). Sample Room and Quarantine since 12-03 (decision 6); Supply Crib,
+   Subcontractor and Bottling Return stay eligible on purpose. **Quality Holding is NOT excluded since 12-07:** in Plex
+   it is the 201-204 racks (567 locations) plus four named locations, and the team picks from 201-204 ("we want 201-204
+   locations, just avoid 205"). Until 12-07 the group rule hid every 201-204 container although rule 5 meant to keep them.
+4. **Not named** R and D, Receiving, Receiving Dock, Receiving Inspection, Reefer Truck, Customer Returns, Quality
+   Released Staging (these two since 12-07, the other Quality Holding names), Quarantine Labels,
    Inspection Samples Room, Warehouse Office, WIP - CSR, `z**DO NOT USE**`, Pre-Weigh Waste or Pre-Weigh
    Returns (the exact Plex names; her open question).
-5. **Name pattern:** not `205*` (203 and 204 stay eligible), not `R#-#` / `R##-#`.
+5. **Name pattern:** not `205*` (201-204 stay eligible), not `R#-#` / `R##-#`.
 6. **Not past best-by or use-by**, whichever comes first, against today in Mountain time.
 7. **Not on another open pick.**
 8. **Matches the line's lock**, if any: a specific lot, or expiring on or after a date.

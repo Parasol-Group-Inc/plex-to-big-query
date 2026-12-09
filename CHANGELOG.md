@@ -42,6 +42,10 @@ don't need an entry.
 - `state_repaired`, `city_repaired`, `zip_repaired` (leading zero restored), `address_repairs` (what changed),
   `is_placeholder_address`, `state_zip_mismatch`. The raw columns are unchanged; nothing is written to Plex.
   Rule CUST-05; CUST-04 gets its measure. `docs/CUSTOMER_ADDRESSES.md`, "Repaired and inferred columns".
+- `reports/plex_sql/customer_addresses_view.sql`: the Plex SQL Developer version (flags, `address_types`, USA from
+  the state; not the zip + city rule, which needs BigQuery's US zip table). Not yet run in Plex. Rules CUST-04/05
+  measures fixed to the hub's one-row `value` + `detail` shape. Prod verified (`plex-etl-sales-orders-tccvc`):
+  same counts as test.
 
 ## 2026-12-09 - Customer addresses report: fix the first run's view error
 

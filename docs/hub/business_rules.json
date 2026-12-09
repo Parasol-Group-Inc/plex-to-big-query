@@ -3819,8 +3819,8 @@
    ],
    "measure_hint": "Addresses per type combination.",
    "measure": {
-    "label": "Active addresses per type combination",
-    "sql": "SELECT address_types, COUNT(*) AS addresses FROM `voxdatalake.PlexProd.customer_addresses_report` WHERE address_active GROUP BY 1 ORDER BY 2 DESC"
+    "label": "Active addresses that are both ship-to and bill-to (one address, several types)",
+    "sql": "SELECT COUNTIF(is_ship_to AND is_bill_to) AS value, FORMAT('%d active addresses: %d ship-to, %d bill-to, %d both', COUNT(*), COUNTIF(is_ship_to), COUNTIF(is_bill_to), COUNTIF(is_ship_to AND is_bill_to)) AS detail FROM `voxdatalake.PlexProd.customer_addresses_report` WHERE address_active"
    },
    "no_measure_reason": null,
    "finding": null
@@ -3852,8 +3852,8 @@
    ],
    "measure_hint": "Addresses per country_source.",
    "measure": {
-    "label": "Addresses per country source (plex / inferred from state / inferred from zip and city / none)",
-    "sql": "SELECT IFNULL(country_source, 'none') AS source, COUNT(*) AS addresses FROM `voxdatalake.PlexProd.customer_addresses_report` GROUP BY 1 ORDER BY 2 DESC"
+    "label": "Addresses whose country is inferred as USA (not set in Plex)",
+    "sql": "SELECT COUNTIF(country_source LIKE 'inferred%') AS value, FORMAT('%d addresses: %d country from Plex, %d inferred from state, %d from zip and city, %d none (%d of them placeholders)', COUNT(*), COUNTIF(country_source = 'plex'), COUNTIF(country_source = 'inferred from state'), COUNTIF(country_source = 'inferred from zip and city'), COUNTIF(country_source IS NULL), COUNTIF(country_source IS NULL AND is_placeholder_address)) AS detail FROM `voxdatalake.PlexProd.customer_addresses_report`"
    },
    "no_measure_reason": null,
    "finding": null

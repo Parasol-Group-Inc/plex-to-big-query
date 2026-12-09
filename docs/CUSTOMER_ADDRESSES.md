@@ -213,6 +213,12 @@ So 1,070 real (non-placeholder) addresses are left without a country: a city the
 suburb, a typo), no zip, or foreign addresses Plex never marked (state `Queensland`, `Victoria`, `NSW`, `Wales`).
 Repairs made: 297 states rebuilt from the city, 1,504 states taken from the zip, 187 zip leading zeros restored.
 
+**Deployed and verified 2026-12-09** (deploy `2026-12-09T1844Z`): the test job, then the prod job
+(`plex-etl-sales-orders-tccvc`, view created 19:45 UTC, 31 extractions, no errors) built the view with exactly the
+numbers above in both datasets. This also confirms the ETL's service account can read the public zip table.
+A Plex SQL Developer version (`reports/plex_sql/customer_addresses_view.sql`) carries the flags and the
+state-based inference, not the zip + city rule (Plex has no US zip table); not yet run in Plex.
+
 **Known limits:** a ZCTA city is the zip's principal place, so an address in a suburb with the main city's zip
 stays uninferred (no wrong answer, just no answer). Puerto Rico (`PR`) counts as USA. A placeholder is detected by
 its words, so a new kind of placeholder text ("TBA", "Amazon") is not caught until added.

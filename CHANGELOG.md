@@ -31,6 +31,15 @@ don't need an entry.
 
 
 
+## 2026-12-09 - Customer addresses report: fix the first run's view error
+
+### Fixed
+- **`customer_addresses_report` failed to create on its first TEST run** ("Invalid cast from INT64 to
+  TIMESTAMP"; the job still exited 0). Plex's `Last_Updated` lands as nanoseconds since 1970 in Mountain local
+  time, so the column is now `last_updated_mt` (DATETIME, Mountain), read like the other report SQL. The raw
+  extractions were fine (8,201 addresses, 266 countries, `31 extraction(s)`). The fixed SQL was run against
+  PlexTest and compared with Plex TEST's REST API: 303 addresses of 150 random customers identical.
+
 ## 2026-12-09 - Customer addresses report (ship-to / bill-to)
 
 ### Added

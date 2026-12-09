@@ -3812,8 +3812,8 @@
      "lines": "addr CTE (is_* flags), address_types"
     }
    ],
-   "verified": false,
-   "verify_note": "Built 2026-12-09; columns checked against the schema catalog, data checked through Plex's REST API. Awaiting the first pipeline run.",
+   "verified": true,
+   "verify_note": "2026-12-09 on TEST: 303 addresses of 150 random customers matched Plex's REST API exactly (flags, address, country, active). 8,201 addresses: 4,117 ship-to, 4,139 bill-to, 58 both.",
    "doc_sources": [
     "docs/reports/customer_addresses_report.md"
    ],

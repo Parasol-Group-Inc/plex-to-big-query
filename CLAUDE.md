@@ -605,6 +605,14 @@ the REST API key (`plex-api-consumer-*`, its own Developer Portal app) are `gcp.
 `docs/PLEX_CREDENTIALS.md`. Local Docker on the Mac runs Chromium emulated and times out on Plex
 pages for any user: test screens in Cloud Run.
 
+## Customer addresses: the type is five flags (since 2026-12-09)
+
+`customer_addresses_report` (Sales Orders pipeline) has every Plex customer address, one row each. Plex has no
+single address type: `is_ship_to` / `is_bill_to` / `is_remit_to` / `is_quote_to` / `is_sold_to`, and one address
+can be several, so filter on a flag, never on the `address_types` label. `Last_Updated` lands as INT64 nanoseconds
+in Mountain time (`last_updated_mt`); a plain cast to TIMESTAMP failed the first view create. Most addresses have
+no country in Plex itself. All angles: `docs/CUSTOMER_ADDRESSES.md`.
+
 ## Job naming
 
 `plex-etl-<pipeline>` for Cloud Run jobs, `plex-<pipeline>-sync` for schedulers

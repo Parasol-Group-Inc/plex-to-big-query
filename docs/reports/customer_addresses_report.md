@@ -1,6 +1,6 @@
 # Customer Addresses (ship-to / bill-to)
 
-> **Status:** 🔬 Built 2026-12-09, awaiting first run · **Category:** Sales · **Runs:** rides the Sales Orders pipeline, prod 1 PM / 6 PM / 11 PM probe + 4 AM full (`PlexOps.etl_schedule`), test nightly
+> **Status:** ✅ Verified on TEST 2026-12-09 (303 addresses identical to Plex's API); prod pending · **Category:** Sales · **Runs:** rides the Sales Orders pipeline, prod 1 PM / 6 PM / 11 PM probe + 4 AM full (`PlexOps.etl_schedule`), test nightly
 
 ## What this tells you
 
@@ -35,13 +35,16 @@ Plex's customer address list (`Common_v_Customer_Address`) joined to the custome
 | `phone`, `email`, `shipping_instructions` | Contact details and the instructions that pre-fill an order's Special Instructions |
 | `is_residential`, `address_active` | Plex flags |
 | `bill_to_address_code` | The bill-to this address invoices to, if set |
-| `customer_no`, `customer_address_no`, `last_updated` | Plex keys and last change |
+| `customer_no`, `customer_address_no` | Plex keys |
+| `last_updated_mt` | Last change, Mountain time (Plex's REST API shows the same moment in UTC) |
 
 ## Flags and open questions
 
 - Inactive addresses and inactive customers are included; filter `address_active` / `customer_status` if you want only live ones.
-- Sample counts above come from 60 random active customers read from Plex's API on 2026-12-09, before the first run.
+- **Most addresses have no country.** In Plex TEST 7,182 of 8,201 addresses have no country set (Plex's API shows them blank too); `country` is NULL there. Read a blank country as "not entered", most likely USA, not as unknown data.
+- A customer with no address at all has no row (2 in TEST on 12-09, both created 2026-10-10).
+- **Checked 2026-12-09 on TEST:** 303 addresses of 150 random customers matched Plex's REST API exactly (type flags, street, city, state, zip, country, active). Full write-up: [CUSTOMER_ADDRESSES.md](../CUSTOMER_ADDRESSES.md).
 
 ## More detail
 
-`reports/sql/customer_addresses_view.sql` header comment.
+[CUSTOMER_ADDRESSES.md](../CUSTOMER_ADDRESSES.md) (all angles) and the `reports/sql/customer_addresses_view.sql` header comment.

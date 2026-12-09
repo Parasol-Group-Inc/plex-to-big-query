@@ -3791,6 +3791,36 @@
    "measure": null,
    "no_measure_reason": "Where a note shows is a Plex screen behaviour with no data to count.",
    "finding": null
+  },
+  {
+   "id": "CUST-04",
+   "area": "Customers",
+   "title": "An address's type is five flags, and one address can be several types",
+   "rule": "customer_addresses_report keeps Plex's Ship To / Bill To / Remit To / Quote To / Sold To flags as separate TRUE/FALSE columns. A ship-to list filters is_ship_to; a billing list filters is_bill_to. An address that is both appears in both lists. address_types is a display label only.",
+   "why": "Jennilyn asked for ship-to addresses and their type (2026-12-09). Plex has no single type column: in 60 random active customers, 2 had one address that is ship-to, bill-to, remit-to and quote-to at once.",
+   "decided_by": "Emilio",
+   "decided_on": "2026-12-09",
+   "quote": null,
+   "status": "in force",
+   "open_item": null,
+   "reports": [
+    "customer_addresses_report"
+   ],
+   "enforced_in": [
+    {
+     "file": "reports/sql/customer_addresses_view.sql",
+     "lines": "addr CTE (is_* flags), address_types"
+    }
+   ],
+   "verified": false,
+   "verify_note": "Built 2026-12-09; columns checked against the schema catalog, data checked through Plex's REST API. Awaiting the first pipeline run.",
+   "doc_sources": [
+    "docs/reports/customer_addresses_report.md"
+   ],
+   "measure_hint": "Addresses per type combination.",
+   "measure": null,
+   "no_measure_reason": "The view is created on the first pipeline run after this deploy; add a measure (addresses per type combination) then.",
+   "finding": null
   }
  ],
  "disagreements": [

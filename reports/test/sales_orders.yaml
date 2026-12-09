@@ -170,6 +170,20 @@ extractions:
     probe: [Change_Date]
     page_key: Customer_No
     page_size: 1000
+  - plex_view: Common_v_Customer_Address
+    bq_table: raw_Common_v_Customer_Address
+    filter: ""
+    date_col: ""
+    probe: [Last_Updated, Add_Date, Customer_Address_No]
+    page_key: Customer_Address_No
+    page_size: 1000
+  - plex_view: Common_v_Country
+    bq_table: raw_Common_v_Country
+    filter: ""
+    date_col: ""
+    probe: [Country_Key]
+    page_key: Country_Key
+    page_size: 1000
 
   - plex_view: Part_v_Customer_Part_Price
     bq_table: raw_Part_v_Customer_Part_Price
@@ -368,3 +382,7 @@ bq_view:
   - name: sales_reps_report
     display_name: "Sales Reps (Inside Sales roster)"
     sql_file: gs://voxdatalake-report-configs/sql/sales_reps_view.sql
+
+  - name: customer_addresses_report
+    display_name: "Customer Addresses (ship-to / bill-to)"
+    sql_file: gs://voxdatalake-report-configs/sql/customer_addresses_view.sql

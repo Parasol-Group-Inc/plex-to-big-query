@@ -73,7 +73,13 @@ SELECT
 
   a.customer_no_i                                   AS customer_no,
   a.customer_address_no_i                           AS customer_address_no,
-  SAFE_CAST(a.Last_Updated AS TIMESTAMP)            AS last_updated
+  -- Plex's Last_Updated is Mountain local time; the extract stores it as
+  -- nanoseconds since 1970 (INT64), so it is read as a DATETIME in Mountain
+  -- time, not a UTC TIMESTAMP (Plex's REST API shows the same moment as UTC).
+  COALESCE(
+    DATETIME(TIMESTAMP_MICROS(DIV(NULLIF(SAFE_CAST(CAST(a.Last_Updated AS STRING) AS INT64), 0), 1000))),
+    DATETIME(SAFE_CAST(CAST(a.Last_Updated AS STRING) AS TIMESTAMP))
+  )                                                 AS last_updated_mt
 
 FROM addr a
 LEFT JOIN `{gcp_project}.{dataset}.raw_Common_v_Customer` c

@@ -1,6 +1,6 @@
 # Customer Addresses (ship-to / bill-to)
 
-> **Status:** ✅ Verified on TEST 2026-12-09 (303 addresses identical to Plex's API); prod pending · **Category:** Sales · **Runs:** rides the Sales Orders pipeline, prod 1 PM / 6 PM / 11 PM probe + 4 AM full (`PlexOps.etl_schedule`), test nightly
+> **Status:** ✅ Verified 2026-12-09 on TEST and PROD (600 sampled addresses identical to Plex's API) · **Category:** Sales · **Runs:** rides the Sales Orders pipeline, prod 1 PM / 6 PM / 11 PM probe + 4 AM full (`PlexOps.etl_schedule`), test nightly
 
 ## What this tells you
 
@@ -41,7 +41,7 @@ Plex's customer address list (`Common_v_Customer_Address`) joined to the custome
 ## Flags and open questions
 
 - Inactive addresses and inactive customers are included; filter `address_active` / `customer_status` if you want only live ones.
-- **Most addresses have no country.** In Plex TEST 7,182 of 8,201 addresses have no country set (Plex's API shows them blank too); `country` is NULL there. Read a blank country as "not entered", most likely USA, not as unknown data.
+- **Most addresses have no country.** In Plex TEST 7,182 of 8,201 addresses have no country set (Plex's API shows them blank too); `country` is NULL there. Read a blank country as "not entered": every address a foreign order shipped to has its country set, and the blanks are US addresses or placeholders (FBA, TBD, pick-up). Some US zips lost their leading zero in the import (`7666` for `07666`).
 - A customer with no address at all has no row (2 in TEST on 12-09, both created 2026-10-10).
 - **Checked 2026-12-09 on TEST:** 303 addresses of 150 random customers matched Plex's REST API exactly (type flags, street, city, state, zip, country, active). Full write-up: [CUSTOMER_ADDRESSES.md](../CUSTOMER_ADDRESSES.md).
 

@@ -14,6 +14,7 @@ Rule: CUST-04 in [hub/business_rules.json](hub/business_rules.json).
 - [How it is built](#how-it-is-built)
 - [What it looked like on day one](#what-it-looked-like-on-day-one)
 - [How it was verified](#how-it-was-verified)
+- [Countries: missing, and do they matter?](#countries-missing-and-do-they-matter)
 - [Things that bite](#things-that-bite)
 - [Related](#related)
 
@@ -112,7 +113,55 @@ PlexProd: see [Prod run](#prod-run).
 
 ### Prod run
 
-To be filled after the first prod run.
+- **2026-12-09 18:23 UTC, `plex-etl-sales-orders-9p6sp`** (after the fix, deploy `2026-12-09T1815Z`): 8,201
+  addresses extracted, `Created/replaced BigQuery view voxdatalake.PlexProd.customer_addresses_report`, 8,201 rows.
+  Prod and test held the same addresses that day.
+- **Compared with Plex PROD's REST API:** 150 random customers, 297 addresses, **0 differences**. 3 API
+  customers have no row: ESTA2 and FLOR2 have no addresses; PODSK was not checked (probably new since the run).
+- The test job was re-run first (`8,201` rows in `PlexTest.customer_addresses_report`) and prod started only
+  after that passed.
+
+## Countries: missing, and do they matter?
+
+**Short answer: the countries that matter are already there.** Every address a foreign order shipped to has its
+country set. The addresses without one are US addresses or placeholders. Measured on PlexProd, 2026-12-09.
+
+Of the 904 sales orders in Plex (`Sales_v_PO.Customer_Address_No` = the order's ship-to):
+
+| Ship-to country | Customers | Orders |
+|---|---|---|
+| USA (set) | 155 | 530 |
+| none set | 170 | 335 |
+| foreign (13 countries: Singapore, Hong Kong, Jamaica, Uganda, Puerto Rico, Sweden, UK, Ecuador, Pakistan, Canada, Lithuania, Dominican Republic) | 17 | 30 |
+| set to a country with a blank name | 2 | 7 |
+
+Every active address, by what the address itself shows:
+
+| Country | Addresses | Customers | Addresses used on an order |
+|---|---|---|---|
+| none set, state is not a US state (mostly no state at all) | 2,853 | 2,588 | 47 |
+| placeholder or blank ("TBD", empty) | 2,339 | 2,338 | 26 |
+| none set, but the state is a US state | 2,004 | 1,325 | 97 |
+| foreign (set) | 753 | 614 | 20 |
+| USA (set) | 251 | 180 | 165 |
+
+The ordered-to addresses with no country and no US state are placeholders, not foreign addresses: "FBA",
+"TBD", "Customer will arrange pick up", "3PL - customer will supply labels", plus a few US addresses whose
+state was lost in the import (Indianapolis 46219, Tampa 33606, Las Vegas 89120). The country could be
+**inferred** for the 2,004 addresses with a US state (USA), but not safely from the zip alone: many foreign
+postcodes are also 4-5 digits.
+
+**The 2026 import damaged addresses beyond the country** (in Plex itself, not our copy):
+
+- US zips lost their leading zero: NJ `07666` reads `7666`, MA `02301` reads `2301`.
+- Two-word states were split: "Teaneck, New Jersey" became City `Teaneck New`, State blank (or State `JERSEY`);
+  "Jamaica, New York" became City `Jamaica New`, State `YORK` (148 addresses).
+- 2,339 active addresses are placeholders ("TBD" or empty).
+
+None of this stops the view from working, but anything that prints or validates addresses (labels, carrier
+integrations, tax) should not trust these fields blindly. Fixing it is data entry in Plex: the REST API can update
+an address (`PUT /mdm/v1/customers/{id}/addresses/{id}`, tested 11-19), so a reviewed bulk fix is possible if
+the business wants it.
 
 ## Things that bite
 

@@ -1,6 +1,6 @@
 # Business rules
 
-*Generated from `docs/hub/business_rules.json` by `python scripts/hub/rules_tab.py --md`. Do not edit by hand.* Collected 2026-11-13; 94 rules. The hub's Business rules tab shows the same rules with live numbers.
+*Generated from `docs/hub/business_rules.json` by `python scripts/hub/rules_tab.py --md`. Do not edit by hand.* Collected 2026-11-13; 95 rules. The hub's Business rules tab shows the same rules with live numbers.
 
 ## Revenue and shipping
 
@@ -895,6 +895,16 @@
 - **Decided:** Emilio, 2026-12-09 · status: in force
 - **Reports:** `customer_addresses_report`
 - **Enforced in:** `reports/sql/customer_addresses_view.sql` lines addr CTE (is_* flags), address_types
+- **Measured:** -: Active addresses per type combination (None)
+
+### CUST-05 USA is inferred only where the address proves it; raw address fields are never changed
+
+- **Rule:** country_inferred = Plex's country, else USA when the state is a US code, or a two-word state split into the city and confirmed by the zip, or (no usable state) a real US zip whose city matches the address's city. Never from the zip alone. Repairs (state, city, zip leading zero) only where Plex's country is blank or USA, in *_repaired columns beside the untouched raw ones; nothing is written to Plex.
+- **Why:** Most Plex addresses have no country and the 2026 import split two-word states and dropped zip leading zeros. Of 754 addresses Plex marks foreign, 88 have a valid US zip but only 1 also matches the city (a real US address marked Colombia), so zip+city is safe and zip alone is not.
+- **Decided:** Emilio, 2026-12-09 · D49 · status: in force
+- **Reports:** `customer_addresses_report`
+- **Enforced in:** `reports/sql/customer_addresses_view.sql` lines us_zip, fix, fix2, fix3 CTEs; country_inferred, *_repaired
+- **Measured:** -: Addresses per country source (plex / inferred from state / inferred from zip and city / none) (None)
 
 ## Where the docs and the code disagree
 

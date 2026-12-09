@@ -32,6 +32,10 @@ Plex's customer address list (`Common_v_Customer_Address`) joined to the custome
 | `is_ship_to`, `is_bill_to`, `is_remit_to`, `is_quote_to`, `is_sold_to` | The address's types (TRUE/FALSE) |
 | `address_types` | The same types as text |
 | `address`, `city`, `state`, `zip`, `county`, `country` | The address |
+| `country_inferred`, `country_source` | The country, with USA filled in where the address proves it (`plex`, `inferred from state`, `inferred from zip and city`) |
+| `state_repaired`, `city_repaired`, `zip_repaired`, `address_repairs` | Copies fixed for import damage (split states, lost zip zeros), and what was fixed. The raw columns are untouched |
+| `is_placeholder_address` | "TBD", "FBA", pick-up or blank addresses |
+| `state_zip_mismatch` | The state typed in Plex disagrees with the zip |
 | `phone`, `email`, `shipping_instructions` | Contact details and the instructions that pre-fill an order's Special Instructions |
 | `is_residential`, `address_active` | Plex flags |
 | `bill_to_address_code` | The bill-to this address invoices to, if set |
@@ -41,7 +45,7 @@ Plex's customer address list (`Common_v_Customer_Address`) joined to the custome
 ## Flags and open questions
 
 - Inactive addresses and inactive customers are included; filter `address_active` / `customer_status` if you want only live ones.
-- **Most addresses have no country.** In Plex TEST 7,182 of 8,201 addresses have no country set (Plex's API shows them blank too); `country` is NULL there. Read a blank country as "not entered": every address a foreign order shipped to has its country set, and the blanks are US addresses or placeholders (FBA, TBD, pick-up). Some US zips lost their leading zero in the import (`7666` for `07666`).
+- **Most addresses have no country in Plex; use `country_inferred`.** It adds USA where the state, or a real US zip with a matching city, proves it (3,647 addresses on 12-09); about 1,070 real addresses still have none. In Plex TEST 7,182 of 8,201 addresses have no country set (Plex's API shows them blank too); `country` is NULL there. Read a blank country as "not entered": every address a foreign order shipped to has its country set, and the blanks are US addresses or placeholders (FBA, TBD, pick-up). Some US zips lost their leading zero in the import (`7666` for `07666`).
 - A customer with no address at all has no row (2 in TEST on 12-09, both created 2026-10-10).
 - **Checked 2026-12-09 on TEST:** 303 addresses of 150 random customers matched Plex's REST API exactly (type flags, street, city, state, zip, country, active). Full write-up: [CUSTOMER_ADDRESSES.md](../CUSTOMER_ADDRESSES.md).
 

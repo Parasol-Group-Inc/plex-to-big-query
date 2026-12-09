@@ -611,7 +611,10 @@ pages for any user: test screens in Cloud Run.
 single address type: `is_ship_to` / `is_bill_to` / `is_remit_to` / `is_quote_to` / `is_sold_to`, and one address
 can be several, so filter on a flag, never on the `address_types` label. `Last_Updated` lands as INT64 nanoseconds
 in Mountain time (`last_updated_mt`); a plain cast to TIMESTAMP failed the first view create. Most addresses have
-no country in Plex itself. All angles: `docs/CUSTOMER_ADDRESSES.md`.
+no country in Plex itself: `country_inferred` adds USA from a US state code, a split two-word state rebuilt from
+the city, or a real US zip whose city matches (`bigquery-public-data.geo_us_boundaries.zip_codes`); never from the
+zip alone (88 of 754 foreign addresses have a valid US zip). Raw columns stay as Plex has them; `*_repaired` sit
+beside them. All angles: `docs/CUSTOMER_ADDRESSES.md`.
 
 ## Job naming
 

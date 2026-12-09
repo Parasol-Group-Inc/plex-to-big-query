@@ -2417,6 +2417,15 @@ resource "google_storage_bucket_object" "sales_reps_view_sql" {
   content_type = "text/plain"
 }
 
+# Added 2026-12-09 (Jennilyn) — every customer address with its ship-to /
+# bill-to / remit-to flags. Rides the sales_orders pipeline.
+resource "google_storage_bucket_object" "customer_addresses_view_sql" {
+  name         = "sql/customer_addresses_view.sql"
+  bucket       = google_storage_bucket.report_configs.name
+  source       = "${path.module}/../reports/sql/customer_addresses_view.sql"
+  content_type = "text/plain"
+}
+
 resource "google_storage_bucket_object" "sales_revenue_by_rep_view_sql" {
   name         = "sql/sales_revenue_by_rep_view.sql"
   bucket       = google_storage_bucket.report_configs.name

@@ -31,6 +31,15 @@ don't need an entry.
 
 
 
+## 2026-12-09 - Customer addresses report (ship-to / bill-to)
+
+### Added
+- **`customer_addresses_report`** (Sales Orders pipeline, Jennilyn): every customer address with its
+  type. New extractions `Common_v_Customer_Address` and `Common_v_Country` in both `reports/sales_orders.yaml`
+  and `reports/test/sales_orders.yaml` (29 → 31). Plex gives the type as five 0/1 flags (Ship To, Bill To,
+  Remit To, Quote To, Sold To) and one address can carry several, so the view exposes them as booleans plus
+  a readable `address_types` label. Doc: `docs/reports/customer_addresses_report.md`.
+
 ## 2026-12-07 - Picking app: connection fail-safes
 
 ### Added

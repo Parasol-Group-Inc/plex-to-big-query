@@ -225,6 +225,28 @@ extractions:
     page_key: Customer_No
     page_size: 1000
 
+  # Customer addresses (2026-12-09, Jennilyn) — every address of every
+  # customer: bill-to, ship-to, remit-to, quote-to, sold-to. The type is five
+  # 0/1 flags, not one column, and one address can carry several (a customer
+  # with a single address has it as both ship-to and bill-to). Feeds
+  # customer_addresses_report.
+  - plex_view: Common_v_Customer_Address
+    bq_table: raw_Common_v_Customer_Address
+    filter: ""
+    date_col: ""
+    probe: [Last_Updated, Add_Date, Customer_Address_No]
+    page_key: Customer_Address_No
+    page_size: 1000
+
+  # Country names for customer addresses (Country_Key -> Country).
+  - plex_view: Common_v_Country
+    bq_table: raw_Common_v_Country
+    filter: ""
+    date_col: ""
+    probe: [Country_Key]
+    page_key: Country_Key
+    page_size: 1000
+
   # Customer part pricing — tiered by Breakpoint_Quantity
   - plex_view: Part_v_Customer_Part_Price
     bq_table: raw_Part_v_Customer_Part_Price
@@ -507,3 +529,10 @@ bq_view:
   - name: sales_reps_report
     display_name: "Sales Reps (Inside Sales roster)"
     sql_file: gs://voxdatalake-report-configs/sql/sales_reps_view.sql
+
+  # ── Added 2026-12-09 (Jennilyn) — every customer address with its type
+  # (ship-to / bill-to / remit-to / quote-to / sold-to flags). One row per
+  # address; filter is_ship_to for ship-to addresses.
+  - name: customer_addresses_report
+    display_name: "Customer Addresses (ship-to / bill-to)"
+    sql_file: gs://voxdatalake-report-configs/sql/customer_addresses_view.sql

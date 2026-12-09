@@ -31,6 +31,18 @@ don't need an entry.
 
 
 
+## 2026-12-09 - Customer addresses: inferred USA country and repaired address fields
+
+### Added
+- **`customer_addresses_report` gains `country_inferred` / `country_source`** (Emilio): USA where the address
+  proves it, from a US state code, a two-word state the import split into the city ("Jamaica New" + York -> NY,
+  zip-confirmed), or a real US zip whose city matches (`bigquery-public-data.geo_us_boundaries.zip_codes`). Never
+  from the zip alone: 88 of 754 foreign addresses have a valid US zip, 1 also matches the city. On PlexProd
+  12-09: 2,149 inferred from the state, 1,498 from zip and city, 1,005 from Plex, 3,549 none (2,479 placeholders).
+- `state_repaired`, `city_repaired`, `zip_repaired` (leading zero restored), `address_repairs` (what changed),
+  `is_placeholder_address`, `state_zip_mismatch`. The raw columns are unchanged; nothing is written to Plex.
+  Rule CUST-05; CUST-04 gets its measure. `docs/CUSTOMER_ADDRESSES.md`, "Repaired and inferred columns".
+
 ## 2026-12-09 - Customer addresses report: fix the first run's view error
 
 ### Fixed

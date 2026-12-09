@@ -15,6 +15,7 @@ Rule: CUST-04 in [hub/business_rules.json](hub/business_rules.json).
 - [What it looked like on day one](#what-it-looked-like-on-day-one)
 - [How it was verified](#how-it-was-verified)
 - [Countries: missing, and do they matter?](#countries-missing-and-do-they-matter)
+- [Repaired and inferred columns](#repaired-and-inferred-columns)
 - [Things that bite](#things-that-bite)
 - [Related](#related)
 
@@ -117,7 +118,8 @@ PlexProd: see [Prod run](#prod-run).
   addresses extracted, `Created/replaced BigQuery view voxdatalake.PlexProd.customer_addresses_report`, 8,201 rows.
   Prod and test held the same addresses that day.
 - **Compared with Plex PROD's REST API:** 150 random customers, 297 addresses, **0 differences**. 3 API
-  customers have no row: ESTA2 and FLOR2 have no addresses; PODSK was not checked (probably new since the run).
+  customers have no row: ESTA2 and FLOR2 have no addresses; PODSK was created in Plex at 17:56 UTC (addresses 18:01), after ODBC's
+  last refresh (ODBC is a copy refreshed about every 4 h), so it arrives with the next refresh.
 - The test job was re-run first (`8,201` rows in `PlexTest.customer_addresses_report`) and prod started only
   after that passed.
 
@@ -147,15 +149,17 @@ Every active address, by what the address itself shows:
 
 The ordered-to addresses with no country and no US state are placeholders, not foreign addresses: "FBA",
 "TBD", "Customer will arrange pick up", "3PL - customer will supply labels", plus a few US addresses whose
-state was lost in the import (Indianapolis 46219, Tampa 33606, Las Vegas 89120). The country could be
-**inferred** for the 2,004 addresses with a US state (USA), but not safely from the zip alone: many foreign
-postcodes are also 4-5 digits.
+state was lost in the import (Indianapolis 46219, Tampa 33606, Las Vegas 89120). Since 2026-12-09 the view infers
+USA where the address proves it: see [Repaired and inferred columns](#repaired-and-inferred-columns).
 
 **The 2026 import damaged addresses beyond the country** (in Plex itself, not our copy):
 
 - US zips lost their leading zero: NJ `07666` reads `7666`, MA `02301` reads `2301`.
-- Two-word states were split: "Teaneck, New Jersey" became City `Teaneck New`, State blank (or State `JERSEY`);
-  "Jamaica, New York" became City `Jamaica New`, State `YORK` (148 addresses).
+- Two-word states were split: the first word went to the end of the city. "Jamaica, New York" became City
+  `Jamaica New`, State `York` (148); "Albuquerque, New Mexico" became City `Albuquerque New`, State blank (74
+  "New", 49 "North", 18 "South", 4 "Rhode", 2 "West"). "New Lambton Heights, New South Wales" (Australia) has the
+  same shape: City `... New South`, State `Wales`.
+- About 2,100 addresses lost the state entirely (city and 5-digit zip kept).
 - 2,339 active addresses are placeholders ("TBD" or empty).
 
 None of this stops the view from working, but anything that prints or validates addresses (labels, carrier
@@ -163,13 +167,63 @@ integrations, tax) should not trust these fields blindly. Fixing it is data entr
 an address (`PUT /mdm/v1/customers/{id}/addresses/{id}`, tested 11-19), so a reviewed bulk fix is possible if
 the business wants it.
 
+## Repaired and inferred columns
+
+Added 2026-12-09 (Emilio). **The raw columns `city`, `state`, `zip`, `country` stay exactly as Plex has them.**
+Beside them the view adds repaired copies and says what it changed. Nothing is written back to Plex. Repairs apply
+only where Plex's country is blank or USA, so an address Plex marks foreign is never touched.
+
+| Column | What it holds |
+|---|---|
+| `country_inferred` | Plex's country, else `USA` when the address proves it (below), else NULL |
+| `country_source` | `plex`, `inferred from state`, `inferred from zip and city`, or NULL |
+| `state_repaired` | the US state code: as entered, rebuilt from a split two-word state, or taken from the zip |
+| `city_repaired` | the city without the split state word (`Jamaica New` → `Jamaica`) |
+| `zip_repaired` | for US addresses, the zip with its leading zero back (`7666` → `07666`) |
+| `address_repairs` | what was changed, e.g. "country inferred from state; zip leading zero restored" |
+| `is_placeholder_address` | "TBD", "FBA", pick-up, "will supply labels" or blank, with no city |
+| `state_zip_mismatch` | the entered US state disagrees with the zip's state (a typo in Plex) |
+
+**How USA is inferred, strongest first:**
+
+1. **From the state:** the state is a US code (`UT`, `NY`…), or a split two-word state rebuilt from the city
+   and confirmed by the zip (`Jamaica New` + `York` → NY; `Albuquerque New` + blank + `87123` → NM; "New"
+   is NJ for 07-08, NM for 87-88, NY for 10-14, NH for 030-038; "North" NC 27-28 / ND 58; "South" SC 29 /
+   SD 57; "West" WV 24-26; "Rhode" RI 028-029). "New South" + `Wales` is not touched.
+2. **From the zip and the city, when there is no usable state:** the zip is a real US zip **and** its city
+   matches the address's city. The US zips come from `bigquery-public-data.geo_us_boundaries.zip_codes`
+   (Census ZCTA, read at query time, about 2 MB a query). The zip alone is never enough.
+
+**Why not the zip alone:** on PlexProd (12-09), of the 754 addresses Plex marks foreign, 88 have a zip that is
+also a valid US zip; only 1 also matches the city. That one (SERE4, Magnolia AR 71753) is a real US address that
+Plex marks Colombia; the view keeps Plex's country. Of the 2,149 addresses inferred from the state, the zip's state
+agrees for every one that could be checked except PHYT3 ("Hollywood, CA", zip 33019 = Hollywood FL), flagged
+`state_zip_mismatch`.
+
+**Result on PlexProd, 2026-12-09 (8,201 addresses):**
+
+| `country_source` | Addresses | Ship-to | Placeholders |
+|---|---|---|---|
+| `plex` | 1,005 | 346 | 62 |
+| `inferred from state` | 2,149 | 961 | 0 |
+| `inferred from zip and city` | 1,498 | 30 | 0 |
+| none | 3,549 | 2,780 | 2,479 |
+
+So 1,070 real (non-placeholder) addresses are left without a country: a city the zip table names differently (a
+suburb, a typo), no zip, or foreign addresses Plex never marked (state `Queensland`, `Victoria`, `NSW`, `Wales`).
+Repairs made: 297 states rebuilt from the city, 1,504 states taken from the zip, 187 zip leading zeros restored.
+
+**Known limits:** a ZCTA city is the zip's principal place, so an address in a suburb with the main city's zip
+stays uninferred (no wrong answer, just no answer). Puerto Rico (`PR`) counts as USA. A placeholder is detected by
+its words, so a new kind of placeholder text ("TBA", "Amazon") is not caught until added.
+
 ## Things that bite
 
 - **`Last_Updated` lands as INT64 nanoseconds, in Mountain local time.** `SAFE_CAST(x AS TIMESTAMP)` fails
   outright on INT64 ("Invalid cast from INT64 to TIMESTAMP") and failed the first view create. The view reads it
   with `TIMESTAMP_MICROS(DIV(x, 1000))` as a DATETIME named `last_updated_mt`. Never label it UTC.
-- **Most addresses have no country** (7,182 of 8,201 in TEST, blank in the API too). NULL `country` means
-  "not entered in Plex", most likely USA. Fixing it is data entry in Plex, not SQL.
+- **Most addresses have no country** (7,182 of 8,201, blank in the API too). NULL `country` means "not entered
+  in Plex". Use `country_inferred` (and `country_source`) when you need one; the fix in Plex is data entry.
 - **`Country_Key` and `Bill_To_Address_No` land as FLOAT** (mostly NULL), the flags as INT64. The SQL casts
   everything, so a type change in a later run does not break it.
 - **The API swaps ship-to and bill-to on orders.** On order 785 the API's `shipToAddressId` /

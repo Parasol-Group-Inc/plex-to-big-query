@@ -3813,13 +3813,49 @@
     }
    ],
    "verified": true,
-   "verify_note": "2026-12-09 on TEST: 303 addresses of 150 random customers matched Plex's REST API exactly (flags, address, country, active). 8,201 addresses: 4,117 ship-to, 4,139 bill-to, 58 both.",
+   "verify_note": "2026-12-09: 303 TEST and 297 PROD addresses (150 random customers each) matched Plex's REST API exactly (flags, address, country, active).",
    "doc_sources": [
     "docs/reports/customer_addresses_report.md"
    ],
    "measure_hint": "Addresses per type combination.",
-   "measure": null,
-   "no_measure_reason": "The view is created on the first pipeline run after this deploy; add a measure (addresses per type combination) then.",
+   "measure": {
+    "label": "Active addresses per type combination",
+    "sql": "SELECT address_types, COUNT(*) AS addresses FROM `voxdatalake.PlexProd.customer_addresses_report` WHERE address_active GROUP BY 1 ORDER BY 2 DESC"
+   },
+   "no_measure_reason": null,
+   "finding": null
+  },
+  {
+   "id": "CUST-05",
+   "area": "Customers",
+   "title": "USA is inferred only where the address proves it; raw address fields are never changed",
+   "rule": "country_inferred = Plex's country, else USA when the state is a US code, or a two-word state split into the city and confirmed by the zip, or (no usable state) a real US zip whose city matches the address's city. Never from the zip alone. Repairs (state, city, zip leading zero) only where Plex's country is blank or USA, in *_repaired columns beside the untouched raw ones; nothing is written to Plex.",
+   "why": "Most Plex addresses have no country and the 2026 import split two-word states and dropped zip leading zeros. Of 754 addresses Plex marks foreign, 88 have a valid US zip but only 1 also matches the city (a real US address marked Colombia), so zip+city is safe and zip alone is not.",
+   "decided_by": "Emilio",
+   "decided_on": "2026-12-09",
+   "quote": null,
+   "status": "in force",
+   "open_item": "D49",
+   "reports": [
+    "customer_addresses_report"
+   ],
+   "enforced_in": [
+    {
+     "file": "reports/sql/customer_addresses_view.sql",
+     "lines": "us_zip, fix, fix2, fix3 CTEs; country_inferred, *_repaired"
+    }
+   ],
+   "verified": true,
+   "verify_note": "Run against PlexProd 2026-12-09: 2,149 inferred from state, 1,498 from zip and city; the zip's state agreed with every state-based inference except one Plex typo (PHYT3, flagged state_zip_mismatch). 'New South' + Wales (Australia) left untouched.",
+   "doc_sources": [
+    "docs/CUSTOMER_ADDRESSES.md"
+   ],
+   "measure_hint": "Addresses per country_source.",
+   "measure": {
+    "label": "Addresses per country source (plex / inferred from state / inferred from zip and city / none)",
+    "sql": "SELECT IFNULL(country_source, 'none') AS source, COUNT(*) AS addresses FROM `voxdatalake.PlexProd.customer_addresses_report` GROUP BY 1 ORDER BY 2 DESC"
+   },
+   "no_measure_reason": null,
    "finding": null
   }
  ],

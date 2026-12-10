@@ -31,6 +31,16 @@ don't need an entry.
 
 
 
+## 2026-12-09 - BigQuery re-measured a week after the 12-02 cuts
+
+### Changed
+- **Hub Budget tab and `docs/COST_ANALYSIS.md` carry the measured after numbers** (`scripts/bq_cost_audit.py
+  --days 7`, 7 days to 12-10 02:10 UTC): 619 GiB a week, ~$10 a month (expected $4-8; 773 GiB / ~$15 the week
+  before). Measured per cut: hub 174 -> 13.5, `odbc_vs_plex` 45 -> 8.4, `label_design_pending` 36 -> 16.5 (short
+  of ~10: its skip rarely applies in work hours), dispatcher 80 -> 41, `data_freshness` 320 -> ~44 (1,306 reads at
+  ~20 MiB + 305 refreshes). Looker Studio rose 243 -> 327 GiB (2,231 tile queries, was 1,497), which is why the
+  total fell less. No code or deployed behavior changed.
+
 ## 2026-12-09 - Customer addresses: inferred USA country and repaired address fields
 
 ### Added

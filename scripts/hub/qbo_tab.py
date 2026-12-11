@@ -939,6 +939,14 @@ window.addEventListener("load", () => {
 ATLAS = Path(__file__).resolve().parents[2] / "docs" / "hub" / "qbo_atlas.html"
 
 
+# Fit the iframe to the atlas once it is visible. It loads inside a hidden sub-tab, where it measures
+# ~0 px, so a one-time fit on load collapsed it to a sliver (2026-12-11). Re-fit whenever its width
+# changes (hidden -> shown, window resize); only width, since its own height change would loop.
+ATLAS_FIT = ("var f=this,w=-1,fit=function(){try{var W=f.offsetWidth;if(!W||W===w)return;w=W;"
+             "var h=f.contentDocument.documentElement.scrollHeight;if(h>200)f.style.height=(h+24)+'px'}"
+             "catch(e){}};fit();if(window.ResizeObserver)new ResizeObserver(fit).observe(f)")
+
+
 def atlas_view() -> str:
     """The six-diagram QBO Pipeline Atlas. It is a complete page with its own styles, so it goes in an
     iframe (srcdoc): its CSS cannot leak into the hub and the hub's cannot break it."""
@@ -949,7 +957,7 @@ def atlas_view() -> str:
             'Source: <code>docs/hub/qbo_atlas.html</code>.</p>'
             f'<iframe title="QBO Pipeline Atlas" sandbox="allow-same-origin" srcdoc="{html.escape(page, quote=True)}" '
             'style="width:100%;height:900px;border:1px solid var(--line);border-radius:8px;background:#fff" '
-            'onload="try{this.style.height=(this.contentDocument.documentElement.scrollHeight+24)+\'px\'}catch(e){}"></iframe>'
+            f'onload="{ATLAS_FIT}"></iframe>'
             '</div></div>')
 
 

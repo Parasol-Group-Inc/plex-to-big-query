@@ -50,6 +50,9 @@ don't need an entry.
 ### Fixed
 - Cash and Looker snapshot queries use `IFNULL(total_credit_cards, 0)`: a company with no credit-card accounts
   returned NULL and broke the render.
+- **Pipeline atlas no longer collapses to a sliver.** Its iframe fitted its height once on load, while its
+  sub-tab was still hidden, so it measured ~0 px. It now re-fits when it becomes visible or its width changes
+  (`ATLAS_FIT`); checked in headless Chromium: 11,915 px tall, full atlas shown.
 
 ## 2026-12-09 - BigQuery re-measured a week after the 12-02 cuts
 

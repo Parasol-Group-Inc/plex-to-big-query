@@ -14,23 +14,6 @@ infrastructure, or a deployed report gets a matching entry here, added in
 the same commit. Pure doc-typo fixes and this file's own housekeeping
 don't need an entry.
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 ## 2026-12-11 - Picking app: Jennilyn's change requests CR1-CR5 (12-10), on the test app
 
 ### Fixed
@@ -64,6 +47,19 @@ don't need an entry.
   moved and moved back, 6 s each.
 - **What production gets (Emilio, 12-11):** CR1, CR2 and CR3. CR4 is hidden there (`PICK_BLEND_PICKS`, on for the test
   app, Tuesday 12-15) and CR5's Plex updates are off (`PICK_PLEX_WRITES`); nobody has the blend scheduler role there.
+
+## 2026-12-11 - Watchdog: a Plex API outage mails on the 3rd failing run, reads retry
+
+### Changed
+- `plex_api_lag.plex_order_changes` retries a 5xx, 429 or network error twice (waits 2 s, 5 s) and
+  raises `PlexApiError` with a `kind`: `auth` (401/403, not retried), `server`, `network` or
+  `answer` (a short or odd body). Used by the watchdog, `main.py` and the screens job; the last two
+  already fall back when it raises.
+- Watchdog `odbc_vs_plex`: when Plex's API cannot be read, a Plex-side error (`server`/`network`)
+  mails only on the 3rd watchdog run in a row (90 min); a key problem (`auth`) or an odd answer on the
+  2nd. Pending runs say "run N of 3". The message now says whose side the error is on: 12-11 11:42 MT
+  mailed "check the plex-api-consumer secrets" for an HTTP 500 that cleared by 12:12.
+- Tests: `tests/test_plex_api_errors.py`.
 
 ## 2026-12-11 - QBO Pipeline Atlas brought up to date (six clients, one project each)
 

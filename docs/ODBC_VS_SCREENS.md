@@ -70,6 +70,8 @@ waited at `as_of`. A quiet Plex gives 0; a frozen ODBC (11-10) grows minute by m
 Also since 11-12:
 - **Two in a row.** The watchdog mails `odbc_vs_plex` only when the previous run (within 75 min)
   also failed it; the first is logged as `pending:`.
+  Plex's API itself unreadable (since 12-11): 3 runs in a row for a 5xx or network error (each read
+  already retries 3 times), 2 for a 401/403 key problem.
 - **One owner per incident.** The watchdog owns "ODBC is behind". The stale-data email is not sent
   when the watchdog mailed `odbc_vs_plex` in the last 24 h (on 11-11 one afternoon lag mailed three
   ways).
@@ -198,7 +200,7 @@ Active and Order Line Status = Label Design. "Order Line Status" is the release 
 | Plex login failed | once a day per cause | Emilio only |
 | "Plex ODBC data is N h old" (`main.py`) | weekdays 9 to 5, a Plex change ODBC lacks for 6 h+ (since 11-12; the newest record's age before, and still if Plex's API cannot be read), once a day, and not when the watchdog already mailed `odbc_vs_plex` in 24 h | REPORT_TO_EMAILS |
 | Watchdog `odbc_connect` | weekdays, 3 of the last 4 Label Design runs could not connect to ODBC | REPORT_TO_EMAILS, once a day |
-| Watchdog `odbc_vs_plex` | Plex's REST API shows an order change our ODBC copy lacked for over 6 h **when we last asked ODBC** (a missed refresh), two runs in a row (since 11-12), any hour | REPORT_TO_EMAILS, once a day |
+| Watchdog `odbc_vs_plex` | Plex's REST API shows an order change our ODBC copy lacked for over 6 h **when we last asked ODBC** (a missed refresh), two runs in a row (since 11-12), any hour. Plex's API unreadable: 3 runs in a row for a 5xx/network error, 2 for a 401/403 (since 12-11) | REPORT_TO_EMAILS, once a day |
 
 A lag under the lines above shows in the digest as "ODBC catching up" (info) and sends nothing of its own.
 

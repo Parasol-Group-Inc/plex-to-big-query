@@ -27,10 +27,10 @@ SERVICES = [
     ("Cloud Scheduler", 3.0, 2.0, "33 jobs to 23 (12 retries removed, 2 weekend schedulers added; 3 free)"),
     ("Artifact Registry", 1.2, 1.2, "no change yet (cleanup policy is next)"),
     ("Secret Manager", 0.75, 0.8, "a few more reads: the alerts now ask Plex's API"),
-    ("BigQuery queries", 7.1, 8.5,
-     "MEASURED 12-02: 2.1 TiB/month before 11-12, 3.4-4.0 TiB since (~$15-19). Cut 12-02 (hub builds, watchdog, "
-     "dispatcher: ~260 GiB a week) -> ~2.2 TiB/month expected; Looker Studio kept as is. See the BigQuery section"),
-    ("BigQuery storage", 0.0, 0.0, "2.0 GiB stored on 12-02 (10 GiB free); plex_mirror 1.1, PlexProd 0.3, PlexTest 0.3, Backups 0.2"),
+    ("BigQuery queries", 7.1, 10.2,
+     "MEASURED: 2.1 TiB/month before 11-12, 3.4-4.0 TiB in November (~$15-19). After the 12-02 cuts (re-measured 12-10): "
+     "619 GiB a week, ~2.6 TiB/month, ~$10 (expected $4-8: Looker Studio rose). See the BigQuery section"),
+    ("BigQuery storage", 0.0, 0.0, "4.7 GiB stored on 12-10 (10 GiB free); Backups 2.7, plex_mirror 1.1, PlexProd 0.4, PlexTest 0.4"),
     ("Cloud Functions, GCS, Logging", 0.0, 0.0, "within free tiers"),
 ]
 
@@ -72,60 +72,78 @@ def bar(v, top):
     return f'<div class="hbar"><i style="width:{w:.0f}%"></i><span>{money(v)}</span></div>'
 
 
-# BigQuery cuts shipped 2026-12-02 (GiB a week before -> expected after).
+# BigQuery cuts shipped 2026-12-02, deployed 12-03 ~00:40-01:00 UTC (PRs #178, #179).
+# (cut, GiB a week before, expected after, MEASURED after (7 days to 12-10 02:10 UTC), note)
 BQ_DONE = [
     ("Hub build: views from metadata (not queried), figures daily in Prod, rule measures weekly, 2 GiB cap per query",
-     174, 20, "measured: refresh 18.6 GiB, rebuild 0.02 GiB (was 50-62 GiB a build)"),
-    ("Watchdog odbc_vs_plex: data_freshness's Label Design row from its 2 sources, not the ~15-table view", 45, 5,
-     "same numbers (checked 12-02)"),
-    ("Watchdog label_design_pending: skip the view while its inputs are unchanged and the last count was 0", 36, 10,
-     "pending lines always re-checked"),
-    ("Dispatcher: one dispatch-log read per tick instead of three", 80, 40, "the schedule read stays: 10 MiB minimum per table"),
+     174, 20, 13.5, "one build that week (12-09), 13.5 GiB; was 50-62 GiB a build"),
+    ("Watchdog odbc_vs_plex: data_freshness's Label Design row from its 2 sources, not the ~15-table view", 45, 5, 8.4,
+     "288 runs x 30 MiB: 3 tables at the 10 MiB minimum each"),
+    ("Watchdog label_design_pending: skip the view while its inputs are unchanged and the last count was 0", 36, 10, 16.5,
+     "skips only ~1 pass in 5 in work hours: raw_* / live_* tables change almost every 30 min (89 reads at 190 MiB)"),
+    ("Dispatcher: one dispatch-log read per tick instead of three", 80, 40, 40.9,
+     "3,897 queries, all at the 10 MiB minimum (was 7,940)"),
     ("data_freshness: inputs stored in data_freshness_facts, rebuilt only when a raw/live input changes; "
-     "every read of the 16 wrapped reports (Looker tiles included) pays 20 MiB instead of 150 MiB", 320, 60,
-     "2,185 reads in 7 days; same 6 rows as the old view (checked 12-02); lowers Looker's bill without changing a tile"),
+     "every read of the 16 wrapped reports (Looker tiles included) pays 20 MiB instead of 150 MiB", 320, 60, 44,
+     "1,306 reads x ~20 MiB = ~26 GiB, plus 305 refresh calls = 18.6 GiB; the view itself scans 2 KB"),
 ]
-BQ_KEPT = ("Looker Studio scorecard (243 GiB a week, ~$6.5 a month): kept as is on 12-02 (Emilio): executives rely on it. "
-           "Label Design push reads (42 GiB) and the screens job's hourly data_source check (21 GiB) are in the team's "
+BQ_KEPT = ("Looker Studio scorecard (327 GiB a week after the cuts, up from 243; ~$8.7 a month): kept as is on 12-02 "
+           "(Emilio): executives rely on it. It ran 2,231 tile queries in the week to 12-10 (1,497 the week before), "
+           "150-200 MiB each, because its VoxScorecardsLive views read many raw tables at the 10 MiB minimum each. "
+           "Label Design push reads (32 GiB) and the screens job's hourly data_source check (13 GiB) are in the team's "
            "Label Design flow and were left alone.")
 
-# BigQuery queries by system, 7 days to 2026-12-02 (scripts/bq_cost_audit.py --days 7), BEFORE the cuts.
-# (system, GiB a week, jobs, share of jobs at the 10 MiB minimum %, biggest queries)
+# BigQuery queries by system (scripts/bq_cost_audit.py --days 7).
+# (system, GiB a week BEFORE (7 days to 12-02), GiB a week AFTER (7 days to 12-10), jobs after,
+#  share of jobs at the 10 MiB minimum after %, biggest queries after)
+# Hub builds run under the person's login, so after the cut they sit in "People" (Emilio 13.5 GiB of it).
+# The after column leaves out 21 GiB of script child jobs the audit log counts twice (CALL + its MERGE).
 BQ_WEEK = [
-    ("Looker Studio dashboards (bizops@ credentials)", 243.4, 1497, 13,
-     "scorecard tiles on VoxScorecardsLive vw_sc_* views; each tile re-runs the views (~11 GiB a week per tile)"),
-    ("Hub builds (snapshot_data.py, Emilio's login)", 173.5, 1326, 7,
-     "50-62 GiB per build: SELECT * ... LIMIT 25 on every view and raw table in both datasets runs each view in full"),
-    ("Watchdog, screens and alerts", 124.9, 2516, 79,
-     "odbc_vs_plex on data_freshness 45 GiB; label_design_coverage dedupe counts 49 GiB"),
-    ("Dispatcher (every 5 min, 24/7)", 80.3, 7940, 100,
-     "4 small queries a tick on etl_dispatch_log / etl_schedule, each billed BigQuery's 10 MiB minimum"),
-    ("Jennilyn (console, plex_mirror)", 47.7, 764, 31, "plex_mirror lookups"),
-    ("Label Design push", 41.7, 178, 17, "label_design_report read in full several times per push"),
-    ("ETL bookkeeping and other", 31.7, 2554, 99, "probe_log, job_run_log reads; each at the 10 MiB minimum"),
-    ("Scheduled queries", 22.3, 62, 1, "vw_approaching_msl_with_held rebuild 17.6 GiB (Jennilyn's), msl_demand_daily, snapshots"),
-    ("Claude and others", 7.2, 152, 50, ""),
+    ("Looker Studio dashboards (bizops@ credentials)", 243.4, 326.8, 2231, 9,
+     "scorecard tiles on VoxScorecardsLive views (vw_sc_revenue_mtd_tile 49 GiB, vw_shipping_daily_snapshot 49 GiB)"),
+    ("Hub builds (snapshot_data.py)", 173.5, 13.5, 131, 17, "one build that week; was 50-62 GiB per build"),
+    ("Watchdog, screens and alerts", 124.9, 82.0, 2937, 82,
+     "label_design_pending 16.5, coverage dedupe 12.6, data_freshness refresh 18.6, odbc_vs_plex 8.4 GiB"),
+    ("Dispatcher (every 5 min, 24/7)", 80.3, 40.9, 3897, 100, "one dispatch-log read a tick, 10 MiB minimum each"),
+    ("Jennilyn (console, plex_mirror)", 47.7, 63.7, 1086, 34, "plex_mirror lookups (her own work)"),
+    ("Label Design push", 41.7, 32.1, 239, 25, "label_design_report read in full several times per push"),
+    ("ETL bookkeeping and other", 31.7, 34.9, 3033, 87, "probe_log, job_run_log reads; each at the 10 MiB minimum"),
+    ("Scheduled queries", 22.3, 28.2, 94, 1, "Jennilyn's vw_approaching_msl_with_held / vw_oos_report rebuilds"),
+    ("Looker Studio (Jennilyn) and others", 7.2, 22.5, 469, 20, ""),
 ]
+# Cloud Monitoring (bytes billed, no double count): 619 GiB in the 7 days to 12-10 = ~2.6 TiB a month, ~$10 a month
+# after the free TiB. Weekdays ~113 GiB a day (was ~197 on the weekdays of 11-20 to 12-03); weekends ~28 (unchanged).
+BQ_MEASURED = ("Measured 12-10 (7 days, all after the cuts): 619 GiB a week (Cloud Monitoring), about 2.6 TiB a month, "
+               "about $10 a month after the free TiB. Expected $4-8. Before: 773 GiB in the 7 days to 12-02 (~$15), "
+               "~1,000 GiB in a busy week of November (~$20). Weekdays fell from ~197 to ~113 GiB a day. "
+               "The cuts saved ~390 GiB a week as designed; the total fell less because Looker Studio rose 84 GiB "
+               "(1.5 times the tile queries) and label_design_pending skips less often than planned.")
 
 
 def bq_block() -> str:
-    total = sum(g for _, g, _, _, _ in BQ_WEEK)
-    rows = [(esc(n), f"{g:,.1f}", f"{100 * g / total:.0f}%", f"${g * 4.35 / 1024 * 6.25:,.2f}", f"{j:,}", f"{m}%", esc(w))
-            for n, g, j, m, w in BQ_WEEK]
-    rows.append(("<b>Total</b>", f"<b>{total:,.1f}</b>", "100%", f"<b>${total * 4.35 / 1024 * 6.25:,.2f}</b>", "", "", esc("before the 1 TiB free tier")))
-    t = table(["System", "GiB a week", "Share", "$ a month (marginal)", "Jobs", "At 10 MiB min", "Where it goes"], rows, num_cols=(1, 2, 3, 4, 5))
-    saved = sum(b - a for _, b, a, _ in BQ_DONE)
-    done = table(["Cut on 12-02", "GiB/week before", "Expected after", "Note"],
-                 [(esc(n), f"{b}", f"~{a}", esc(x)) for n, b, a, x in BQ_DONE] +
-                 [("<b>Total saved</b>", "", f"<b>~{saved} GiB a week (~${saved * 4.35 / 1024 * 6.25:.0f} a month)</b>", "")],
-                 num_cols=(1, 2))
-    return f"""<div class="block"><h2>BigQuery queries: who scans what (measured 12-02)</h2>
+    tb = sum(r[1] for r in BQ_WEEK)
+    ta = sum(r[2] for r in BQ_WEEK)
+    rows = [(esc(n), f"{g:,.1f}", f"{a:,.1f}", f"${a * 4.35 / 1024 * 6.25:,.2f}", f"{j:,}", f"{m}%", esc(w))
+            for n, g, a, j, m, w in BQ_WEEK]
+    rows.append(("<b>Total</b>", f"<b>{tb:,.1f}</b>", f"<b>{ta:,.1f}</b>", f"<b>${ta * 4.35 / 1024 * 6.25:,.2f}</b>", "", "",
+                 esc("before the 1 TiB free tier")))
+    t = table(["System", "GiB a week before (to 12-02)", "GiB a week after (to 12-10)", "$ a month after (marginal)",
+               "Jobs after", "At 10 MiB min", "Where it goes"], rows, num_cols=(1, 2, 3, 4, 5))
+    exp = sum(b - a for _, b, a, _, _ in BQ_DONE)
+    got = sum(b - m for _, b, _, m, _ in BQ_DONE)
+    done = table(["Cut on 12-02", "GiB/week before", "Expected after", "Measured after", "Note"],
+                 [(esc(n), f"{b}", f"~{a}", f"{m:g}" + (" (short)" if m > a * 1.3 else ""), esc(x))
+                  for n, b, a, m, x in BQ_DONE] +
+                 [("<b>Total saved</b>", "", f"<b>~{exp} GiB a week</b>",
+                   f"<b>~{got:,.0f} GiB a week (~${got * 4.35 / 1024 * 6.25:.0f} a month)</b>", "")],
+                 num_cols=(1, 2, 3))
+    return f"""<div class="block"><h2>BigQuery queries: who scans what (re-measured 12-10)</h2>
 <p class="lede">Daily bytes billed (Cloud Monitoring) grew from about 10 GiB a day before go-live to 100-400 GiB a day: 2.1 TiB in the
-30 days to 11-11, 4.0 TiB a month since. The first TiB each month is free; the rest costs $6.25 per TiB, so each GiB saved is worth
-about $0.006. Storage (2.0 GiB) stays inside the free 10 GiB. Re-measure with <code>python scripts/bq_cost_audit.py --days 7</code>
-(Monitoring and audit logs; BigQuery's own job history needs bigquery.jobs.listAll, which no account of ours has).
-The table is the week BEFORE the 12-02 cuts; re-measure a week after they deploy.</p>{t}
-<h3>Cut on 12-02</h3>{done}<p class="lede">{esc(BQ_KEPT)}</p></div>"""
+30 days to 11-11, 4.0 TiB a month in November. The first TiB each month is free; the rest costs $6.25 per TiB, so each GiB saved is worth
+about $0.006. Storage (5 GiB) stays inside the free 10 GiB. Re-measure with <code>python scripts/bq_cost_audit.py --days 7</code>
+(Monitoring and audit logs; BigQuery's own job history needs bigquery.jobs.listAll, which no account of ours has).</p>
+<p class="lede"><b>{esc(BQ_MEASURED)}</b></p>{t}
+<h3>Cut on 12-02: expected and measured</h3>{done}<p class="lede">{esc(BQ_KEPT)}</p></div>"""
 
 
 def render_tab() -> str:

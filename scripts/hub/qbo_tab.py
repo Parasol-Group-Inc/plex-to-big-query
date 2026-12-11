@@ -16,8 +16,8 @@ marker comments):
 
     python scripts/hub/qbo_tab.py --hub hub.html --out hub_with_qbo.html
 
-Reads BigQuery in parasoldatalake through application-default credentials, so it needs your own
-gcloud login (not the claude-readonly service account) and Python 3.12 or newer. The health
+Reads each client's BigQuery project (jobs billed to parasoldatalake) through application-default
+credentials, so it needs your own gcloud login (not the claude-readonly service account) and Python 3.12 or newer. The health
 findings and reference tables are dated snapshots written into HEALTH_ASOF below; refresh them
 by hand when the picture changes. The atlas view embeds docs/hub/qbo_atlas.html.
 """
@@ -35,38 +35,111 @@ from datetime import datetime, timezone
 from google.cloud import bigquery
 
 START, END = "<!--qbo-tab-start-->", "<!--qbo-tab-end-->"
-HEALTH_ASOF = "2026-10-21 04:00 UTC"
+HEALTH_ASOF = "2026-12-11"
 BQ_PROJECT = "parasoldatalake"
 
-# One set of table references per client. Kaya is read through the views in
-# Marketing Dashboard (the settled design: one copy of the data, views over it);
-# ODF has no second home, so its queries read the dataset directly.
+# One set of table references per client: each client's data lives in its own project since
+# 2026-11-19 (quickbooks-to-biquery docs/MIGRATION.md). Kaya is read through the views in Marketing
+# Dashboard (one copy of the data, views over it); everyone else is read from the dataset directly.
+# Times are Mountain Time, as in quickbooks-to-biquery deploy/schedules.json.
 CLIENTS = {
     "kaya": {
-        "key": "kaya",
+        "key": "kaya", "short": "Kaya",
         "name": "Kaya Naturals",
         "title": "KAYA NATURALS MTD SCORECARD",
         "ds": "marketing-dashboard-506920.kaya_quickbooks_prod",
-        "base": "parasoldatalake.kaya_quickbooks_prod",
+        "base": "kayadatalake.kaya_quickbooks_prod",
         "pnl": "kaya_qbo_ProfitAndLoss", "bs": "kaya_qbo_BalanceSheet", "ap": "kaya_qbo_apAging",
         "inv": "kaya_invoices",
-        "service": "kaya-reports", "scheduler": "quickbooks-kaya-reports", "at": "04:00 UTC",
-        "inv_service": "kaya-invoices", "inv_scheduler": "quickbooks-kaya", "inv_at": "04:30 UTC",
+        "service": "kaya-reports", "scheduler": "quickbooks-kaya-reports", "at": "21:00 MT",
+        "inv_service": "kaya-invoices", "inv_scheduler": "quickbooks-kaya", "inv_at": "21:30 MT",
+        "lede": "Read through the Marketing Dashboard views.",
         "revenue_note": "Kaya's revenue is marketplace settlements (SalesReceipts, mostly Amazon, eBay and TikTok). "
                         "The P&L total includes them, but the channel split is not in BigQuery.",
+        "vendor_note": "One affiliate holds most of the payables - confirm whether that is intercompany.",
+        "vendor_watch": "Several of the largest vendors look like affiliates. Confirm intercompany balances before "
+                        "reading this as supplier risk.",
+        "invoice_watch": "Invoices are a small side of Kaya's sales. Most revenue is marketplace SalesReceipts, "
+                         "which are not in BigQuery, so don't read invoice totals as revenue.",
     },
     "odf": {
-        "key": "odf",
+        "key": "odf", "short": "ODF",
         "name": "On Demand Fulfillment",
         "title": "ON DEMAND FULFILLMENT MTD SCORECARD",
-        "ds": "parasoldatalake.odf_quickbooks_prod",
-        "base": "parasoldatalake.odf_quickbooks_prod",
+        "ds": "odfdatalake.odf_quickbooks_prod",
+        "base": "odfdatalake.odf_quickbooks_prod",
         "pnl": "odf_qbo_ProfitAndLoss", "bs": "odf_qbo_BalanceSheet", "ap": "odf_qbo_apAging",
-        "service": "odf-reports", "scheduler": "quickbooks-odf-reports", "at": "03:00 UTC",
+        "service": "odf-reports", "scheduler": "quickbooks-odf-reports", "at": "20:00 MT",
+        "lede": "Reports only: ODF has no invoices.",
         "revenue_note": "ODF's revenue arrives as bank Deposits. The P&L total includes them, but no invoice "
                         "or deposit detail is in BigQuery.",
+        "vendor_note": "Top two vendors are over 80% of payables; several look like affiliates - confirm before reading it as supplier risk.",
+        "vendor_watch": "Several of the largest vendors look like affiliates. Confirm intercompany balances before "
+                        "reading this as supplier risk.",
+    },
+    "shipcentral": {
+        "key": "shipcentral", "short": "Ship Central",
+        "name": "Ship Central",
+        "title": "SHIP CENTRAL MTD SCORECARD",
+        "ds": "shipcdatalake.shipcentral_quickbooks_prod",
+        "base": "shipcdatalake.shipcentral_quickbooks_prod",
+        "pnl": "shipcentral_qbo_ProfitAndLoss", "bs": "shipcentral_qbo_BalanceSheet", "ap": "shipcentral_qbo_apAging",
+        "inv": "shipcentral_invoices",
+        "service": "shipcentral-reports", "scheduler": "quickbooks-shipcentral-reports", "at": "19:00 MT",
+        "inv_service": "shipcentral-invoices", "inv_scheduler": "quickbooks-shipcentral", "inv_at": "19:30 MT",
+        "lede": "Live since 2026-12-11: history starts that day, so trends fill in night by night.",
+        "revenue_note": "Ship Central invoices its customers (4,501 invoices in 2026, collected as Payments), so the "
+                        "invoice card is real revenue detail.",
+        "vendor_note": "Payables by vendor from the A/P aging; check who the largest balances are before reading it as supplier risk.",
+        "vendor_watch": "New client: nobody has reviewed which vendors are affiliates yet. Check before reading "
+                        "concentration as supplier risk.",
+        "invoice_watch": "Invoices are Ship Central's revenue. The mirror holds every invoice (DAYS_BACK=0), "
+                         "so 'Billed, all time' covers its whole QuickBooks history.",
+    },
+    "sclogistics": {
+        "key": "sclogistics", "short": "SC Logistics",
+        "name": "SC Logistics",
+        "title": "SC LOGISTICS MTD SCORECARD",
+        "ds": "sclogisticsdatalake.sclogistics_quickbooks_prod",
+        "base": "sclogisticsdatalake.sclogistics_quickbooks_prod",
+        "pnl": "sclogistics_qbo_ProfitAndLoss", "bs": "sclogistics_qbo_BalanceSheet", "ap": "sclogistics_qbo_apAging",
+        "inv": "sclogistics_invoices",
+        "service": "sclogistics-reports", "scheduler": "quickbooks-sclogistics-reports", "at": "22:30 MT",
+        "inv_service": "sclogistics-invoices", "inv_scheduler": "quickbooks-sclogistics", "inv_at": "17:30 MT",
+        "lede": "Live since 2026-12-11 (in the ShipCentral Folder): history starts that day.",
+        "revenue_note": "SC Logistics invoices its customers (1,417 invoices in 2026), so the invoice card is real "
+                        "revenue detail.",
+        "vendor_note": "Payables by vendor from the A/P aging; check who the largest balances are before reading it as supplier risk.",
+        "vendor_watch": "New client: nobody has reviewed which vendors are affiliates (Ship Central may be one). "
+                        "Check before reading concentration as supplier risk.",
+        "invoice_watch": "Invoices are SC Logistics' revenue. The mirror holds every invoice (DAYS_BACK=0).",
     },
 }
+
+# Every pipeline in the fleet, for the Health view's live table: (label, audit table, service, job, MT).
+FLEET = [
+    ("PCS invoices", "pcsdatalake.pcs_quickbooks_prod.sync_runs_audit", "quickbooks-prod", "quickbooks-pcs-invoices", "22:00"),
+    ("PCS reports", "pcsdatalake.pcs_quickbooks_prod.reports_runs_audit", "pcs-reports", "quickbooks-pcs", "18:00"),
+    ("QSM invoices", "qsmdatalake.qsm_quickbooks_prod.sync_runs_audit", "qsm-reports", "quickbooks-qsm", "18:30"),
+    ("QSM reports", "qsmdatalake.qsm_quickbooks_prod.reports_runs_audit", "qsm-financial-reports", "quickbooks-qsm-reports", "20:30"),
+    ("Kaya invoices", "kayadatalake.kaya_quickbooks_prod.sync_runs_audit", "kaya-invoices", "quickbooks-kaya", "21:30"),
+    ("Kaya reports", "kayadatalake.kaya_quickbooks_prod.reports_runs_audit", "kaya-reports", "quickbooks-kaya-reports", "21:00"),
+    ("ODF reports", "odfdatalake.odf_quickbooks_prod.reports_runs_audit", "odf-reports", "quickbooks-odf-reports", "20:00"),
+    ("Ship Central invoices", "shipcdatalake.shipcentral_quickbooks_prod.sync_runs_audit", "shipcentral-invoices", "quickbooks-shipcentral", "19:30"),
+    ("Ship Central reports", "shipcdatalake.shipcentral_quickbooks_prod.reports_runs_audit", "shipcentral-reports", "quickbooks-shipcentral-reports", "19:00"),
+    ("SC Logistics invoices", "sclogisticsdatalake.sclogistics_quickbooks_prod.sync_runs_audit", "sclogistics-invoices", "quickbooks-sclogistics", "17:30"),
+    ("SC Logistics reports", "sclogisticsdatalake.sclogistics_quickbooks_prod.reports_runs_audit", "sclogistics-reports", "quickbooks-sclogistics-reports", "22:30"),
+]
+
+FLEET_SQL = """\
+SELECT
+  MAX(run_at)                 AS last_run,
+  COUNT(*)                    AS runs,
+  COUNTIF(status = 'SUCCESS') AS ok,
+  COUNTIF(status = 'FAILED')  AS failed,
+  COUNTIF(token_rotated)      AS rotated
+FROM `@T@`
+WHERE run_at >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 30 DAY)"""
 
 # One query per scorecard component. The page shows each query under its card
 # and gather() runs the very same text, so a card and its query cannot disagree.
@@ -93,8 +166,8 @@ SELECT
   total_bank_accounts                                           AS bank,
   total_accounts_payable                                        AS ap,
   total_accounts_receivable                                     AS ar,
-  total_credit_cards                                            AS credit_cards,
-  total_bank_accounts - total_accounts_payable - total_credit_cards AS cash_after_payables,
+  IFNULL(total_credit_cards, 0)                                 AS credit_cards,
+  total_bank_accounts - total_accounts_payable - IFNULL(total_credit_cards, 0) AS cash_after_payables,
   SAFE_DIVIDE(total_bank_accounts, total_accounts_payable)      AS cash_to_ap
 FROM @BS@
 QUALIFY ROW_NUMBER() OVER (ORDER BY as_of_date DESC) = 1"""
@@ -174,8 +247,8 @@ SELECT
   b.total_bank_accounts          AS bank,
   b.total_accounts_receivable    AS ar,
   b.total_accounts_payable       AS ap,
-  b.total_credit_cards           AS credit_cards,
-  b.total_bank_accounts - b.total_accounts_payable - b.total_credit_cards AS cash_after_payables,
+  IFNULL(b.total_credit_cards, 0) AS credit_cards,
+  b.total_bank_accounts - b.total_accounts_payable - IFNULL(b.total_credit_cards, 0) AS cash_after_payables,
   SAFE_DIVIDE(b.total_bank_accounts, b.total_accounts_payable)    AS cash_to_ap
 FROM p CROSS JOIN b"""
 
@@ -229,6 +302,20 @@ def gather(client: bigquery.Client) -> dict:
         if "inv" in c:
             out[key]["invoices"] = rows(client, INVOICE_SQL, c)[0]
             out[key]["customers"] = rows(client, INVOICE_CUSTOMER_SQL, c)
+    out["fleet"] = fleet_rows(client)
+    return out
+
+
+def fleet_rows(client: bigquery.Client) -> list[dict]:
+    """One row per pipeline from its audit table. A table that does not exist yet means no run yet."""
+    from google.api_core.exceptions import NotFound
+    out = []
+    for label, table_ref, service, job, at in FLEET:
+        try:
+            r = dict(next(iter(client.query(FLEET_SQL.replace("@T@", table_ref)).result())).items())
+        except NotFound:
+            r = {"last_run": None, "runs": 0, "ok": 0, "failed": 0, "rotated": 0}
+        out.append({"label": label, "table": table_ref, "service": service, "job": job, "at": at, **r})
     return out
 
 
@@ -391,13 +478,9 @@ def board(key: str, d: dict, vendor_note: str, extra: str) -> str:
             f'<div class="vb-row">{row1}</div><div class="vb-row">{row2}</div><div class="vb-row"{cols}>{row3}</div></div>')
 
 
-def kaya_board(d: dict) -> str:
-    return board("kaya", d, "One affiliate holds most of the payables - confirm whether that is intercompany.",
-                 invoice_card(d, CLIENTS["kaya"]))
-
-
-def odf_board(d: dict) -> str:
-    return board("odf", d, "Top two vendors are over 80% of payables; several look like affiliates - confirm before reading it as supplier risk.", "")
+def client_board(key: str, d: dict) -> str:
+    c = CLIENTS[key]
+    return board(key, d, c["vendor_note"], invoice_card(d, c) if "inv" in c else "")
 
 
 # ---------------------------------------------------------------- build sheets
@@ -425,7 +508,7 @@ COLUMNS = {
         ("total_bank_accounts", "FLOAT64", "Total Bank Accounts (cash)."),
         ("total_accounts_receivable", "FLOAT64", "Total Accounts Receivable."),
         ("total_accounts_payable", "FLOAT64", "Total Accounts Payable."),
-        ("total_credit_cards", "FLOAT64", "Total Credit Cards (a liability; negative means a credit balance)."),
+        ("total_credit_cards", "FLOAT64", "Total Credit Cards (a liability; negative means a credit balance). NULL when the company has no credit-card accounts; the cards read it as 0."),
         ("raw_json", "STRING", "The full QuickBooks report response."),
         ("ingested_at", "TIMESTAMP", "When the pipeline loaded the row (UTC)."),
     ],
@@ -620,8 +703,7 @@ def sheets(data: dict) -> dict:
             charts=["Bar chart, horizontal: dimension <code>vendor</code>, metric <code>balance</code>, "
                     "sorted by balance descending, 5 bars.",
                     "Optional table: <code>vendor</code>, <code>balance</code>, <code>share</code> (Percent)."],
-            watch="Several of the largest vendors look like affiliates. Confirm intercompany balances before "
-                  "reading this as supplier risk.")
+            watch=esc(c["vendor_watch"]))
         out[f"{key}-trend"] = sheet(
             c, d, title="Income YTD by week", question="Is year-to-date income growing at the pace we expect?",
             kinds=["pnl", "bs"], asof=p_asof, card_sql=[("Income trend card", WEEKLY_SQL)], looker="trend",
@@ -655,160 +737,154 @@ def sheets(data: dict) -> dict:
                         for r in d["customers"]],
                 charts=["Scorecard charts: Record Count, SUM <code>total_amount</code>, SUM <code>balance</code>.",
                         "Bar chart: dimension <code>customer_name</code>, metric SUM <code>total_amount</code>, 3 bars."],
-                watch="Invoices are a small side of Kaya's sales. Most revenue is marketplace SalesReceipts, "
-                      "which are not in BigQuery, so don't read invoice totals as revenue.")
+                watch=esc(c["invoice_watch"]))
     return out
 
 
 # ---------------------------------------------------------------- health + reference
 
-def health_view() -> str:
-    stats = [("210", "pipeline runs, last 30 days"), ("99.0%", "SUCCESS (208 of 210)"), ("0", "FAILED runs"),
-             ("2", "PARTIAL runs (BigQuery 503)"), ("0", "refresh-token failures since 09-08"), ("109", "tests passing")]
+def health_view(fleet: list[dict]) -> str:
+    """Fleet health from the audit tables at build time; the prose panels are dated (HEALTH_ASOF)."""
+    runs = sum(r["runs"] for r in fleet)
+    ok = sum(r["ok"] for r in fleet)
+    failed = sum(r["failed"] for r in fleet)
+    stats = [(f"{runs}", "pipeline runs, last 30 days"),
+             (f"{ok / runs:.1%}" if runs else "n/a", f"SUCCESS ({ok} of {runs})"),
+             (f"{failed}", "FAILED runs"),
+             (f"{runs - ok - failed}", "PARTIAL runs"),
+             (f"{len(fleet)}", "pipelines, 6 companies"),
+             (f"{sum(1 for r in fleet if r['runs'] == 0)}", "not run yet")]
     strip = "".join(f'<div class="stat"><b>{esc(b)}</b><span>{esc(s)}</span></div>' for b, s in stats)
 
-    fleet = table(
-        ["Pipeline", "Cloud Run service", "Scheduler (UTC)", "Last run", "30d OK", "Token rotated", "Secret (versions)"],
-        [
-            ["PCS invoices", "quickbooks-prod", "05:00", "10-20 05:00", "30/30", "0", "qbo-refresh-token (125)"],
-            ["PCS reports", "pcs-reports", "01:00", "10-21 01:00", "29/30 (1 partial)", "30", "qbo-refresh-token (125)"],
-            ["QSM invoices", "qsm-reports (legacy name)", "01:30", "10-21 01:30", "30/30", "30", "qsm-qbo-refresh-token (105)"],
-            ["QSM reports", "qsm-financial-reports", "02:00 (Denver 20:00)", "10-21 02:00", "30/30", "0", "qsm-qbo-refresh-token (105)"],
-            ["Kaya invoices", "kaya-invoices", "04:30", "10-20 04:30", "30/30", "0", "kaya-qbo-refresh-token (43)"],
-            ["Kaya reports", "kaya-reports", "04:00", "10-21 04:01", "29/30 (1 partial)", "30", "kaya-qbo-refresh-token (43)"],
-            ["ODF reports", "odf-reports", "03:00", "10-21 03:00", "30/30", "30", "odf-qbo-refresh-token (41)"],
-        ])
+    def last(r):
+        return r["last_run"].astimezone(timezone.utc).strftime("%m-%d %H:%M UTC") if r["last_run"] else "no run yet"
 
-    tokens = f"""<div class="panel"><h3>Refresh tokens {pill("ok", "healthy")}</h3><ul class="plain">
-<li><b>No <code>invalid_grant</code> since 2026-09-08.</b> The last two failures in the audit tables are QSM on 09-07 and 09-08, the lockout that was recovered that day.</li>
-<li><b>Rotation is working.</b> Each company's refresh token is replaced every night: the new version landed today in all four secrets (125, 105, 43 and 41 versions). Only the first service to run each night shows <code>token_rotated=true</code>; its sibling reports false because Intuit returns the same token within ~24 hours. That is expected, not a fault.</li>
-<li><b>The stagger holds.</b> Every company's two services fire 30 minutes to 4 hours apart. On 2026-11-01 US daylight time ends and the two Denver-timed jobs move to 03:00 UTC; the gap to their sibling grows to 90 minutes, so there is still no collision.</li>
-<li><b>Silence is covered.</b> A refresh token dies after about 100 idle days. <code>pipeline-monitor</code> (06:00 UTC daily) flags a stale pipeline long before that, and proved itself on 10-13 and 10-16.</li>
+    fleet_tbl = table(
+        ["Pipeline", "Cloud Run service", "Scheduler job", "Nightly (MT)", "Last run", "30d OK", "Token rotated", "Audit table"],
+        [[r["label"], f'<code>{esc(r["service"])}</code>', f'<code>{esc(r["job"])}</code>', r["at"], last(r),
+          f'{r["ok"]}/{r["runs"]}', f'{r["rotated"]}', f'<code>{esc(r["table"])}</code>'] for r in fleet], {1, 2, 7})
+
+    layout = f"""<div class="panel"><h3>Layout {pill("ok", "one project per client")}</h3><ul class="plain">
+<li><b>Every client has its own Google Cloud project</b> (since 2026-11-19): <code>pcsdatalake</code>, <code>qsmdatalake</code>, <code>kayadatalake</code>, <code>odfdatalake</code>, <code>shipcdatalake</code>, <code>sclogisticsdatalake</code>; the monitor runs in <code>parasolpipelines</code>. Access to one client shows nothing of another.</li>
+<li><b>Code reaches Cloud Run only through GitHub Actions</b> on merged PRs (since 2026-11-17), with a daily drift check against <code>deploy/services.json</code> and <code>deploy/schedules.json</code>.</li>
+<li><b>The old copies in <code>parasoldatalake</code> stopped updating</b> when each client moved and are dropped from 2026-12-18. Anything still reading them shows stale numbers.</li>
 </ul></div>"""
 
-    errors = f"""<div class="panel"><h3>Error logs {pill("warn", "2 transient partials")}</h3><ul class="plain">
-<li><b>No FAILED run in 30 days</b> across 210 runs, and every run sent its notification.</li>
-<li><b>Two PARTIAL runs, same cause.</b> Kaya reports on 10-13 (ProfitAndLoss) and PCS reports on 10-16 (BalanceSheet) each hit a Google <code>503</code> while polling a BigQuery load job (<code>qbo_reports.py:528</code>, <code>job.result()</code>). Intuit and QBO were fine.</li>
-<li><b>No data was lost.</b> Every company has a snapshot row for all 41 days since 09-10 in both P&amp;L and balance sheet; the next night was a clean SUCCESS.</li>
-<li><b>The monitor worked.</b> Its 06:00 alert emailed three people on both days.</li>
-</ul></div>"""
-
-    docs = f"""<div class="panel"><h3>Documentation {pill("ok", "current")}</h3><ul class="plain">
-<li><b>Brought up to date on 2026-10-21.</b> <code>CLICKUP_TEAM_GUIDE.md</code> now describes all four companies, the eight services, the monitor and the healthy state (its section 9 had still said "all four pipelines are down" from 2026-09-06).</li>
-<li><b>ODF is in every guide:</b> the ClickUp guide, <code>GCLOUD_CHEATSHEET.md</code> (new fleet table, 7a), <code>STUDY_GUIDE.md</code> and <code>CREDENTIAL_HANDOVER.md</code>.</li>
-<li><b>Schema doc matches the data:</b> <code>TABLE_SCHEMA_QBO_REPORTS.md</code> now says snapshots are daily, that no grand-total row is written, and that Kaya and ODF hold three report tables (no AR aging).</li>
-<li><b>Also current:</b> the README, atlas, incident log and a new <code>CHANGELOG.md</code>; the repo is clean on <code>main</code> and the 109 tests pass.</li>
+    new = f"""<div class="panel"><h3>New on 2026-12-11 {pill("warn", "first nights")}</h3><ul class="plain">
+<li><b>Ship Central</b> (realm 1217016030) and <b>SC Logistics</b> (realm 9341453833942795) were added, both in the ShipCentral Folder, each with invoice sync and reports: both invoice their customers (4,501 and 1,417 invoices in 2026).</li>
+<li><b>Their history starts on 2026-12-11.</b> QuickBooks reports are stored as one daily snapshot, so the trend cards fill in night by night; the invoice mirrors hold every invoice from day one.</li>
+<li><b>Runbook used:</b> <code>docs/NEW_CLIENT.md</code> in quickbooks-to-biquery (<code>migrate.py setup</code>, <code>restore_qbo_token.py --store-client-pair</code>, the survey, a PR, then <code>migrate.py launch</code>).</li>
 </ul></div>"""
 
     return f"""<div class="ref">
 <div class="block"><h2>Project health</h2>
-<p class="lede">Checked {HEALTH_ASOF} against BigQuery audit tables, Cloud Logging, Secret Manager, Cloud Scheduler, Cloud Run and the repo. <b>Verdict: healthy.</b> The two PARTIAL runs are kept below as a record of the one transient failure the fleet has had since the lockout.</p>
+<p class="lede">Figures from each pipeline's audit table at build time; the panels are as of {esc(HEALTH_ASOF)}. The 23:00 MT <code>pipeline-monitor</code> emails if any pipeline is more than 26 hours stale.</p>
 <div class="stats" style="margin:0">{strip}</div></div>
-<div class="two">{tokens}{errors}</div>
-{docs}
-<div class="block"><h2>Fleet</h2>{fleet}</div>
+<div class="two">{layout}{new}</div>
+<div class="block"><h2>Fleet</h2>{fleet_tbl}</div>
 </div>"""
 
 
 def reference_view() -> str:
     arch = """<div class="diagram"><pre class="mermaid">flowchart LR
-  Intuit["Intuit QuickBooks Online&lt;br/&gt;4 companies, own app each"]
-  SM["Secret Manager&lt;br/&gt;client id, secret, refresh token per company"]
-  Sch["Cloud Scheduler&lt;br/&gt;7 jobs, staggered"]
-  Inv["Invoice sync services&lt;br/&gt;PCS, QSM, Kaya"]
-  Rep["Reports services&lt;br/&gt;PCS, QSM, Kaya, ODF"]
-  BQ[("BigQuery parasoldatalake&lt;br/&gt;one dataset per company")]
+  Intuit["Intuit QuickBooks Online&lt;br/&gt;6 companies, own app each"]
+  GH["GitHub Actions&lt;br/&gt;deploy on merged PR, daily drift check"]
+  subgraph P["One Google Cloud project per client"]
+    SM["Secret Manager&lt;br/&gt;client id, secret, refresh token"]
+    Sch["Cloud Scheduler&lt;br/&gt;Mountain Time, 30 min apart"]
+    Svc["Cloud Run&lt;br/&gt;invoice sync + reports"]
+    BQ[("BigQuery&lt;br/&gt;&lt;client&gt;_quickbooks_prod")]
+  end
   MD[("Marketing Dashboard&lt;br/&gt;Kaya views")]
-  Mon["pipeline-monitor&lt;br/&gt;06:00 UTC"]
+  Mon["pipeline-monitor&lt;br/&gt;parasolpipelines, 23:00 MT"]
   Mail["SendGrid emails"]
-  Board["Scorecards: this tab"]
-  Sch --&gt; Inv
-  Sch --&gt; Rep
-  Intuit --&gt; Inv
-  Intuit --&gt; Rep
-  SM &lt;--&gt;|"read token, write rotated token first"| Inv
-  SM &lt;--&gt;|"same"| Rep
-  Inv --&gt; BQ
-  Rep --&gt; BQ
+  Board["Scorecards: this tab, Looker Studio"]
+  GH --&gt; Svc
+  Sch --&gt; Svc
+  Intuit --&gt; Svc
+  SM &lt;--&gt;|"read token, write rotated token first"| Svc
+  Svc --&gt; BQ
   BQ --&gt; MD
   BQ --&gt; Board
   MD --&gt; Board
   BQ --&gt;|"audit tables"| Mon
   Mon --&gt; Mail
-  Inv --&gt; Mail
-  Rep --&gt; Mail</pre></div>"""
+  Svc --&gt; Mail</pre></div>"""
 
     facts = """<dl class="kv">
-<dt>What it is</dt><dd>Nightly pipelines that copy four companies' QuickBooks Online data into BigQuery: invoices, plus profit and loss, balance sheet and aging reports.</dd>
-<dt>Cloud project</dt><dd><code>parasoldatalake</code>, region <code>us-central1</code>. BigQuery datasets are multi-region <code>US</code>. Note the local gcloud default is <code>voxdatalake</code>, the Plex project: always pass <code>--project parasoldatalake</code>.</dd>
-<dt>Repo</dt><dd>GitHub <code>Parasol-Group-Inc/quickbooks-to-biquery</code>, branch <code>main</code>, one commit per milestone.</dd>
+<dt>What it is</dt><dd>Nightly pipelines that copy six companies' QuickBooks Online data into BigQuery: invoices, plus profit and loss, balance sheet and aging reports.</dd>
+<dt>Cloud projects</dt><dd>One per client (table below), region <code>us-central1</code>; datasets are multi-region <code>US</code>. The monitor is in <code>parasolpipelines</code>. <code>parasoldatalake</code> keeps only the CI identity and the backup bucket.</dd>
+<dt>Repo</dt><dd>GitHub <code>Parasol-Group-Inc/quickbooks-to-biquery</code>. Changes go branch → PR → merge; the merge deploys. Nobody runs <code>gcloud run deploy</code>.</dd>
+<dt>Config</dt><dd><code>deploy/services.json</code> (every service's env vars, account, memory, timeout) and <code>deploy/schedules.json</code> (every job). Both are in Git, checked by tests and the daily drift check.</dd>
 <dt>Code</dt><dd>Two company-neutral modules serve every client: <code>qbo_invoice_sync.py</code> and <code>qbo_reports.py</code>, plus <code>pipeline_monitor.py</code>. A new client is configuration, never a forked module.</dd>
-<dt>Email</dt><dd>SendGrid to emilio.dominguez@, jennilyn.tockstein@ and marketing@ parasolgroupinc.com. Healthy since 2026-07-16.</dd>
-<dt>Service defaults</dt><dd>512Mi, 1 CPU, 540s timeout, not publicly invokable, service account <code>7050005773-compute@developer.gserviceaccount.com</code>.</dd>
+<dt>Email</dt><dd>SendGrid to emilio.dominguez@, jennilyn.tockstein@ and marketing@ parasolgroupinc.com, after every run.</dd>
+<dt>Service defaults</dt><dd>512Mi, one instance, one request at a time (a retry can never refresh a token twice in parallel), runtime account <code>qbo-runtime@&lt;project&gt;</code>, invoked by <code>qbo-invoker@&lt;project&gt;</code>.</dd>
 </dl>"""
 
     clients = table(
-        ["Company", "Pipelines", "Dataset", "Revenue lives in", "DAYS_BACK", "Live since"],
+        ["Company", "Project", "Pipelines (MT)", "Revenue lives in", "DAYS_BACK", "Live since"],
         [
-            ["PCS - Premium Container Supply", "invoices + reports", "pcs_quickbooks_prod", "Invoice", "30 (Jennilyn)", "before 2026-07"],
-            ["QSM - Quality Supplement Mfg", "invoices + reports", "qsm_quickbooks_prod", "Invoice", "30 (Jennilyn)", "before 2026-07"],
-            ["Kaya Naturals", "invoices + reports", "kaya_quickbooks_prod", "SalesReceipt (65 in 2026, $2.26M)", "0, full mirror", "2026-09-08"],
-            ["On Demand Fulfillment", "reports only", "odf_quickbooks_prod", "Deposit (1,010 in 2026, $12.3M)", "n/a", "2026-09-10"],
+            ["PCS - Premium Container Supply", "pcsdatalake", "reports 18:00, invoices 22:00", "Invoice", "30 (Jennilyn)", "before 2026-07"],
+            ["QSM - Quality Supplement Mfg", "qsmdatalake", "invoices 18:30, reports 20:30", "Invoice", "30 (Jennilyn)", "before 2026-07"],
+            ["Kaya Naturals", "kayadatalake", "reports 21:00, invoices 21:30", "SalesReceipt", "0, full mirror", "2026-09-08"],
+            ["On Demand Fulfillment", "odfdatalake", "reports 20:00", "Deposit", "n/a", "2026-09-10"],
+            ["Ship Central", "shipcdatalake", "reports 19:00, invoices 19:30", "Invoice (4,501 in 2026)", "0, full mirror", "2026-12-11"],
+            ["SC Logistics", "sclogisticsdatalake", "invoices 17:30, reports 22:30", "Invoice (1,417 in 2026)", "0, full mirror", "2026-12-11"],
         ])
 
     invariants = """<ul class="plain">
-<li><b>Persist the rotated refresh token before anything else.</b> Intuit invalidates the old one the moment it issues the new one; a timeout before the write is a permanent lockout. This is what caused the 2026-09-02 outage.</li>
-<li><b>Never run two pipelines on one company's token from different places.</b> Each company's two services share one secret, so they must never fire in the same minute.</li>
-<li><b>Schedules use <code>Etc/UTC</code> for new jobs</b> so they cannot drift at daylight-saving changes.</li>
-<li><b>Survey before building for a new client:</b> <code>python scripts/qbo_entity_survey.py --company NAME --year 2026</code>. Two of four clients record no invoices.</li>
+<li><b>Persist the rotated refresh token before anything else.</b> Intuit invalidates the old one the moment it issues the new one; a failure before the write is a permanent lockout (2026-09-02, six days down).</li>
+<li><b>One token, one place.</b> A company's two services share one secret in its own project; their jobs are at least 30 minutes apart, and no secret is ever shared between projects.</li>
+<li><b>Never "test" a refresh token.</b> Testing spends it. Only <code>scripts/restore_qbo_token.py</code> stores one, and it stores what Intuit hands back.</li>
+<li><b>Survey before building for a new client:</b> <code>python scripts/qbo_entity_survey.py --company KEY --year 2026</code>. Two of six clients record no invoices.</li>
 <li><b>The 30-day window and the invoice dedup are stakeholder requirements</b> from Jennilyn, not defaults.</li>
-<li><b>Verify against the cloud, not the docs.</b> Every past incident involved a doc or .env that had drifted from reality.</li>
-<li><b>Never put a client_secret or refresh token in a file or chat.</b> Straight to Secret Manager. Take credentials from the <code>Authorization: Basic</code> blob, never a retyped client id.</li>
+<li><b>Verify against the cloud, not the docs:</b> <code>python deploy/migrate.py status</code>.</li>
 </ul>"""
 
     runbook = """<ol class="steps">
-<li>Read the error <i>body</i> first. <code>invalid_client</code> and <code>invalid_grant</code> have completely different fixes.</li>
-<li><b>Redeploy first.</b> Deploying needs no valid token, and storing good tokens onto vulnerable code risks undoing the recovery.</li>
-<li><code>python scripts/restore_qbo_token.py --secret NAME --realm ID --basic-auth BLOB --auth-code CODE</code> for each company. It stores the token Intuit <i>returns</i> and confirms the company name.</li>
-<li>Trigger every job and check load counts and the audit row. Do not use "a new secret version appeared" as the check on restore day: Intuit returns the same token within ~24 hours.</li>
+<li>Read the error <i>body</i> first. <code>invalid_client</code> (wrong pair, nothing spent) and <code>invalid_grant</code> (dead token) have different fixes.</li>
+<li>Get a fresh authorization code in the Intuit OAuth Playground for that company's app.</li>
+<li><code>python scripts/restore_qbo_token.py --secret NAME --realm ID --basic-auth BLOB --auth-code CODE</code>. It finds the client's project, checks the pair first, stores the token Intuit <i>returns</i> and confirms the company name.</li>
+<li>Run the job once by hand (<code>gcloud scheduler jobs run JOB --project=PROJECT --location=us-central1</code>) and check its audit row.</li>
 </ol>"""
 
-    commands = """<div class="panel"><h3>Everyday commands</h3><pre class="struct">python scripts/pipeline_health.py          # fleet status, flags failures and silence
-python -m pytest                           # 109 tests, no network needed
-python scripts/restore_qbo_token.py ...    # lockout recovery
-python scripts/qbo_entity_survey.py ...    # which QBO entity holds a client's revenue
-gcloud run services describe NAME --project parasoldatalake --region us-central1</pre></div>"""
+    commands = """<div class="panel"><h3>Everyday commands</h3><pre class="struct">python deploy/migrate.py status            # where every client lives, jobs, tokens
+python scripts/pipeline_health.py          # fleet status, flags failures and silence
+python -m pytest                           # ~230 tests, no network needed
+gh workflow run deploy.yml -f services=NAME -f reason=WHY   # redeploy without a code change</pre></div>"""
 
     docs = table(
-        ["Need", "Document"],
+        ["Need", "Document (quickbooks-to-biquery/docs)"],
         [
-            ["What is deployed right now", "INCIDENT_AND_CLEANUP_2026-07-02.md, Part 1b (verify against the cloud anyway)"],
-            ["Incident history and hardening", "same file, addenda at the end"],
-            ["Invoice sync / reports", "QBO_INVOICE_SYNC.md / QBO_REPORTS.md"],
-            ["gcloud commands, lockout playbook", "GCLOUD_CHEATSHEET.md section 7b"],
-            ["Non-engineer guide, onboarding a client", "CLICKUP_TEAM_GUIDE.md"],
+            ["How a change reaches production", "CICD.md"],
+            ["Where each client lives", "MIGRATION.md"],
+            ["Adding a client", "NEW_CLIENT.md"],
+            ["New developer, access, house rules", "ONBOARDING.md"],
+            ["Something lost", "DISASTER_RECOVERY.md"],
             ["Credentials, token mechanics", "CREDENTIAL_HANDOVER.md, TOKENS.md"],
             ["What each client's QBO holds", "CLIENT_REVENUE_PROFILES.md, KAYA_SCORECARD_FINDINGS.md"],
-            ["BigQuery DDL", "TABLE_SCHEMA_INVOICE_SYNC.md, TABLE_SCHEMA_QBO_REPORTS.md"],
+            ["Invoice sync / reports, DDL", "QBO_INVOICE_SYNC.md / QBO_REPORTS.md, TABLE_SCHEMA_*.md"],
             ["Scorecard components and their queries", "SCORECARDS.md"],
-            ["History of changes", "CHANGELOG.md (repo root)"],
-        ])
+            ["Operating guide (page)", '<a href="https://claude.ai/artifact/JDd4bxzqiqx844fnrbx3pD">QuickBooks Pipeline Workflow</a>'],
+        ], {1})
 
     secrets = table(
-        ["Company", "Client id", "Client secret", "Refresh token"],
+        ["Company", "Project", "Secrets"],
         [
-            ["PCS", "qbo-client-id", "qbo-client-secret", "qbo-refresh-token"],
-            ["QSM", "qsm-qbo-client-id", "qsm-qbo-client-secret", "qsm-qbo-refresh-token"],
-            ["Kaya", "kaya-qbo-client-id", "kaya-qbo-client-secret", "kaya-qbo-refresh-token"],
-            ["ODF", "odf-qbo-client-id", "odf-qbo-client-secret", "odf-qbo-refresh-token"],
+            ["PCS", "pcsdatalake", "qbo-client-id, qbo-client-secret, qbo-refresh-token"],
+            ["QSM", "qsmdatalake", "qsm-qbo-{client-id, client-secret, refresh-token}"],
+            ["Kaya", "kayadatalake", "kaya-qbo-{...}"],
+            ["ODF", "odfdatalake", "odf-qbo-{...}"],
+            ["Ship Central", "shipcdatalake", "shipcentral-qbo-{...}"],
+            ["SC Logistics", "sclogisticsdatalake", "sclogistics-qbo-{...}"],
         ])
 
     return f"""<div class="ref">
-<div class="block"><h2>Project reference</h2><p class="lede">Everything needed to understand and operate the QuickBooks to BigQuery project in one place.</p>{facts}</div>
+<div class="block"><h2>Project reference</h2><p class="lede">Everything needed to understand and operate the QuickBooks to BigQuery project in one place. As of {esc(HEALTH_ASOF)}.</p>{facts}</div>
 <div class="block"><h2>Architecture</h2>{arch}</div>
 <div class="block"><h2>Clients</h2>{clients}</div>
-<div class="two"><div class="block"><h2>Rules that must hold</h2>{invariants}</div><div class="block"><h2>If tokens fail: recovery order</h2>{runbook}{commands}</div></div>
-<div class="two"><div class="block"><h2>Secrets</h2>{secrets}</div><div class="block"><h2>Where to read more</h2>{docs}</div></div>
+<div class="two"><div class="block"><h2>Rules that must hold</h2>{invariants}</div><div class="block"><h2>If a token fails: recovery</h2>{runbook}{commands}</div></div>
+<div class="two"><div class="block"><h2>Secrets (each in its client's project)</h2>{secrets}</div><div class="block"><h2>Where to read more</h2>{docs}</div></div>
 </div>"""
 
 
@@ -879,15 +955,15 @@ def atlas_view() -> str:
 
 def render_tab(data: dict) -> str:
     built = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    kaya_lede = (f'Scorecard for {CLIENTS["kaya"]["name"]}, read through the Marketing Dashboard views. Figures are live from BigQuery as of {built}. '
-                 'Every card has a <b>Build sheet</b> (tables, columns, SQL, reference amounts, Looker steps) and a <b>Get it from BigQuery</b> drawer.')
-    odf_lede = (f'Scorecard for {CLIENTS["odf"]["name"]}. Reports only: ODF has no invoices. Figures are live from BigQuery as of {built}. '
-                'Every card has a <b>Build sheet</b> (tables, columns, SQL, reference amounts, Looker steps) and a <b>Get it from BigQuery</b> drawer.')
     legend = '<div class="legend"><span class="lf">Read with care</span></div>'
-    views = [
-        ("health", "Health", health_view()),
-        ("kaya", "Kaya scorecard", f'<div class="ref"><div class="block"><p class="lede">{kaya_lede}</p>{legend}{kaya_board(data["kaya"])}</div></div>'),
-        ("odf", "ODF scorecard", f'<div class="ref"><div class="block"><p class="lede">{odf_lede}</p>{legend}{odf_board(data["odf"])}</div></div>'),
+    boards = []
+    for key, c in CLIENTS.items():
+        lede = (f'Scorecard for {esc(c["name"])}. {esc(c["lede"])} Figures are live from BigQuery as of {built}. '
+                'Every card has a <b>Build sheet</b> (tables, columns, SQL, reference amounts, Looker Studio steps) '
+                'and a <b>Get it from BigQuery</b> drawer.')
+        boards.append((key, f'{c["short"]} scorecard',
+                       f'<div class="ref"><div class="block"><p class="lede">{lede}</p>{legend}{client_board(key, data[key])}</div></div>'))
+    views = [("health", "Health", health_view(data["fleet"]))] + boards + [
         ("ref", "Project reference", reference_view()),
         ("atlas", "Pipeline atlas", atlas_view()),
     ]

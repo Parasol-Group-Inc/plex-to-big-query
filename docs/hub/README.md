@@ -78,7 +78,7 @@ Every tab is now built by this one command; nothing is pasted in by hand.
 | Pending (2026-11-19) | `pending_tab` | none: items live in the artifact's database, see below |
 
 Each of the last four inputs lives on one machine:
-- **QuickBooks:** Emilio's own gcloud login to parasoldatalake.
+- **QuickBooks:** Emilio's own gcloud login (Application Default Credentials) with read access to each client's QuickBooks project.
 - **Audit:** `docs/hub/audit.json`.
 - **Screen extraction:** the Windows laptop's `docs/hub/screens/`.
 - **Customer notes:** the primary folder's `etl-manual/customer_note/`.
@@ -106,7 +106,7 @@ Edit the page in `scripts/hub/template.html`, never `index.html`.
 
 | Input | What it gives the page |
 |---|---|
-| `scripts/hub/qbo_tab.py`, `docs/hub/qbo_atlas.html` | the QuickBooks tab, added to `index_live.html` only (BigQuery, `parasoldatalake`) |
+| `scripts/hub/qbo_tab.py`, `docs/hub/qbo_atlas.html` | the QuickBooks tab, added to `index_live.html` only (BigQuery, each client's own project) |
 | `scripts/hub/rules_tab.py`, `docs/hub/business_rules.json` | the Business rules tab (2026-11-13): 93 rules with who decided, reports, SQL lines and a measure query that `snapshot_data.py` re-runs when the last results are over 7 days old; `--md` writes `docs/BUSINESS_RULES.md` |
 | `TAB_GROUPS` in `scripts/hub/template.html` | the grouped tab bar (2026-11-13): add a new tab's key to a group there, or it shows under "More" |
 | `reports/*.yaml`, `reports/test/*.yaml` | pipelines, extractions, `bq_view` lists, prod/test count check |
@@ -166,13 +166,14 @@ runs" column come from `platform.json` (`env_compare`, `probe.prod_vs_test`,
 
 ## The QuickBooks tab (built in, since 2026-10-23)
 
-The hub also has a **QuickBooks** tab: fleet health, the Kaya Naturals and On
-Demand Fulfillment scorecards (a build sheet per card), the project reference
+The hub also has a **QuickBooks** tab: fleet health (live from the 11 pipelines'
+audit tables), scorecards for Kaya Naturals, On Demand Fulfillment, Ship Central
+and SC Logistics (a Looker Studio build sheet per card), the project reference
 and the six-diagram QBO Pipeline Atlas. It lives in this repo:
 
 | File | What |
 |---|---|
-| `scripts/hub/qbo_tab.py` | renders the tab and injects it into the page; figures are queried from BigQuery in `parasoldatalake` |
+| `scripts/hub/qbo_tab.py` | renders the tab and injects it into the page; figures are queried from BigQuery in each client's own project (`kayadatalake`, `odfdatalake`, `shipcdatalake`, `sclogisticsdatalake`; Kaya's views from `marketing-dashboard-470415`), fleet health from `pcsdatalake`, `qsmdatalake` and the four above. To add a client, add it to `CLIENTS` and its pipelines to `FLEET` |
 | `docs/hub/qbo_atlas.html` | the atlas (a complete page, embedded in the tab as an iframe); source of truth is now this copy |
 
 `build_hub.py` adds the tab to `index_live.html` itself, so there is no second
@@ -182,7 +183,7 @@ like the data snapshot). Publish `index_live.html` and the tab stays.
 This replaced a separate script in `quickbooks-to-biquery`, after a publish on
 2026-10-22 silently deleted the tab. Two guards remain:
 
-- If the tab can't be built (no access to `parasoldatalake`), `build_hub.py`
+- If the tab can't be built (no access to a client project), `build_hub.py`
   exits with an error instead of writing a live page without it. `--no-qbo`
   skips the tab with a loud warning; never publish that page.
 - Before replacing the live artifact, read it. If it has `qbo-tab-start` and
@@ -190,7 +191,7 @@ This replaced a separate script in `quickbooks-to-biquery`, after a publish on
 
 Building it needs **your own** gcloud login (`default` configuration and
 `gcloud auth application-default login`), not `claude-readonly`, which has no
-access to `parasoldatalake`; and **Python 3.12 or newer** with `pyyaml` and
+access to the client projects; and **Python 3.12 or newer** with `pyyaml` and
 `google-cloud-bigquery` (on a Mac the system `/usr/bin/python3` is 3.9 and
 fails with `SyntaxError: f-string: unmatched '['`; use `/opt/homebrew/bin/python3`
 in a venv). Check a page before publishing: `grep -c qbo-tab-start index_live.html`

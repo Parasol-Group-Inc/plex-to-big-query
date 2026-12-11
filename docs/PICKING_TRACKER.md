@@ -42,7 +42,33 @@ saved twice, nothing looks saved when it is not, and nobody loses the screen.
 Checked in WebKit on 12-07: offline bar shown, tick shown "Not saved", Done held on the page, and the tick saved by
 itself when the connection returned.
 
-## Picks by job set (TEST app only, since 2026-12-07)
+## Change requests CR1-CR5 (Jennilyn's "Vox Picking App · Change requests (Dec 10)", built 2026-12-11)
+
+Production (`picking-app-prod`) has CR1-CR3 since 12-11 (build b85ce16); CR4 and CR5 are on the test app only, for
+the team's Tuesday 12-15 test. The team's version, with the Monday / Tuesday test scripts, is on the hub page tabs
+"Change requests (Dec 10)" and "Blend picks" (`docs/picking_audit_site/tabs/05_*`, `14_*`).
+
+| CR | What | Where in code | Switch | Prod |
+|---|---|---|---|---|
+| CR1 | Job set lines combined per (part, unit), need summed, `jobs` + `breakdown` per line; a line whose part another job of the set makes is dropped (the blend job's lines; weighing job = revision starting "Weigh") | `tracker.set_lines`, `breakdown`, `is_weighing` | `PICK_JOBSET` (on in both) | on |
+| CR2 | Location names starting PW never a source; PW = Blending destinations | rules `exclude_prefixes`, `area_destination_prefixes` (Admin) | none | on |
+| CR3 | Selected containers snapshotted (`plan_snap` / `snap`) at plan and tick; coverage from the snapshot; a live read never unticks; Delivered / warning; Drop off events, auto-close | `selection_state`, `item_context`, route `.../dropoff` | none | on |
+| CR4 | Grouped blend pick `/new/blend`: sets of one blend, Differs check (`compare_sets`, 10% of median), one line per raw material, up to 4 groups = picks with `group_id`; cancel cancels the group | `blend_sets`, `blend_parts`, `create_pick` | `PICK_BLEND_PICKS` (test on, prod off) | hidden |
+| CR5 | Blend schedule `/schedule`: role `blend_scheduler` (Admin), preview, apply = `PUT /scheduling/v1/jobs/{id}/operations` `[{jobOperationId, workcenterId}]`, read-back verify, run log `_sched_*` events, Retry failed | `schedule_plan`, `_apply_one`, `fold_schedule` | `PICK_PLEX_WRITES` (test on, prod off) | off |
+
+- **Plex API facts (TEST, 12-11):** `PATCH`/`PUT` on one operation = 405; the collection PUT with only
+  `jobOperationId` + `workcenterId` returns 201 and changes only the workcenter. Plex accepts a workcenter not approved
+  for the operation and returns 201 for an id it ignores: the app offers only approved workcenters
+  (`raw_Part_v_Approved_Workcenter` with Part_Operation / Operation / Workcenter) and trusts only the read-back.
+- **Checked live:** CR4 on TEST, 4 blends of 23049-00VOXNU-0 (sets 1054-1057, 44 jobs, 10 materials, 40 blend lines
+  dropped, 11 s). CR5 on TEST, set 1054 (11 jobs) moved and moved back, 6 s each, verified in Plex. CR1/CR2 on PROD
+  read-only (set 551: 6 open jobs, 6 materials; PW only under Blending destinations); `/new/blend` 404 in prod.
+- **Why CR3 went to production on 12-11:** prod job 2121 (pick a353150c2e36) could not be closed after
+  S036508 / S036448 / S036464 were moved to Labeling 4 before Done ("0 selected", Done disabled); the pick was cancelled.
+- **Turning on CR4 / CR5 in production** (after her go): `PICK_BLEND_PICKS=1` / `PICK_PLEX_WRITES=1` on
+  `picking-app-prod`, plus blend schedulers on its Admin page. CR5 would be the app's first write to Plex PROD.
+
+## Picks by job set (since 2026-12-07; production since 2026-12-11)
 
 Jennilyn (12-07): the team wants Blending / Pre-Weigh picks made by job set instead of one pick per job. On 12-07 they
 made 17 production picks for job set 595, one per Pre-Weigh job (2691-2707, one ingredient each).
@@ -60,8 +86,9 @@ made 17 production picks for job set 595, one per Pre-Weigh job (2691-2707, one 
 - **Stored as:**
   - the create event has `job_no` = "set 595", `set_no`, `set_jobs`, and `job_no` / `job_id` on every item;
   - `PlexOps.picks_done` still reads the pick-level `job_no`.
-- **Switch:** `PICK_JOBSET` is on by default in test and off in prod (`app.JOBSET_PICKS`). To turn it on in
-  production after the team approves, set `PICK_JOBSET=1` on picking-app-prod or change the default.
+- **Switch:** `PICK_JOBSET` (`app.JOBSET_PICKS`) is on by default in both apps since 12-11 (CR1).
+- **Since 12-11 (CR1)** identical materials are combined into one line; the "one line per BOM line" and
+  "one container, one line" notes above describe the 12-07 build.
 - **Open:** the default destination for Pre-Weigh jobs is still empty ("?"), for single jobs too; the team chose
   Pre-Weigh Staging by hand.
 

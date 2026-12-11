@@ -31,6 +31,26 @@ don't need an entry.
 
 
 
+## 2026-12-11 - Hub QuickBooks tab: Ship Central and SC Logistics scorecards, per-project reads
+
+### Added
+- **Ship Central and SC Logistics scorecards** in the QuickBooks tab, each with a Looker Studio build sheet
+  (one per card), for the two QuickBooks companies onboarded today in `shipcdatalake` and
+  `sclogisticsdatalake` (quickbooks-to-biquery PRs #11-#15).
+- **Fleet health from live data:** `FLEET` lists the 11 pipelines with audit tables; the health view shows each
+  one's last run and status, read from its client's own project (a missing table counts as no runs).
+
+### Changed
+- **The tab reads each client's own project** instead of the old `parasoldatalake` datasets, which stop updating
+  after the 2026-11 move and are dropped from 2026-12-18. One `CLIENTS` entry per client and one
+  `client_board()` replace the Kaya- and ODF-specific boards.
+- **Reference view** rewritten for one project per client: six clients, CI deploys, Mountain Time schedules,
+  secrets per project, the new-client runbook (`docs/NEW_CLIENT.md`) and a link to the workflow page.
+
+### Fixed
+- Cash and Looker snapshot queries use `IFNULL(total_credit_cards, 0)`: a company with no credit-card accounts
+  returned NULL and broke the render.
+
 ## 2026-12-09 - BigQuery re-measured a week after the 12-02 cuts
 
 ### Changed

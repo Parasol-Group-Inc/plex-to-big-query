@@ -62,6 +62,8 @@ don't need an entry.
   12-11: Plex accepts a workcenter not approved for the operation and answers 201 to an id it ignores, so the app keeps
   the approved list (Part_v_Approved_Workcenter) and trusts only the read-back. End to end on TEST: set 1054, 11 jobs
   moved and moved back, 6 s each.
+- **What production gets (Emilio, 12-11):** CR1, CR2 and CR3. CR4 is hidden there (`PICK_BLEND_PICKS`, on for the test
+  app, Tuesday 12-15) and CR5's Plex updates are off (`PICK_PLEX_WRITES`); nobody has the blend scheduler role there.
 
 ## 2026-12-11 - QBO Pipeline Atlas brought up to date (six clients, one project each)
 

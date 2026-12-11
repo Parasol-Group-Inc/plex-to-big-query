@@ -936,7 +936,7 @@ def test_cr1_blend_set_drops_the_blend_jobs_lines_the_weighing_jobs_make(blend):
     assert not rice["eligible"] and rice["why"] == tracker.STAGING_WHY            # CR2: never picked from PW
 
 
-def test_cr4_grouped_blend_pick_split_by_material_and_cancel_together(blend):
+def test_cr4_grouped_blend_pick_split_by_material_and_cancel_together(blend, monkeypatch):
     h = blend.get("/new/blend?q=Female").get_data(as_text=True)
     assert "23210-00VOXNU-0" in h and "Choose job sets" in h
     h = blend.get("/new/blend?part=23210-00VOXNU-0&days=14").get_data(as_text=True)
@@ -961,6 +961,8 @@ def test_cr4_grouped_blend_pick_split_by_material_and_cancel_together(blend):
     assert dict(re.findall(r'value="(80\d)" data-set (checked)?', h))["800"] == ""   # already picked: not ticked by default
     blend.post(f"/picks/{a['id']}/cancel", data={"csrf": tok})
     assert all(p["cancelled"] for p in blend.mod.store.picks.values())          # one cancel cancels the whole group
+    monkeypatch.setattr(blend.mod, "BLEND_PICKS", False)                         # production until Tuesday
+    assert blend.get("/new/blend").status_code == 404 and "+ Blend pick" not in blend.get("/").get_data(as_text=True)
 
 
 def test_cr5_blend_schedule_role_preview_apply_verify_and_retry(blend, monkeypatch):

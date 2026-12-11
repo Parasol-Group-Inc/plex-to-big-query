@@ -61,6 +61,8 @@ JOBSET_PICKS = os.environ.get("PICK_JOBSET", "1") == "1"
 # CR5 (12-10): the blend schedule page writes job workcenters to Plex. On by default against Plex TEST only; production
 # needs PICK_PLEX_WRITES=1 after Jennilyn signs it off.
 PLEX_WRITES = os.environ.get("PICK_PLEX_WRITES", "1" if ENV == "test" else "0") == "1"
+# CR4 grouped blend picks: test app first (Tuesday 12-15); production gets it with PICK_BLEND_PICKS=1 once tried.
+BLEND_PICKS = JOBSET_PICKS and os.environ.get("PICK_BLEND_PICKS", "1" if ENV == "test" else "0") == "1"
 SCHED_BATCH = int(os.environ.get("PICK_SCHED_BATCH", "10"))       # updates per browser call (no request runs long)
 SCHED_PARALLEL = int(os.environ.get("PICK_SCHED_PARALLEL", "4"))  # at most this many Plex writes at once
 BLEND_WINDOW_DAYS = int(os.environ.get("PICK_BLEND_WINDOW_DAYS", "14"))
@@ -668,7 +670,7 @@ def common():
     return {"env": ENV, "user": who(), "csrf": csrf_token(), "areas": tracker.AREAS, "priorities": tracker.PRIORITIES,
             "version": store.version, "creator": is_creator(), "reasons": tracker.PROBLEM_REASONS,
             "warming": warming(), "copy_at": safe(copy_refreshed, None), "prod_url": PROD_URL,
-            "scheduler": safe(is_scheduler, False), "jobset_on": JOBSET_PICKS}
+            "scheduler": safe(is_scheduler, False), "jobset_on": JOBSET_PICKS, "blend_on": BLEND_PICKS}
 
 
 def due_label(p: dict) -> str:
@@ -1611,6 +1613,8 @@ def blend_parts(q: str) -> list[dict]:
 @app.get("/new/blend")
 @creator_only
 def new_blend():
+    if not BLEND_PICKS:
+        abort(404)
     """CR4 'Make a blend pick': find the blend, tick its job sets (default: the unpicked ones due in the window), see
     which ones do not match, then go on to Create pick with all of them (one line per raw material, need summed)."""
     store.load()

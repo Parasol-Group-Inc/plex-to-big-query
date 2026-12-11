@@ -31,6 +31,19 @@ don't need an entry.
 
 
 
+## 2026-12-11 - QBO Pipeline Atlas brought up to date (six clients, one project each)
+
+### Changed
+- **`docs/hub/qbo_atlas.html` reflects the fleet as of 2026-12-11:** twelve services (6 reports, 5 invoice syncs,
+  the monitor), six companies each in its own project, monitor at 23:00 MT in `parasolpipelines`, CI-only deploys,
+  token hardening (pre-refresh write check, ~2 min save retries, end-of-run retry, version pruning). Fleet diagram
+  redrawn with Ship Central and SC Logistics; their backfills and the 4Gi lesson added to Quirks. Old survey
+  figures kept but labelled with their 2026-09 date.
+
+### Fixed
+- Atlas naming-trap line overlapped itself (fixed x positions); now one flowing text line.
+- Hub README named the wrong Kaya views project (`marketing-dashboard-470415`; it is `-506920`).
+
 ## 2026-12-11 - Hub QuickBooks tab: Ship Central and SC Logistics scorecards, per-project reads
 
 ### Added

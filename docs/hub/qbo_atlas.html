@@ -386,16 +386,17 @@
 </head>
 <body>
 <header class="mast">
-  <p class="eyebrow">Parasol Group · parasoldatalake · verified 2026-09-10</p>
+  <p class="eyebrow">Parasol Group · one GCP project per client · updated 2026-12-11</p>
   <h1>QBO Pipeline Atlas</h1>
-  <p class="standfirst">Seven Cloud Run services pull QuickBooks Online data into BigQuery for four client
-  companies. Two Python modules do all of it. This is how the pieces fit, why the OAuth tokens are the
-  dangerous part, and every trap that has actually drawn blood.</p>
+  <p class="standfirst">Twelve Cloud Run services pull QuickBooks Online data into BigQuery for six client
+  companies, each in its own Google Cloud project, and watch over the result. Two Python modules do all the
+  pulling. This is how the pieces fit, why the OAuth tokens are the dangerous part, and every trap that has
+  actually drawn blood.</p>
   <div class="statusbar">
-    <div class="ok"><b>7 / 7</b><span>pipelines green</span></div>
-    <div><b>4</b><span>companies live</span></div>
-    <div class="ok"><b>06:00</b><span>monitor runs daily</span></div>
-    <div class="ok"><b>104</b><span>tests passing</span></div>
+    <div><b>11 + 1</b><span>pipelines + monitor</span></div>
+    <div><b>6</b><span>companies live</span></div>
+    <div class="ok"><b>23:00 MT</b><span>monitor runs nightly</span></div>
+    <div class="ok"><b>229</b><span>tests passing</span></div>
     <div><b>2</b><span>OAuth incidents</span></div>
   </div>
 </header>
@@ -416,147 +417,187 @@
 <section id="fleet">
   <div class="col">
     <h2><span class="num">01</span>The fleet</h2>
-    <p class="kicker">Two modules · six services · three companies</p>
+    <p class="kicker">Two modules · eleven pipelines · six companies · one monitor</p>
     <p>There is no company-specific code anywhere in this project. Which company a service syncs is decided
-    entirely by its environment variables — the realm ID and the three Secret Manager names. That is why
-    adding Kaya and ODF took configuration and no code at all.</p>
-    <p><b>But not every client gets every pipeline.</b> Two of the four record no invoices worth syncing, and
-    they are the two largest. Which QBO entity carries a company's revenue is a fact about its business model
-    and has to be measured — see section 07.</p>
+    entirely by its environment variables — the realm ID and the three Secret Manager names — and every
+    service's full config lives in <code>deploy/services.json</code>. That is why adding Kaya, ODF, Ship Central
+    and SC Logistics took configuration, not pipeline code.</p>
+    <p><b>Each client lives in its own GCP project</b> (since 2026-11-19 for the first four; Ship Central and
+    SC Logistics started there on 2026-12-11): its services, Scheduler jobs, secrets and dataset together.
+    <code>pipeline-monitor</code> lives in <code>parasolpipelines</code>. <code>parasoldatalake</code> now keeps
+    only the CI identity and the backup bucket, plus the old QBO datasets, which stopped updating at the move
+    and are due to be dropped from 2026-12-18. Code reaches Cloud Run only through GitHub Actions, on merged
+    PRs, keylessly (Workload Identity Federation).</p>
+    <p><b>But not every client gets every pipeline.</b> Two of the six — Kaya and ODF — carry little or none
+    of their revenue on invoices: ODF has no invoice service at all, and Kaya's runs but syncs a small side of
+    the business. Which QBO entity carries a company's revenue is a fact about its business model and has to
+    be measured — see section 07.</p>
   </div>
 
   <figure>
     <div class="figframe">
-      <svg viewBox="0 0 940 468" role="img" aria-label="Seven Cloud Scheduler jobs across four companies trigger seven Cloud Run services, which run just two Python modules; ODF has a reports service only. Each service reads its company identity from environment variables and talks to Secret Manager, Intuit, BigQuery and SendGrid.">
+      <svg viewBox="0 0 940 532" role="img" aria-label="Twelve Cloud Scheduler jobs across six companies, all in Mountain Time, trigger eleven pipeline services and the monitor. The pipelines run just two Python modules; ODF has a reports service only. Each service reads its company identity from environment variables and talks to Secret Manager, Intuit, BigQuery and SendGrid in its client's own project. The monitor runs last, at 23:00 MT, in parasolpipelines.">
         <defs>
           <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
             <polygon points="0,1 10,5 0,9" fill="currentColor"></polygon>
           </marker>
         </defs>
 
-        <text class="lbl-sm" x="0" y="12">CLOUD SCHEDULER — 7 jobs, one per service, every slot staggered so no two share a refresh-token minute</text>
+        <text class="lbl-sm" x="0" y="12">CLOUD SCHEDULER — 12 jobs, one per service, America/Denver (MT), every job at least 30 min from every other, monitor last</text>
 
-        <!-- scheduler chips, grouped by company -->
+        <!-- scheduler chips, one per company, each in its own project -->
         <g class="pipe">
-          <rect class="box" x="0" y="22" width="224" height="46" rx="3"></rect>
-          <text class="ttl" x="12" y="40">PCS</text>
-          <text class="lbl-sm" x="52" y="40">reports 01:00 · invoices 05:00</text>
-          <text class="lbl-sm" x="12" y="58">two pipelines · realm 1231460…</text>
+          <rect class="box" x="0" y="22" width="148" height="82" rx="3"></rect>
+          <text class="ttl" x="10" y="40">PCS</text>
+          <text class="lbl-sm" x="10" y="56">pcsdatalake</text>
+          <text class="lbl-sm" x="10" y="76">reports  18:00</text>
+          <text class="lbl-sm" x="10" y="91">invoices 22:00</text>
 
-          <rect class="box" x="240" y="22" width="224" height="46" rx="3"></rect>
-          <text class="ttl" x="252" y="40">QSM</text>
-          <text class="lbl-sm" x="296" y="40">invoices 01:30 · reports 02:00</text>
-          <text class="lbl-sm" x="252" y="58">two pipelines · realm 1935145…</text>
+          <rect class="box" x="158" y="22" width="148" height="82" rx="3"></rect>
+          <text class="ttl" x="168" y="40">QSM</text>
+          <text class="lbl-sm" x="168" y="56">qsmdatalake</text>
+          <text class="lbl-sm" x="168" y="76">invoices 18:30</text>
+          <text class="lbl-sm" x="168" y="91">reports  20:30</text>
 
-          <rect class="box" x="480" y="22" width="224" height="46" rx="3"></rect>
-          <text class="ttl" x="492" y="40">Kaya</text>
-          <text class="lbl-sm" x="536" y="40">reports 04:00 · invoices 04:30</text>
-          <text class="lbl-sm" x="492" y="58">two pipelines · realm 1935147…</text>
+          <rect class="box" x="316" y="22" width="148" height="82" rx="3"></rect>
+          <text class="ttl" x="326" y="40">Kaya</text>
+          <text class="lbl-sm" x="326" y="56">kayadatalake</text>
+          <text class="lbl-sm" x="326" y="76">reports  21:00</text>
+          <text class="lbl-sm" x="326" y="91">invoices 21:30</text>
         </g>
         <g class="fault">
-          <rect class="box" x="720" y="22" width="220" height="46" rx="3"></rect>
-          <text class="ttl" x="732" y="40">ODF</text>
-          <text class="lbl-sm" x="774" y="40">reports 03:00 only</text>
-          <text class="lbl-sm" x="732" y="58">no invoice sync — see §07</text>
+          <rect class="box" x="474" y="22" width="148" height="82" rx="3"></rect>
+          <text class="ttl" x="484" y="40">ODF</text>
+          <text class="lbl-sm" x="484" y="56">odfdatalake</text>
+          <text class="lbl-sm" x="484" y="76">reports  20:00</text>
+          <text class="lbl-sm" x="484" y="91">no invoices — §07</text>
+        </g>
+        <g class="pipe">
+          <rect class="box" x="632" y="22" width="148" height="82" rx="3"></rect>
+          <text class="ttl" x="642" y="40">Ship Central</text>
+          <text class="lbl-sm" x="642" y="56">shipcdatalake</text>
+          <text class="lbl-sm" x="642" y="76">reports  19:00</text>
+          <text class="lbl-sm" x="642" y="91">invoices 19:30</text>
+
+          <rect class="box" x="790" y="22" width="150" height="82" rx="3"></rect>
+          <text class="ttl" x="800" y="40">SC Logistics</text>
+          <text class="lbl-sm" x="800" y="56">sclogisticsdatalake</text>
+          <text class="lbl-sm" x="800" y="76">invoices 17:30</text>
+          <text class="lbl-sm" x="800" y="91">reports  22:30</text>
         </g>
 
-        <!-- arrows down to modules -->
+        <!-- stems into the scheduler bus, then down to the modules -->
         <g class="pipe">
-          <path class="flow" d="M 112 68 L 112 88 L 200 88 L 200 108" marker-end="url(#a)"></path>
-          <path class="flow" d="M 352 68 L 352 88 L 270 88 L 270 108" marker-end="url(#a)"></path>
-          <path class="flow" d="M 592 68 L 592 96 L 330 96 L 330 108" marker-end="url(#a)"></path>
-          <path class="flow" d="M 132 68 L 132 78 L 620 78 L 620 108" marker-end="url(#a)"></path>
-          <path class="flow" d="M 372 68 L 372 82 L 680 82 L 680 108" marker-end="url(#a)"></path>
-          <path class="flow" d="M 612 68 L 612 86 L 740 86 L 740 108" marker-end="url(#a)"></path>
-          <text class="lbl-sm" x="392" y="104">HTTPS + OIDC token</text>
+          <line class="flow" x1="74" y1="104" x2="74" y2="124"></line>
+          <line class="flow" x1="232" y1="104" x2="232" y2="124"></line>
+          <line class="flow" x1="390" y1="104" x2="390" y2="124"></line>
+          <line class="flow" x1="706" y1="104" x2="706" y2="124"></line>
+          <line class="flow" x1="865" y1="104" x2="865" y2="124"></line>
+          <line class="flow" x1="74" y1="124" x2="865" y2="124"></line>
+          <path class="flow" d="M 150 124 L 150 148" marker-end="url(#a)"></path>
+          <path class="flow" d="M 470 124 L 470 148" marker-end="url(#a)"></path>
+          <path class="flow" d="M 790 124 L 790 148" marker-end="url(#a)"></path>
+          <text class="lbl-sm" x="478" y="140">HTTPS + OIDC token</text>
+          <text class="lbl-sm" x="798" y="140">own job, 23:00 MT</text>
         </g>
         <g class="fault">
-          <path class="flow" d="M 830 68 L 830 92 L 790 92 L 790 108" marker-end="url(#a)"></path>
+          <line class="flow" x1="548" y1="104" x2="548" y2="124"></line>
         </g>
 
         <!-- modules -->
-        <rect class="box" x="120" y="108" width="270" height="66" rx="3"></rect>
-        <text class="ttl" x="134" y="132">qbo_invoice_sync.py</text>
-        <text class="lbl-sm" x="134" y="150">entry point: run · 3 services</text>
-        <text class="lbl-sm" x="134" y="165">PCS · QSM · Kaya invoices</text>
+        <rect class="box" x="0" y="148" width="300" height="80" rx="3"></rect>
+        <text class="ttl" x="14" y="170">qbo_invoice_sync.py</text>
+        <text class="lbl-sm" x="14" y="188">entry point: run · 5 services</text>
+        <text class="lbl-sm" x="14" y="203">PCS · QSM · Kaya ·</text>
+        <text class="lbl-sm" x="14" y="218">Ship Central · SC Logistics</text>
 
-        <rect class="box" x="560" y="108" width="270" height="66" rx="3"></rect>
-        <text class="ttl" x="574" y="132">qbo_reports.py</text>
-        <text class="lbl-sm" x="574" y="150">entry point: run_reports · 4 services</text>
-        <text class="lbl-sm" x="574" y="165">P&amp;L · Balance Sheet · AR/AP aging</text>
+        <rect class="box" x="320" y="148" width="300" height="80" rx="3"></rect>
+        <text class="ttl" x="334" y="170">qbo_reports.py</text>
+        <text class="lbl-sm" x="334" y="188">entry point: run_reports · 6 services</text>
+        <text class="lbl-sm" x="334" y="203">P&amp;L · Balance Sheet · AR/AP aging</text>
+        <text class="lbl-sm" x="334" y="218">every client, ODF included</text>
+
+        <g class="verified">
+          <rect class="box" x="640" y="148" width="300" height="80" rx="3"></rect>
+          <text class="ttl" x="654" y="170">pipeline_monitor.py</text>
+          <text class="lbl-sm" x="654" y="188">entry point: run_monitor · 1 service</text>
+          <text class="lbl-sm" x="654" y="203">parasolpipelines · reads 11 audit tables</text>
+          <text class="lbl-sm" x="654" y="218">flags failure and silence (&gt; 26h)</text>
+        </g>
 
         <!-- env var determinant -->
+        <path class="flow" d="M 150 228 L 150 252" marker-end="url(#a)"></path>
+        <path class="flow" d="M 470 228 L 470 252" marker-end="url(#a)"></path>
         <g class="tok">
-          <rect class="box" x="120" y="196" width="710" height="52" rx="3" stroke-dasharray="4 3"></rect>
-          <text class="ttl" x="134" y="216">company identity comes from env vars only</text>
-          <text class="lbl-sm" x="134" y="234">QBO_COMPANY_ID · SECRET_CLIENT_ID · SECRET_CLIENT_SECRET · SECRET_REFRESH_TOKEN · BQ_DATASET · BQ_TABLE</text>
+          <rect class="box" x="0" y="252" width="940" height="52" rx="3" stroke-dasharray="4 3"></rect>
+          <text class="ttl" x="14" y="272">company identity comes from env vars only — set per service in deploy/services.json</text>
+          <text class="lbl-sm" x="14" y="290">QBO_COMPANY_ID · SECRET_CLIENT_ID · SECRET_CLIENT_SECRET · SECRET_REFRESH_TOKEN · BQ_DATASET · BQ_TABLE · GCP_PROJECT_ID</text>
         </g>
-        <path class="flow" d="M 475 174 L 475 196" marker-end="url(#a)"></path>
 
         <!-- externals -->
-        <path class="flow" d="M 475 248 L 475 276" marker-end="url(#a)"></path>
-        <line class="flow" x1="90" y1="290" x2="860" y2="290"></line>
+        <path class="flow" d="M 475 304 L 475 332" marker-end="url(#a)"></path>
+        <line class="flow" x1="90" y1="346" x2="860" y2="346"></line>
         <g>
-          <path class="flow" d="M 90 290 L 90 316" marker-end="url(#a)"></path>
-          <path class="flow" d="M 347 290 L 347 316" marker-end="url(#a)"></path>
-          <path class="flow" d="M 604 290 L 604 316" marker-end="url(#a)"></path>
-          <path class="flow" d="M 860 290 L 860 316" marker-end="url(#a)"></path>
+          <path class="flow" d="M 90 346 L 90 372" marker-end="url(#a)"></path>
+          <path class="flow" d="M 347 346 L 347 372" marker-end="url(#a)"></path>
+          <path class="flow" d="M 604 346 L 604 372" marker-end="url(#a)"></path>
+          <path class="flow" d="M 860 346 L 860 372" marker-end="url(#a)"></path>
         </g>
 
         <g class="tok">
-          <rect class="box" x="0" y="316" width="182" height="72" rx="3"></rect>
-          <text class="ttl" x="12" y="338">Secret Manager</text>
-          <text class="lbl-sm" x="12" y="356">reads client id + secret</text>
-          <text class="lbl-sm" x="12" y="371">writes rotated token</text>
+          <rect class="box" x="0" y="372" width="182" height="80" rx="3"></rect>
+          <text class="ttl" x="12" y="394">Secret Manager</text>
+          <text class="lbl-sm" x="12" y="412">reads client id + secret</text>
+          <text class="lbl-sm" x="12" y="427">writes rotated token</text>
+          <text class="lbl-sm" x="12" y="442">in the client's project</text>
         </g>
         <g class="pipe">
-          <rect class="box" x="256" y="316" width="182" height="72" rx="3"></rect>
-          <text class="ttl" x="268" y="338">Intuit / QBO API</text>
-          <text class="lbl-sm" x="268" y="356">token refresh, then</text>
-          <text class="lbl-sm" x="268" y="371">invoices or 4 reports</text>
+          <rect class="box" x="256" y="372" width="182" height="80" rx="3"></rect>
+          <text class="ttl" x="268" y="394">Intuit / QBO API</text>
+          <text class="lbl-sm" x="268" y="412">token refresh, then</text>
+          <text class="lbl-sm" x="268" y="427">invoices or 4 reports</text>
         </g>
         <g class="verified">
-          <rect class="box" x="513" y="316" width="182" height="72" rx="3"></rect>
-          <text class="ttl" x="525" y="338">BigQuery</text>
-          <text class="lbl-sm" x="525" y="356">MERGE invoices ·</text>
-          <text class="lbl-sm" x="525" y="371">append reports · audit row</text>
+          <rect class="box" x="513" y="372" width="182" height="80" rx="3"></rect>
+          <text class="ttl" x="525" y="394">BigQuery</text>
+          <text class="lbl-sm" x="525" y="412">MERGE invoices ·</text>
+          <text class="lbl-sm" x="525" y="427">append reports · audit row</text>
+          <text class="lbl-sm" x="525" y="442">in the client's project</text>
         </g>
         <g>
-          <rect class="box" x="769" y="316" width="171" height="72" rx="3"></rect>
-          <text class="ttl" x="781" y="338">SendGrid</text>
-          <text class="lbl-sm" x="781" y="356">summary email on</text>
-          <text class="lbl-sm" x="781" y="371">every run, pass or fail</text>
+          <rect class="box" x="769" y="372" width="171" height="80" rx="3"></rect>
+          <text class="ttl" x="781" y="394">SendGrid</text>
+          <text class="lbl-sm" x="781" y="412">summary email on</text>
+          <text class="lbl-sm" x="781" y="427">every run, pass or fail</text>
         </g>
 
         <g class="fault">
-          <rect class="box-sunk" x="0" y="416" width="940" height="44" rx="3"></rect>
-          <text class="lbl" x="14" y="437">Naming trap: the service called</text>
-          <text class="lbl" x="222" y="437" font-weight="600">qsm-reports</text>
-          <text class="lbl" x="320" y="437">is the QSM</text>
-          <text class="lbl" x="392" y="437" font-style="italic">invoice</text>
-          <text class="lbl" x="440" y="437">sync. QSM's reports service is</text>
-          <text class="lbl" x="672" y="437" font-weight="600">qsm-financial-reports</text>
-          <text class="lbl-sm" x="14" y="452">Kept because renaming a live service is not worth the churn. New services (kaya-invoices, kaya-reports) are named honestly.</text>
+          <rect class="box-sunk" x="0" y="480" width="940" height="44" rx="3"></rect>
+          <text class="lbl" x="14" y="501">Naming trap: the service called <tspan font-weight="600">qsm-reports</tspan> is the QSM <tspan font-style="italic">invoice</tspan> sync. QSM's reports service is <tspan font-weight="600">qsm-financial-reports</tspan></text>
+          <text class="lbl-sm" x="14" y="516">PCS's invoice sync is quickbooks-prod. Kept because renaming a live service is not worth the churn; every newer service is named honestly.</text>
         </g>
       </svg>
     </div>
-    <figcaption><b>Seven services, two modules.</b> The dashed band is the whole trick: every service runs
+    <figcaption><b>Eleven pipelines, two modules.</b> The dashed band is the whole trick: every pipeline runs
     identical code and differs only in the environment variables it was deployed with. Before 2026-09-06 the
     invoice sync existed as two near-identical files, and a one-line OAuth fix had to be found and applied in
     each copy. ODF is drawn in the fault colour because it is the exception that proves the rule — the module
-    would run there perfectly and return nothing.</figcaption>
+    would run there perfectly and return nothing. The monitor is the twelfth service: it runs after every
+    pipeline and reads each client's audit tables in that client's project.</figcaption>
   </figure>
 
   <div class="tablewrap">
     <table>
       <thead>
-        <tr><th>Company</th><th>Realm ID</th><th>Secrets</th><th>Dataset</th><th class="num">Invoices</th></tr>
+        <tr><th>Company</th><th>Realm ID</th><th>Secrets</th><th>Project · dataset</th><th class="num">Invoices (as of)</th></tr>
       </thead>
       <tbody>
-        <tr><td>PCS — Premium Container Supply<br><span class="cost">legal: Herbal Extracts LLC.</span></td><td class="mono">123146088264819</td><td class="mono">qbo-*</td><td class="mono">pcs_quickbooks_prod</td><td class="num">86</td></tr>
-        <tr><td>QSM — Quality Supplement Manufacturing</td><td class="mono">193514514441684</td><td class="mono">qsm-qbo-*</td><td class="mono">qsm_quickbooks_prod</td><td class="num">41</td></tr>
-        <tr><td>Kaya Naturals<br><span class="cost">legal: Kaya Naturals, LLC.</span></td><td class="mono">193514758651234</td><td class="mono">kaya-qbo-*</td><td class="mono">kaya_quickbooks_prod</td><td class="num">68</td></tr>
-        <tr><td>ODF — On Demand Fulfillment<br><span class="cost">reports only, by measurement</span></td><td class="mono">123145824327969</td><td class="mono">odf-qbo-*</td><td class="mono">odf_quickbooks_prod</td><td class="num">0</td></tr>
+        <tr><td>PCS — Premium Container Supply<br><span class="cost">legal: Herbal Extracts LLC.</span></td><td class="mono">123146088264819</td><td class="mono">qbo-*</td><td class="mono">pcsdatalake<br>pcs_quickbooks_prod</td><td class="num">86<br><span class="cost">2026-09</span></td></tr>
+        <tr><td>QSM — Quality Supplement Manufacturing</td><td class="mono">193514514441684</td><td class="mono">qsm-qbo-*</td><td class="mono">qsmdatalake<br>qsm_quickbooks_prod</td><td class="num">41<br><span class="cost">2026-09</span></td></tr>
+        <tr><td>Kaya Naturals<br><span class="cost">legal: Kaya Naturals, LLC.</span></td><td class="mono">193514758651234</td><td class="mono">kaya-qbo-*</td><td class="mono">kayadatalake<br>kaya_quickbooks_prod</td><td class="num">68<br><span class="cost">2026-09</span></td></tr>
+        <tr><td>ODF — On Demand Fulfillment<br><span class="cost">reports only, by measurement</span></td><td class="mono">123145824327969</td><td class="mono">odf-qbo-*</td><td class="mono">odfdatalake<br>odf_quickbooks_prod</td><td class="num">0<br><span class="cost">no sync</span></td></tr>
+        <tr><td>Ship Central<br><span class="cost">legal: Ship Central Inc. · added 2026-12-11</span></td><td class="mono">1217016030</td><td class="mono">shipcentral-qbo-*</td><td class="mono">shipcdatalake<br>shipcentral_quickbooks_prod</td><td class="num">56,433<br><span class="cost">backfill 2026-12-11</span></td></tr>
+        <tr><td>SC Logistics<br><span class="cost">legal: SC Logistics, LLC · added 2026-12-11</span></td><td class="mono">9341453833942795</td><td class="mono">sclogistics-qbo-*</td><td class="mono">sclogisticsdatalake<br>sclogistics_quickbooks_prod</td><td class="num">3,113<br><span class="cost">backfill 2026-12-11</span></td></tr>
       </tbody>
     </table>
   </div>
@@ -589,10 +630,10 @@
       <tbody>
         <tr><td><b>Authorization code</b></td><td class="mono" style="color:var(--fault)">~10 minutes</td><td>exactly one</td><td>nowhere — spend it or lose it</td></tr>
         <tr><td><b>Access token</b></td><td class="mono">60 minutes</td><td>many, within the hour</td><td>nowhere — deliberately disposable</td></tr>
-        <tr><td><b>Refresh token</b></td><td class="mono" style="color:var(--token)">100 days</td><td>one rotation at a time</td><td>Secret Manager, one per company</td></tr>
-        <tr><td><b>Client ID + secret</b></td><td class="mono">no expiry</td><td>unlimited</td><td>Secret Manager</td></tr>
+        <tr><td><b>Refresh token</b></td><td class="mono" style="color:var(--token)">100 days</td><td>one rotation at a time</td><td>Secret Manager, in each client's own project</td></tr>
+        <tr><td><b>Client ID + secret</b></td><td class="mono">no expiry</td><td>unlimited</td><td>Secret Manager, in each client's own project</td></tr>
         <tr><td><b>Google OIDC token</b></td><td class="mono">minted per request</td><td>one call</td><td>nowhere — automatic</td></tr>
-        <tr><td><b>SendGrid API key</b></td><td class="mono">no expiry</td><td>unlimited</td><td>Secret Manager, shared</td></tr>
+        <tr><td><b>SendGrid API key</b></td><td class="mono">no expiry</td><td>unlimited</td><td>Secret Manager, one copy in every project</td></tr>
       </tbody>
     </table>
   </div>
@@ -670,7 +711,9 @@
     </div>
     <figcaption><b>Values go to Secret Manager; names go to Cloud Run.</b> Secret names are not secrets and are
     documented freely. The dashed line is enforced in code — <code>update_secret()</code> deliberately never logs a
-    token even when it fails, because a logged credential outlives the incident that justified it.</figcaption>
+    token even when it fails, because a logged credential outlives the incident that justified it. CI holds no
+    credential either: GitHub Actions deploys through Workload Identity Federation, with no service-account
+    key anywhere.</figcaption>
   </figure>
 </section>
 
@@ -689,7 +732,7 @@
 
   <figure>
     <div class="figframe">
-      <svg viewBox="0 0 940 336" role="img" aria-label="Before the fix, fetch_company_info sat between the token refresh and the secret write, creating a window in which a timeout caused a permanent lockout. After the fix, the write happens immediately after the refresh and the window is closed.">
+      <svg viewBox="0 0 940 336" role="img" aria-label="Before the fix, fetch_company_info sat between the token refresh and the secret write, creating a window in which a timeout caused a permanent lockout. Now a permission check runs before the refresh, the write happens immediately after it with about two minutes of retries, and the window is closed.">
         <defs>
           <marker id="c" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
             <polygon points="0,1 10,5 0,9" fill="currentColor"></polygon>
@@ -732,55 +775,73 @@
 
         <!-- AFTER -->
         <g class="verified">
-          <text class="ttl" x="0" y="242">NOW — the write moved one step left</text>
+          <text class="ttl" x="0" y="242">NOW — the write moved one step left, and a check went in front</text>
 
-          <rect class="box" x="0" y="258" width="150" height="46" rx="3"></rect>
-          <text class="lbl" x="12" y="278">refresh_access</text>
-          <text class="lbl" x="12" y="292">_token()</text>
+          <rect class="box" x="0" y="258" width="128" height="46" rx="3"></rect>
+          <text class="lbl" x="10" y="278">check_token</text>
+          <text class="lbl" x="10" y="292">_writable()</text>
 
-          <path class="flow" d="M 150 281 L 186 281" marker-end="url(#c)"></path>
-          <rect class="box" x="186" y="258" width="164" height="46" rx="3" stroke-width="2.2"></rect>
-          <text class="lbl" x="198" y="278" font-weight="600">update_secret()</text>
-          <text class="lbl-sm" x="198" y="292">retries 5× with backoff</text>
+          <path class="flow" d="M 128 281 L 150 281" marker-end="url(#c)"></path>
+          <rect class="box" x="150" y="258" width="120" height="46" rx="3"></rect>
+          <text class="lbl" x="160" y="278">refresh_access</text>
+          <text class="lbl" x="160" y="292">_token()</text>
 
-          <path class="flow" d="M 350 281 L 386 281" marker-end="url(#c)"></path>
-          <rect class="box" x="386" y="258" width="176" height="46" rx="3"></rect>
-          <text class="lbl" x="398" y="278">fetch_company_info()</text>
-          <text class="lbl-sm" x="398" y="292">now swallows every failure</text>
+          <path class="flow" d="M 270 281 L 290 281" marker-end="url(#c)"></path>
+          <rect class="box" x="290" y="258" width="150" height="46" rx="3" stroke-width="2.2"></rect>
+          <text class="lbl" x="300" y="278" font-weight="600">update_secret()</text>
+          <text class="lbl-sm" x="300" y="292">~2 min, 9 attempts</text>
 
-          <path class="flow" d="M 562 281 L 598 281" marker-end="url(#c)"></path>
-          <rect class="box" x="598" y="258" width="160" height="46" rx="3"></rect>
-          <text class="lbl" x="610" y="278">fetch + MERGE</text>
-          <text class="lbl-sm" x="610" y="292">the actual work</text>
+          <path class="flow" d="M 440 281 L 460 281" marker-end="url(#c)"></path>
+          <rect class="box" x="460" y="258" width="160" height="46" rx="3"></rect>
+          <text class="lbl" x="470" y="278">fetch_company_info()</text>
+          <text class="lbl-sm" x="470" y="292">swallows every failure</text>
 
-          <text class="lbl" x="782" y="272" font-weight="600">window: closed</text>
-          <text class="lbl-sm" x="782" y="288">nothing that can raise</text>
-          <text class="lbl-sm" x="782" y="302">sits inside it</text>
+          <path class="flow" d="M 620 281 L 640 281" marker-end="url(#c)"></path>
+          <rect class="box" x="640" y="258" width="130" height="46" rx="3"></rect>
+          <text class="lbl" x="650" y="278">fetch + MERGE</text>
+          <text class="lbl-sm" x="650" y="292">the actual work</text>
+
+          <text class="lbl" x="786" y="272" font-weight="600">window: closed</text>
+          <text class="lbl-sm" x="786" y="288">nothing that can raise</text>
+          <text class="lbl-sm" x="786" y="302">sits inside it</text>
+          <text class="lbl-sm" x="0" y="326">no permission to save → stop before refreshing, token untouched · save still failing → retried once more at end of run</text>
         </g>
       </svg>
     </div>
     <figcaption><b>The entire fix is one reordering.</b> Verified in production on 2026-09-09 at 14:53 UTC, where
     the logs read <code>Rotated secret</code> <em>before</em> <code>Fetched 53 invoices</code> — the new token
-    reached Secret Manager before any other network call could fail.</figcaption>
+    reached Secret Manager before any other network call could fail. The pre-refresh check and the longer,
+    end-of-run retries were added on 2026-11-18, the night of the first project moves.</figcaption>
   </figure>
 
   <div class="col">
     <h3>What the code now guarantees</h3>
     <ul class="plain">
+      <li>— <b>Before refreshing</b>, the run asks Secret Manager (<code>testIamPermissions</code>) whether it
+      may save a new version of its token. If not, it stops <b>without refreshing</b>: the current token is
+      untouched, and a missing role or wrong secret name costs one missed run instead of a re-authorisation.</li>
       <li>— The persist is the <b>very next statement</b> after the refresh. Nothing that can raise goes between.</li>
-      <li>— <code>update_secret()</code> retries 5× with backoff, because it is itself inside the window.</li>
+      <li>— <code>update_secret()</code> retries for about <b>two minutes</b> (9 attempts, backoff up to 30 s),
+      because it is itself inside the window.</li>
       <li>— An <code>invalid_grant</code> retries <b>once</b>, after re-reading the secret: two services can share
       one token, and the other may have legitimately rotated it a second ago. Unchanged value means a dead token,
       and we stop rather than loop.</li>
-      <li>— A persist that ultimately fails <b>does not abort the run</b>. We are locked out of the next run
-      either way; the access token is good for an hour, so today's data still lands.</li>
+      <li>— A persist that ultimately fails <b>does not abort the run</b>; the access token is good for an hour,
+      so today's data still lands. The new token is held in memory and saved <b>once more at the end of the
+      run</b>, before the summary email.</li>
       <li>— The token is <b>never logged</b>, even on total failure.</li>
+      <li>— After a successful write, <b>every older version is destroyed</b> (since 2026-11-17): old refresh
+      tokens are dead credentials, and Secret Manager bills every version kept.</li>
+      <li>— <b>One run at a time:</b> every service runs with max-instances 1 and concurrency 1, so a Scheduler
+      retry cannot refresh the same token in parallel.</li>
+      <li>— A remaining token lifetime <b>under 30 days</b> is logged as an ERROR: rotation has stopped working.</li>
     </ul>
     <div class="note good">
       <span class="tag">tested, not hoped</span>
-      <p><code>tests/test_token_rotation.py</code> and <code>tests/test_token_resilience.py</code> fail if any of
-      the five guarantees above is undone. The <code>invalid_grant</code> retry and the persist-failure path have
-      never fired in production — which is the desired state.</p>
+      <p><code>tests/test_token_rotation.py</code>, <code>tests/test_token_resilience.py</code> and
+      <code>tests/test_token_hardening.py</code> pin these guarantees down, so undoing one fails CI. As of
+      2026-09-10, the <code>invalid_grant</code> retry and the persist-failure path had never fired in
+      production — which is the desired state.</p>
     </div>
   </div>
 </section>
@@ -846,7 +907,9 @@
     </div>
     <figcaption><b>The success check people reach for is wrong.</b> "A new secret version appeared" proves nothing
     on the day a token is restored — the reuse window means no version <em>should</em> appear. Check the load
-    counts and the audit row instead.</figcaption>
+    counts and the audit row instead. The timeline was observed on 2026-09-08/09 (UTC, under the old
+    schedule); the nightly jobs now run between 17:30 and 23:00 MT. Since 2026-11-17 each real rotation also
+    destroys the older versions, and a same-day refresh writes nothing, so it prunes nothing either.</figcaption>
   </figure>
 </section>
 
@@ -941,9 +1004,12 @@
       <span class="tag">per-client decision</span>
       <p><code>DAYS_BACK</code> is 30 for PCS and QSM — Jennilyn's requirement, not a default to tune. Kaya runs
       <code>0</code> (fetch everything, nightly) because its data feeds a marketing scorecard instead, and at 68
-      invoices a full fetch is a single page. The payoff: an exact mirror of QBO that cannot drift. A windowed
-      fetch permanently misses any edit made while the pipeline was down, which after a six-day outage is not
-      hypothetical.</p>
+      invoices (2026-09) a full fetch is a single page. The payoff: an exact mirror of QBO that cannot drift. A
+      windowed fetch permanently misses any edit made while the pipeline was down, which after a six-day outage
+      is not hypothetical.</p>
+      <p>Ship Central and SC Logistics also run <code>30</code>, after a one-time full history load by hand on
+      2026-12-11: 56,433 Ship Central invoices back to 2014, and 3,113 SC Logistics invoices since 2025. The
+      window is on last-updated time and the load is a MERGE, so payments against old invoices still land.</p>
     </div>
   </div>
 </section>
@@ -953,14 +1019,17 @@
   <div class="col">
     <h2><span class="num">06</span>Kaya's two homes</h2>
     <p class="kicker">Views over one copy, not a second pipeline</p>
-    <p>Kaya's QBO data also has to be reachable from <code>marketing-dashboard-506920</code>, alongside its
-    Shopify, Walmart and ShipStation datasets. Both projects are BigQuery multi-region <code>US</code>, which
-    makes the cheap answer the correct one.</p>
+    <p>Kaya's QBO data lives in its own project, <code>kayadatalake</code>, and also has to be reachable from
+    <code>marketing-dashboard-506920</code>, alongside its Shopify, Walmart and ShipStation datasets. Both
+    projects are BigQuery multi-region <code>US</code>, which makes the cheap answer the correct one.</p>
+    <p>The six views first read the copy in <code>parasoldatalake</code>. When Kaya moved on 2026-11-18, the
+    cutover repointed all six at <code>kayadatalake</code>; the copy left behind is stale and due to be dropped
+    from 2026-12-18.</p>
   </div>
 
   <figure>
     <div class="figframe">
-      <svg viewBox="0 0 940 288" role="img" aria-label="Chosen design: the marketing dashboard project holds six views reading the single copy of Kaya's tables in parasoldatalake. Rejected design: a second pipeline writing a second copy, where two services share one refresh token across projects and neither can see the other's rotation.">
+      <svg viewBox="0 0 940 288" role="img" aria-label="Chosen design: the marketing dashboard project holds six views reading the single copy of Kaya's tables in kayadatalake. Rejected design: a second pipeline writing a second copy, where two services share one refresh token across projects and neither can see the other's rotation.">
         <defs>
           <marker id="f" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
             <polygon points="0,1 10,5 0,9" fill="currentColor"></polygon>
@@ -979,7 +1048,7 @@
           <text class="lbl-sm" x="192" y="55">MERGE / append</text>
 
           <rect class="box" x="246" y="32" width="230" height="62" rx="3" stroke-width="2.2"></rect>
-          <text class="lbl" x="258" y="52" font-weight="600">parasoldatalake</text>
+          <text class="lbl" x="258" y="52" font-weight="600">kayadatalake</text>
           <text class="lbl-sm" x="258" y="68">kaya_quickbooks_prod · US</text>
           <text class="lbl-sm" x="258" y="84">the single copy of the data</text>
 
@@ -1030,8 +1099,9 @@
   <div class="col">
     <h2><span class="num">07</span>What Kaya's numbers actually say</h2>
     <p class="kicker">The oddest thing in the whole project</p>
-    <p>Kaya's invoice pipeline is technically perfect and almost empty: 68 invoices worth $30k across eight
-    years, one of them in 2026 for $951. Meanwhile the P&amp;L shows $2.24M of income this year. Marketplace
+    <p>Kaya's invoice pipeline is technically perfect and almost empty: at the September 2026 survey, 68
+    invoices worth $30k across eight years, one of them in 2026 for $951. Meanwhile the P&amp;L showed $2.24M of
+    income for the year to date. Marketplace
     sellers get paid at the point of sale, so there is nothing to invoice — the revenue is in
     <code>SalesReceipt</code>, and AR Aging returns zero rows because no receivable ever exists.</p>
   </div>
@@ -1092,34 +1162,39 @@
     </div>
     <figcaption><b>96% of Kaya's revenue comes from channels the marketing warehouse cannot see.</b> It has
     datasets for Shopify, Walmart, ShipStation, Mailchimp, LinkedIn and SEMrush — and none for Amazon, eBay or
-    TikTok Shop. Walmart, which it does track, is 3.7%. QBO is currently the only source in either project that
-    sees the other 96%, which makes this feed far more valuable to the scorecard than "financial data" suggests.</figcaption>
+    TikTok Shop. Walmart, which it does track, is 3.7%. At the survey (2026-09), QBO was the only source in either
+    project that saw the other 96%, which makes this feed far more valuable to the scorecard than "financial
+    data" suggests. Figures are 2026 to the survey date.</figcaption>
   </figure>
 
   <div class="col">
     <h3>ODF is the same lesson, harder</h3>
-    <p>On Demand Fulfillment is the largest client on the platform and records <b>zero revenue documents of any
-    kind</b> — no invoices, no sales receipts, not even a Payment. Its <b>$12,303,996</b> of 2026 revenue arrives
+    <p>On Demand Fulfillment, the largest client on the platform at the September 2026 survey, records <b>zero
+    revenue documents of any kind</b> — no invoices, no sales receipts, not even a Payment. Its <b>$12,303,996</b> of 2026 revenue arrives
     as <b>1,010 bank deposits</b>, categorised straight to income with no customer-level document in between.</p>
     <p>The confirmation is exact: the P&amp;L's month-to-date income is <code>$331,115.46</code>, and September's
     deposits total <code>$331,115.46</code>. Same money, to the cent.</p>
     <div class="tablewrap">
       <table>
-        <thead><tr><th>Client</th><th>Revenue lives in</th><th class="num">2026 revenue</th><th>Invoice sync?</th></tr></thead>
+        <thead><tr><th>Client</th><th>Revenue lives in</th><th class="num">2026 revenue (survey)</th><th>Invoice sync?</th></tr></thead>
         <tbody>
           <tr><td>PCS</td><td class="mono">Invoice</td><td class="num">—</td><td>yes, built</td></tr>
           <tr><td>QSM</td><td class="mono">Invoice</td><td class="num">—</td><td>yes, built</td></tr>
           <tr><td>Kaya</td><td class="mono">SalesReceipt</td><td class="num">$2,262,889</td><td>built, near-empty</td></tr>
           <tr><td>ODF</td><td class="mono">Deposit</td><td class="num">$12,303,996</td><td><b>no — would be empty</b></td></tr>
+          <tr><td>Ship Central</td><td class="mono">Invoice</td><td class="num">—</td><td>yes, built · 4,501 invoices in 2026</td></tr>
+          <tr><td>SC Logistics</td><td class="mono">Invoice</td><td class="num">—</td><td>yes, built · 1,417 invoices in 2026</td></tr>
         </tbody>
       </table>
     </div>
     <div class="note trap">
       <span class="tag">before building anything for a new client</span>
-      <p>Run <code>scripts/qbo_entity_survey.py --company &lt;name&gt; --year 2026</code>. Two of four clients do
-      not use invoices at all, and they are the two largest. Kaya's invoice sync was built before the survey
-      existed and carries $951 of a $2.26M year; ODF's was never built, because the survey said it would return
-      nothing. <b>"QuickBooks pipeline" is not one thing.</b></p>
+      <p>Run <code>scripts/qbo_entity_survey.py --company &lt;name&gt; --year 2026</code>. Two of six clients do
+      not use invoices at all. Kaya's invoice sync was built before the survey existed and carries $951 of a
+      $2.26M year; ODF's was never built, because the survey said it would return nothing. Ship Central and SC
+      Logistics were surveyed first, on 2026-12-11, and both invoice at volume — so both got one.
+      <b>"QuickBooks pipeline" is not one thing.</b> See <code>docs/CLIENT_REVENUE_PROFILES.md</code> and
+      <code>docs/NEW_CLIENT.md</code>.</p>
     </div>
   </div>
 </section>
@@ -1177,17 +1252,21 @@
           <p>The audit row goes in with <code>insert_rows_json</code>, which — unlike a load job — will not create
           its destination. A missing table meant the audit row vanished with only an error log, so the
           <em>observability layer</em> was the broken part and nothing reported it. The code now creates the table
-          itself.</p>
-          <p class="cost">cost: <b>weeks</b> of silently lost QSM audit history</p>
+          itself — yet on 2026-12-11 both new clients' backfill audit rows were still lost: the sync created the
+          missing <code>sync_runs_audit</code> table and the streaming insert straight after got a 404. The tables
+          exist now; the summary emails went out.</p>
+          <p class="cost">cost: <b>weeks</b> of silently lost QSM audit history, then two backfill audit rows</p>
         </div>
       </li>
       <li>
         <span class="q">06</span>
         <div>
           <h4>Named time zones drift apart</h4>
-          <p>Three jobs are <code>20:00</code> local across <code>Pacific/Easter</code> and
-          <code>America/Denver</code>. They were simultaneous, then an hour apart after a DST change. Anything
-          sharing a refresh-token secret must stay staggered, so new jobs are pinned to <code>Etc/UTC</code>.</p>
+          <p>Three jobs were <code>20:00</code> local across <code>Pacific/Easter</code> and
+          <code>America/Denver</code>. They were simultaneous, then an hour apart after a DST change, and two
+          reports jobs ended up sharing 03:00 UTC. Since 2026-11-17 every job is in <code>America/Denver</code>,
+          defined in <code>deploy/schedules.json</code>: a test enforces 30 minutes between any two jobs and the
+          monitor last, and the daily drift check compares Cloud Scheduler with the file.</p>
         </div>
       </li>
       <li>
@@ -1234,9 +1313,20 @@
         <span class="q">11</span>
         <div>
           <h4>The pipeline a client needs is a measurement, not an assumption</h4>
-          <p>Half the clients here record no invoices worth syncing, and they are the two largest by revenue. An
-          invoice sync for ODF would run flawlessly forever and return an empty table.</p>
+          <p>Two of the six clients record no invoices worth syncing. An invoice sync for ODF would run
+          flawlessly forever and return an empty table — while Ship Central, surveyed first, needed one for 4,501
+          invoices a year.</p>
           <p class="cost">cost so far: <b>one pipeline built for the wrong entity</b> (Kaya), before the survey existed</p>
+        </div>
+      </li>
+      <li>
+        <span class="q">12</span>
+        <div>
+          <h4>A first backfill is a different job from a nightly run</h4>
+          <p>Ship Central's full history — 56,433 invoices back to 2014 — failed at 512Mi after 8,000 invoices
+          fetched, failed again at 2Gi at the load step, and succeeded at 4Gi in 17 minutes. The nightly run, on a
+          30-day window, then went back to default memory. Size the one-off load separately.</p>
+          <p class="cost">cost: <b>three attempts</b> and two PRs (#13, #14) on 2026-12-11</p>
         </div>
       </li>
     </ol>
@@ -1255,8 +1345,9 @@
         <p>Reads BigQuery through ADC, so it survives a <code>gcloud</code> session hitting its reauth wall.
         Exits non-zero when anything is failed <em>or</em> silent.</p>
         <pre>python scripts/pipeline_health.py</pre>
-        <p>The same module runs unattended as <code>pipeline-monitor</code> at 06:00 UTC. It emails only when
-        something is wrong, and returns <b>HTTP 500</b> on any problem so Cloud Scheduler records a failed
+        <p>The same module runs unattended as <code>pipeline-monitor</code> (project <code>parasolpipelines</code>)
+        at 23:00 MT, after every pipeline, reading all eleven audit tables in their clients' projects. It emails
+        only when something is wrong, and returns <b>HTTP 500</b> on any problem so Cloud Scheduler records a failed
         attempt — so its verdict is visible in <code>gcloud scheduler jobs list</code> without trusting the
         monitor to email about itself.</p>
       </li>
@@ -1266,24 +1357,28 @@
         <pre>gcloud logging read 'resource.type="cloud_run_revision"
   AND resource.labels.service_name="qsm-reports"
   AND textPayload:"token refresh failed"' \
-  --project=parasoldatalake --limit=5 \
+  --project=qsmdatalake --limit=5 \
   --format="value(timestamp,textPayload)"</pre>
       </li>
       <li>
         <h4>Date the outage from the secret's history</h4>
-        <p>The gap in the version list <em>is</em> the timeline.</p>
+        <p>The gap in the version list <em>is</em> the timeline. Every client's secrets are in its own project;
+        older versions are destroyed after each rotation but still listed, with their creation times.</p>
         <pre>gcloud secrets versions list qsm-qbo-refresh-token \
-  --project=parasoldatalake --limit=10</pre>
+  --project=qsmdatalake --limit=10</pre>
       </li>
       <li>
         <h4>Redeploy first, if the running revision predates the fixes</h4>
         <p>Deploying needs no valid token. Loading a good token onto vulnerable code risks one slow Intuit night
-        undoing the whole recovery.</p>
+        undoing the whole recovery. Code reaches Cloud Run only through GitHub Actions — never
+        <code>gcloud run deploy</code> by hand, which the daily drift check flags:</p>
+        <pre>gh workflow run deploy.yml -f services=&lt;svc&gt; -f reason="redeploy before token restore"</pre>
       </li>
       <li>
         <h4>Then store the token — as one step</h4>
         <p>Stores what Intuit <em>returns</em>, not what you pasted, and confirms which company you actually
-        authenticated as. If that name is wrong, stop.</p>
+        authenticated as. If that name is wrong, stop. It finds the secret's project in
+        <code>deploy/services.json</code>.</p>
         <pre>python scripts/restore_qbo_token.py \
   --secret kaya-qbo-refresh-token \
   --realm 193514758651234 \
@@ -1304,9 +1399,16 @@
   <code>docs/QBO_INVOICE_SYNC.md</code> and <code>docs/QBO_REPORTS.md</code> per module ·
   <code>docs/CREDENTIAL_HANDOVER.md</code> for onboarding a client's credentials ·
   <code>docs/KAYA_SCORECARD_FINDINGS.md</code> for the channel analysis ·
-  <code>docs/GCLOUD_CHEATSHEET.md</code> §7b for the lockout playbook.</p>
-  <p>Live configuration is verified with <code>gcloud run services describe</code>. Every incident in this
-  project's history involved a document that had drifted from reality — including, at times, this one.</p>
+  <code>docs/GCLOUD_CHEATSHEET.md</code> §7b for the lockout playbook ·
+  <code>docs/MIGRATION.md</code> for the one-project-per-client layout ·
+  <code>docs/NEW_CLIENT.md</code> for adding a client ·
+  <code>docs/CICD.md</code> for deploys and the drift check ·
+  <code>docs/DISASTER_RECOVERY.md</code> for the backup bucket and recovery scenarios ·
+  <code>docs/CLIENT_REVENUE_PROFILES.md</code> for where each client's revenue lives.</p>
+  <p>Live configuration is defined in <code>deploy/services.json</code> and <code>deploy/schedules.json</code>,
+  and a daily drift check compares Cloud Run and Cloud Scheduler with them. Every incident in this project's
+  history involved a document that had drifted from reality — including, at times, this one. Updated
+  2026-12-11 from the repo; figures marked with an earlier date are as of that date.</p>
 </footer>
 </body>
 </html>

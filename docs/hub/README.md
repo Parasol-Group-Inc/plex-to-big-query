@@ -173,7 +173,7 @@ and the six-diagram QBO Pipeline Atlas. It lives in this repo:
 
 | File | What |
 |---|---|
-| `scripts/hub/qbo_tab.py` | renders the tab and injects it into the page; figures are queried from BigQuery in each client's own project (`kayadatalake`, `odfdatalake`, `shipcdatalake`, `sclogisticsdatalake`; Kaya's views from `marketing-dashboard-470415`), fleet health from `pcsdatalake`, `qsmdatalake` and the four above. To add a client, add it to `CLIENTS` and its pipelines to `FLEET` |
+| `scripts/hub/qbo_tab.py` | renders the tab and injects it into the page; figures are queried from BigQuery in each client's own project (`kayadatalake`, `odfdatalake`, `shipcdatalake`, `sclogisticsdatalake`; Kaya's views from `marketing-dashboard-506920`), fleet health from `pcsdatalake`, `qsmdatalake` and the four above. To add a client, add it to `CLIENTS` and its pipelines to `FLEET` |
 | `docs/hub/qbo_atlas.html` | the atlas (a complete page, embedded in the tab as an iframe); source of truth is now this copy |
 
 `build_hub.py` adds the tab to `index_live.html` itself, so there is no second

@@ -206,6 +206,41 @@ def previous_failed(c, check_id):
     return bool(r) and (not r[0].ok or (r[0].detail or "").startswith("pending:"))
 
 
+API_UNREADABLE = "REST API could not be read"   # marker in the log detail, counted below
+
+
+def api_unreadable_message(e):
+    """(message, runs in a row before mailing) for a Plex API failure."""
+    kind = getattr(e, "kind", "answer")
+    what = f"{type(e).__name__}: {str(e)[:150]}" if kind == "answer" else str(e)[:150]
+    if kind == "auth":
+        return (f"Plex's {API_UNREADABLE} ({what}): Plex refused our key. Check the "
+                f"plex-api-consumer-key/secret secrets (docs/PLEX_CREDENTIALS.md). The ODBC-vs-Plex "
+                f"check is blind until then; ODBC itself may be fine.", 2)
+    if kind in ("server", "network"):
+        side = "Plex's server" if kind == "server" else "the network to connect.plex.com"
+        return (f"Plex's {API_UNREADABLE} for 3 watchdog runs in a row ({what}). The error is on "
+                f"{side}, not our keys; the ODBC-vs-Plex check is blind meanwhile, ODBC itself may be "
+                f"fine. If it lasts, check status.plex.com or ask Plex support.", 3)
+    return (f"Plex's {API_UNREADABLE} ({what}): its answer was not a full order list. The "
+            f"ODBC-vs-Plex check is blind; ODBC itself may be fine.", 2)
+
+
+def previous_api_failures(c, n):
+    """How many of the last n odbc_vs_plex runs (30 min apart) failed to read Plex's API, in a row."""
+    if n <= 0:
+        return 0
+    rows = q(c, f"""SELECT detail FROM `{PROJECT}.PlexOps.watchdog_log` WHERE check_id = 'odbc_vs_plex'
+                    AND checked_at > TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL {45 * n} MINUTE)
+                    ORDER BY checked_at DESC LIMIT {n}""")
+    k = 0
+    for r in rows:
+        if API_UNREADABLE not in (r.detail or ""):
+            break
+        k += 1
+    return k
+
+
 def check_odbc_vs_plex(c, now_mt):
     """Plex changes our last load lacked, measured AT that load (since 11-12): the hours between
     our own loads (23:00 -> 04:00) never count, and a quiet Plex gives 0. Mails only when two
@@ -235,13 +270,16 @@ def check_odbc_vs_plex(c, now_mt):
     try:
         changes = plex_api_lag.plex_order_changes()
     except Exception as e:
-        # The API being down is not an ODBC problem, but it blinds this check: say so on the first
-        # failure (pending) and mail on the second in a row, once a day (review 11-12).
-        msg = (f"Plex's REST API could not be read ({type(e).__name__}: {str(e)[:150]}), so the "
-               f"ODBC-vs-Plex check is blind; ODBC itself may be fine. Check the plex-api-consumer-key/secret "
-               f"secrets and connect.plex.com.")
+        # The API being down is not an ODBC problem, but it blinds this check (review 11-12).
+        # Since 12-11: each fetch already retries 3 times; a Plex-side error (5xx, timeout) mails
+        # only on the 3rd watchdog run in a row (12-11: a single hour of 500s mailed), a key
+        # problem (401/403) on the 2nd, since it never fixes itself.
+        msg, needed = api_unreadable_message(e)
         print(f"  odbc_vs_plex: {msg}")
-        return [msg] if previous_failed(c, "odbc_vs_plex") else [f"pending: {msg}"]
+        seen = previous_api_failures(c, needed - 1)
+        if seen >= needed - 1:
+            return [msg]
+        return [f"pending: {msg} (run {seen + 1} of {needed} before mailing)"]
     lag, n, oldest = odbc_plex_lag(changes, odbc_newest, loaded)
     if lag is None or lag <= ODBC_PLEX_LAG_MIN:
         return []

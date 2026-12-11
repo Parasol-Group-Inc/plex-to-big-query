@@ -14,23 +14,6 @@ infrastructure, or a deployed report gets a matching entry here, added in
 the same commit. Pure doc-typo fixes and this file's own housekeeping
 don't need an entry.
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 ## 2026-12-11 - Picking app: Jennilyn's change requests CR1-CR5 (12-10), on the test app
 
 ### Fixed

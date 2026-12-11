@@ -38,11 +38,16 @@ DEFAULT_RULES = {
                           "Quarantine Labels", "Inspection Samples Room", "Warehouse Office", "WIP - CSR",
                           "z**DO NOT USE**", "Pre-Weigh Waste", "Pre-Weigh Returns"],
     "exclude_patterns": ["205*", "R[0-9]-[0-9]*", "R[0-9][0-9]-[0-9]*"],
+    # CR2 (Jennilyn's change requests, 12-10; Diego): PW locations ("PW - B10", "PW-B9") are the blending staging area.
+    # Material there is already picked for another blend: never a source. Any case; spaces around the dash ignored.
+    "exclude_prefixes": ["PW"],
     "picker_positions": [r"^(Technician|Lead)\b.*\bWarehouse\b"],
     # area -> Plex workcenter groups (raw_Part_v_Workcenter.Workcenter_Group) and extra destinations
     "area_groups": {"Bottling": ["Bottling"], "Blending": ["Blending", "Pre-Weigh"], "Labeling": ["Labeling"],
                     "Label cage": ["Printing"]},
     "area_destinations": {"Blending": ["Pre-Weigh Staging"]},
+    # CR2: PW locations are valid destinations for Blending picks only (Bottling and Labeling: their lines only).
+    "area_destination_prefixes": {"Blending": ["PW"]},
     "not_destinations": ["Label Approval", "Label Design", "Label Rework"],
 }
 RULE_HELP = {
@@ -51,9 +56,11 @@ RULE_HELP = {
     "exclude_groups": "Plex location groups never picked from",
     "exclude_locations": "Locations never picked from (exact names)",
     "exclude_patterns": "Location name patterns never picked from (* = anything, [0-9] = a digit)",
+    "exclude_prefixes": "Location prefixes never picked from (any case, spaces ignored: PW = blend staging)",
     "picker_positions": "Plex positions listed as pickers (a pattern, any case)",
     "area_groups": "Area = Plex workcenter groups (its lines are the destinations)",
     "area_destinations": "Area = other allowed destinations",
+    "area_destination_prefixes": "Area = locations starting with these are also destinations",
     "not_destinations": "Workcenters never offered as destinations",
 }
 AREAS = list(DEFAULT_RULES["area_groups"])
@@ -71,7 +78,22 @@ def rules_from(cfg: dict | None) -> dict:
 
 
 # ── locations ───────────────────────────────────────────────────────────────
+def has_prefix(code: str | None, prefixes) -> bool:
+    """'PW - B10', 'PW-B9', 'pw -a3' start with PW; 'PWR room' does not (a letter after the prefix: another word)."""
+    c = re.sub(r"\s+", "", code or "").lower()
+    for p in prefixes or []:
+        q = re.sub(r"\s+", "", p or "").lower()
+        if q and c.startswith(q) and (len(c) == len(q) or not c[len(q)].isalpha()):
+            return True
+    return False
+
+
+STAGING_WHY = "PW blend staging (already picked for a blend)"
+
+
 def _name_excluded(code: str, rules: dict) -> bool:
+    if has_prefix(code, rules.get("exclude_prefixes")):
+        return True
     if code in rules["exclude_locations"]:
         return True
     # fnmatchcase: "*" anything, "[0-9]" a digit; "z**DO NOT USE**" is matched exactly above
@@ -86,7 +108,9 @@ def location_index(locations: list[dict], groups: dict | None, rules: dict) -> d
         code = l.get("locationCode") or ""
         grp = (groups or {}).get(code)
         why = None
-        if l.get("locationType") in rules["exclude_types"]:
+        if has_prefix(code, rules.get("exclude_prefixes")):
+            why = STAGING_WHY
+        elif l.get("locationType") in rules["exclude_types"]:
             why = "at a line" if l.get("locationType") == "Workcenter" else f"{l.get('locationType')} location"
         elif grp and grp in rules["exclude_groups"]:
             why = grp
@@ -118,6 +142,10 @@ def destination_options(locations: list[dict], wc_groups: dict, rules: dict) -> 
     for area, extra in rules["area_destinations"].items():
         for code in extra:
             if code in codes and code not in by.setdefault(area, []):
+                by[area].append(code)
+    for area, prefixes in (rules.get("area_destination_prefixes") or {}).items():
+        for code in sorted(c for c in codes if c and has_prefix(c, prefixes)):
+            if code not in by.setdefault(area, []):
                 by[area].append(code)
     for k in by:
         by[k].sort(key=natural)
@@ -215,7 +243,7 @@ def classify(containers: list[dict], loc_idx: dict, lot_idx: dict, today: dt.dat
         elif li.get("excluded"):
             why = li["excluded"]
         elif _name_excluded(loc, rules):
-            why = "excluded location"
+            why = STAGING_WHY if has_prefix(loc, rules.get("exclude_prefixes")) else "excluded location"
         elif exp and exp < today:
             why = "expired"
         elif c.get("serialNo") in reserved:
@@ -373,6 +401,90 @@ def fmt(q) -> str:
     return f"{q:,.0f}" if abs(q - round(q)) < 1e-6 else f"{q:,.2f}"
 
 
+# ── job sets: one line per material (CR1, CR4) ─────────────────────────────
+WEIGH_REVISION = "Weigh"   # a weighing (Pre-Weigh) job's part revision starts with it: WeighRaw, WeighGrm, WeighMg (12-11,
+                           # both Plex environments); its BOM is the part itself.
+
+
+def is_weighing(revision: str | None) -> bool:
+    return (revision or "").startswith(WEIGH_REVISION)
+
+
+def set_lines(jobs: list[dict], lines_of: dict) -> tuple[list[dict], list[dict]]:
+    """Lines for a pick over one or more job sets. `jobs`: member jobs (API rows) each with "_set" (its set number);
+    `lines_of`: job number -> its BOM lines (part_id, part_no, uom, need, per).
+
+    1. A line whose material ANOTHER job of the same set makes is dropped: in a blend set the blend job's BOM lists the
+       weighed parts, and its weighing jobs make exactly those (Plex PROD set 800: blend job 4306 needs 0.0123 x 435 =
+       5.35 kg of 12387-01VOXNU-1; weighing job 4307 makes 5.351 kg of it from the same part). Kept, the material
+       would be asked for twice. A weighing job's own line (the part it weighs) is kept: the job that makes it is itself.
+    2. The rest: one line per material and unit, need summed, `jobs` = every job it covers (CR1: Recently picked lists
+       them all), `job_no` = their numbers.
+    Returns (lines, dropped)."""
+    made = {(j.get("_set"), j.get("partId")): str(j.get("jobNumber")) for j in jobs}
+    out: "OrderedDict[tuple, dict]" = OrderedDict()
+    dropped = []
+    for j in jobs:
+        jn = str(j.get("jobNumber"))
+        for l in lines_of.get(jn) or []:
+            maker = made.get((j.get("_set"), l["part_id"]))
+            if maker and maker != jn:
+                dropped.append({**l, "job_no": jn, "made_by": maker, "set_no": j.get("_set")})
+                continue
+            key = (l["part_id"], unit_key(l.get("uom")))
+            row = out.get(key)
+            if row is None:
+                row = out[key] = {"part_id": l["part_id"], "part_no": l["part_no"], "uom": l.get("uom") or "",
+                                  "need": 0.0, "per": l.get("per"), "jobs": [], "job_id": j.get("id")}
+            row["need"] += float(l.get("need") or 0)
+            row["jobs"].append({"job_no": jn, "job_id": j.get("id"), "set_no": j.get("_set"), "need": float(l.get("need") or 0)})
+    for row in out.values():
+        row["job_no"] = ", ".join(x["job_no"] for x in row["jobs"])
+        row["breakdown"] = breakdown(row)
+    return list(out.values()), dropped
+
+
+def breakdown(line: dict) -> str:
+    """'Blend job sets 800, 801, 802, 803 · 85.61 kg each' (CR4 picker view), or 'Job 4307' for one job."""
+    jobs = line.get("jobs") or []
+    if len(jobs) <= 1:
+        return f"Job {jobs[0]['job_no']}" if jobs else ""
+    sets = list(OrderedDict((x.get("set_no"), 1) for x in jobs if x.get("set_no")))
+    needs = [x["need"] for x in jobs]
+    uom = line.get("uom") or ""
+    each = (f"{fmt(needs[0])} {uom} each" if max(needs) - min(needs) <= 1e-6
+            else " + ".join(fmt(n) for n in needs) + f" {uom}")
+    if len(sets) > 1:
+        return f"Blend job sets {', '.join(sets)} · {each}"
+    return f"Jobs {', '.join(x['job_no'] for x in jobs)} · {each}"
+
+
+def compare_sets(sets: list[dict], tolerance: float = 0.10) -> dict:
+    """CR4 step 3: do the job sets make the same blend? `sets`: [{"set_no", "materials": {part_no: need}}]. The
+    reference is the most common material list; a set is flagged when its list differs, or when one of its quantities
+    is more than `tolerance` (10%) from the median of the sets that have that material. Returns set_no -> [reasons]."""
+    if not sets:
+        return {}
+    keyed = Counter(tuple(sorted(s["materials"])) for s in sets)
+    ref = set(keyed.most_common(1)[0][0])
+    out = {}
+    for s in sets:
+        why = []
+        mine = set(s["materials"])
+        if mine - ref:
+            why.append("extra material: " + ", ".join(sorted(mine - ref)))
+        if ref - mine:
+            why.append("missing: " + ", ".join(sorted(ref - mine)))
+        for part in sorted(mine & ref):
+            vals = sorted(x["materials"][part] for x in sets if part in x["materials"])
+            med = vals[len(vals) // 2] if len(vals) % 2 else (vals[len(vals) // 2 - 1] + vals[len(vals) // 2]) / 2
+            q = s["materials"][part]
+            if med > 0 and abs(q - med) / med > tolerance:
+                why.append(f"{part}: {fmt(q)} vs {fmt(med)} in the others ({(q - med) / med:+.0%})")
+        out[s["set_no"]] = why
+    return out
+
+
 # ── picks: events -> state ──────────────────────────────────────────────────
 ITEM_OPEN, ITEM_DONE, ITEM_SHORT, ITEM_OFF = "open", "done", "short", "left off"
 CONFIG_PICK = "_config"
@@ -402,6 +514,9 @@ def fold(events: list[dict]) -> "OrderedDict[str, dict]":
             for i, it in enumerate(d.get("items") or []):
                 p["items"].append({**it, "n": i, "state": ITEM_OPEN if it.get("include", True) else ITEM_OFF,
                                    "selected": list(it.get("plan") or []), "locs": dict(it.get("plan_locs") or {}),
+                                   # CR3: what each container was when it was planned / ticked (qty, lot, pallet).
+                                   # Coverage counts these, not the live read: a container moved to the line stays.
+                                   "snap": dict(it.get("plan_snap") or {}), "dropped": {},
                                    "picked": None, "done_at": None, "done_by": None})
             picks[pid] = p
         p = picks.get(pid)
@@ -417,6 +532,7 @@ def fold(events: list[dict]) -> "OrderedDict[str, dict]":
         elif kind == "select" and it:
             it["selected"] = list(d.get("serials") or [])
             it["locs"].update(d.get("locs") or {})
+            it["snap"].update(d.get("snap") or {})
             if e.get("picker"):
                 p.setdefault("started_at", e["event_at"])
                 it["touched"] = True
@@ -425,6 +541,13 @@ def fold(events: list[dict]) -> "OrderedDict[str, dict]":
             it["picked"], it["done_at"], it["done_by"] = d, e["event_at"], e.get("picker") or e.get("actor")
             it["selected"] = [c["serial"] for c in d.get("containers") or []]
             p.setdefault("started_at", e["event_at"])
+        elif kind == "dropoff" and it:
+            # CR3: the picker confirms containers dropped at the destination, pallet by pallet (undo: "undo": true)
+            for s_ in d.get("serials") or []:
+                if d.get("undo"):
+                    it["dropped"].pop(s_, None)
+                else:
+                    it["dropped"][s_] = {"at": e["event_at"], "by": e.get("picker") or e.get("actor")}
         elif kind == "item_reopen" and it:
             it["state"], it["picked"], it["done_at"], it["done_by"] = ITEM_OPEN, None, None, None
         elif kind == "item_leave_off" and it:
@@ -473,18 +596,55 @@ def reserved_serials(picks, except_pick: str | None = None) -> dict:
 
 
 def fold_config(events: list[dict]) -> dict:
-    """Config events -> {"rule": {key: row}, "creator": {email: row}, "picker": {employee id: row}}; the last event
+    """Config events -> {"rule": {key: row}, "creator": {email: row}, "picker": {employee id: row}, "scheduler": {email:
+    row} (CR5: the blend_scheduler role, on the same approved-user list)}; the last event
     per (list, key) wins. A row: {"value", "active", "by", "at"}."""
-    out: dict = {"rule": {}, "creator": {}, "picker": {}}
+    out: dict = {"rule": {}, "creator": {}, "picker": {}, "scheduler": {}}
     for e in events:
         if e["pick_id"] != CONFIG_PICK or e["kind"] != "config":
             continue
         d = e.get("data") or {}
         lst, key = d.get("list"), d.get("key")
         if lst in out and key:
-            out[lst][key if lst != "creator" else key.lower()] = {
+            out[lst][key.lower() if lst in ("creator", "scheduler") else key] = {
                 "value": d.get("value"), "active": d.get("active", True), "by": e.get("actor"), "at": e["event_at"]}
     return out
+
+
+# ── blend scheduling runs (CR5) ────────────────────────────────────────────
+SCHED_PREFIX = "_sched_"     # pick_id of a scheduling run's events: fold() ignores them (no "create")
+
+
+def fold_schedule(events: list[dict]) -> "OrderedDict[str, dict]":
+    """Scheduling-run events -> runs by id, newest last. A run: the plan (`sched_plan`: who, the job sets, the two
+    workcenters, every job operation to change with its current and new workcenter), then one `sched_result` per
+    update tried (ok, or the Plex error), and `sched_retry` (failed -> pending again)."""
+    runs: "OrderedDict[str, dict]" = OrderedDict()
+    for e in events:
+        pid = e.get("pick_id") or ""
+        if not pid.startswith(SCHED_PREFIX):
+            continue
+        d = e.get("data") or {}
+        if e["kind"] == "sched_plan":
+            runs[pid] = {**{k: v for k, v in d.items() if k != "updates"}, "id": pid, "by": e.get("actor"),
+                         "at": e["event_at"], "updates": [{**u, "i": i, "state": "pending", "error": None, "tried_at": None}
+                                                          for i, u in enumerate(d.get("updates") or [])]}
+            continue
+        r = runs.get(pid)
+        if not r:
+            continue
+        if e["kind"] == "sched_result" and 0 <= (d.get("i") if d.get("i") is not None else -1) < len(r["updates"]):
+            u = r["updates"][d["i"]]
+            u.update(state="ok" if d.get("ok") else "failed", error=d.get("error"), tried_at=e["event_at"],
+                     seen_wc=d.get("seen_wc"))
+        elif e["kind"] == "sched_retry":
+            for u in r["updates"]:
+                if u["state"] == "failed":
+                    u["state"] = "pending"
+    for r in runs.values():
+        c = Counter(u["state"] for u in r["updates"])
+        r["n_ok"], r["n_failed"], r["n_pending"] = c["ok"], c["failed"], c["pending"]
+    return runs
 
 
 # ── business days (Recently picked) ─────────────────────────────────────────

@@ -16,7 +16,8 @@
 #
 # picking-app is the same service as the old move app (deploy/picking_app/, 2026-11-20 to 12-01). Roll back to the move app: gcloud run services update-traffic picking-app --region=us-central1
 # --to-revisions=<old revision>=100 (its last revision is in docs/PICKING_TRACKER.md).
-# The tracker never writes to Plex (REST API GETs only), so production is safe to read from.
+# The tracker reads Plex (REST API GETs). Its one write, the Blend schedule (CR5, 12-11), is off unless PICK_PLEX_WRITES=1;
+# the code turns it on for the TEST app only.
 # ONE instance on purpose: the picks live in that process's memory (deploy/picking_tracker/store.py).
 set -euo pipefail
 PROJECT=voxdatalake

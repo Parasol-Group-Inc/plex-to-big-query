@@ -1,0 +1,49 @@
+{% extends "base.html" %}{% block title %}Blend schedule · Vox Picking{% endblock %}{% block poll %}off{% endblock %}
+{% block body %}
+<div><h1 style="margin:0;font-size:22px">Blend schedule</h1>
+<div class="muted" style="margin-top:4px;max-width:860px">Put every job of one or more blends on a workcenter in one action: the weighing jobs on a Pre-Weigh workcenter, each blend job on a Blending workcenter. The app changes the workcenter of each job in Plex, nothing else, after a preview.{% if not writes %} <b>Plex updates are switched off in this app: preview only.</b>{% endif %}</div></div>
+{% if error %}<div class="flash error">{{ error }}</div>{% endif %}
+
+<form class="card pad" method="get" action="{{ url_for('schedule') }}" data-loading style="display:flex;flex-direction:column;gap:12px">
+  <div class="row" style="align-items:flex-end">
+    <label class="f">Find blends <span class="h">(blend part, name or job set)</span><input type="text" name="q" value="{{ q }}" placeholder="23210-00VOXNU-0" style="width:320px;font-size:16px;height:44px"></label>
+    <button class="outline" type="submit" style="height:44px">Search</button>
+    <span class="grow"></span><span class="muted small">{{ sets|length }} open blend job set{{ 's' if sets|length != 1 }} shown · workcenters as of our copy of Plex (the preview reads Plex live)</span></div>
+  <div class="tbl" style="max-height:460px;overflow:auto"><table>
+    <thead><tr><th></th><th>Job set</th><th>Blend part</th><th class="n">Batch</th><th>Due</th><th>Weighing jobs now on</th><th>Blend job now on</th></tr></thead>
+    <tbody>{% for x in sets %}<tr>
+      <td><input type="checkbox" name="set" value="{{ x.set_no }}" {{ 'checked' if x.set_no in chosen }} aria-label="Job set {{ x.set_no }}" style="width:24px;height:24px"></td>
+      <td class="b">{{ x.set_no }}</td><td>{{ x.blend_part }} <span class="muted small">{{ x.blend_name }}</span></td>
+      <td class="n">{{ x.qty|q if x.qty is not none else '?' }} {{ x.unit }}</td><td>{{ x.due or '—' }}</td>
+      <td class="small">{{ x.weigh_jobs|length }} jobs · {{ x.weigh_jobs|map(attribute='wcs')|unique|join(' / ') or '—' }}</td>
+      <td class="small">{{ x.blend_job }} · {{ x.blend_wcs or '—' }}</td></tr>
+    {% else %}<tr><td colspan="7" class="muted" style="padding:20px">No open blend job sets{{ ' match' if q }}.</td></tr>{% endfor %}</tbody></table></div>
+  <div class="row"><button type="submit">Use the ticked blends</button><span class="muted small">Then choose the workcenters below.</span></div>
+</form>
+
+{% if wcs is not none %}
+<form class="card pad" method="post" action="{{ url_for('schedule_preview') }}" data-loading style="display:flex;flex-direction:column;gap:12px">
+  <input type="hidden" name="csrf" value="{{ csrf }}">{% for s in chosen %}<input type="hidden" name="set" value="{{ s }}">{% endfor %}
+  <div class="b" style="font-size:16px">{{ chosen|length }} blend{{ 's' if chosen|length != 1 }}: {{ chosen|join(', ') }}</div>
+  <div class="row" style="gap:20px;align-items:flex-end">
+    <label class="f">Weighing workcenter <span class="h">(every raw material weighing job)</span><select name="weigh_wc"><option value="">Leave as is</option>{% for w in wcs.weigh %}<option>{{ w }}</option>{% endfor %}</select></label>
+    <label class="f">Blend workcenter <span class="h">(each set's blend job)</span><select name="blend_wc"><option value="">Leave as is</option>{% for w in wcs.blend %}<option>{{ w }}</option>{% endfor %}</select></label>
+    <button type="submit">Preview</button></div>
+  <div class="muted small">Only workcenters Plex approves for every selected job are listed (from Plex's approved workcenters per part and operation).{% if not wcs.weigh or not wcs.blend %} An empty list means no workcenter is approved for all of them: select fewer blends.{% endif %}</div>
+</form>
+{% endif %}
+
+{% if runs %}<section class="card tbl"><div class="pad b" style="font-size:16px">Recent runs</div><table>
+  <thead><tr><th>When</th><th>By</th><th>Blends</th><th>Workcenters</th><th class="n">Done</th><th class="n">Failed</th><th class="n">Waiting</th><th></th></tr></thead>
+  <tbody>{% for r in runs %}<tr><td class="muted">{{ r.at|mt }}</td><td>{{ r.by }}</td><td>{{ r.sets|join(', ') }}</td>
+    <td class="small">{{ ('weighing → ' ~ r.weigh_wc) if r.weigh_wc }}{{ ' · ' if r.weigh_wc and r.blend_wc }}{{ ('blend → ' ~ r.blend_wc) if r.blend_wc }}</td>
+    <td class="n">{{ r.n_ok }}</td><td class="n">{{ r.n_failed }}</td><td class="n">{{ r.n_pending }}</td>
+    <td><a class="btn ghost" href="{{ url_for('schedule_run', rid=r.id) }}">Open</a></td></tr>{% endfor %}</tbody></table></section>{% endif %}
+
+<section class="card tbl"><div class="pad"><div class="b" style="font-size:16px">Change log · last 30 days</div><div class="muted small">Every job tried: old and new workcenter, who, when, result. Kept in BigQuery (PlexOps.pick_events).</div></div>
+<table><thead><tr><th>When</th><th>Job</th><th>Set</th><th>Operation</th><th>Old</th><th>New</th><th>By</th><th>Result</th></tr></thead>
+  <tbody>{% for u in log %}<tr><td class="muted" style="white-space:nowrap">{{ u.tried_at|mt }}</td><td class="b">{{ u.job_no }}</td><td>{{ u.set_no }}</td>
+    <td class="small">{{ u.op_no }} {{ u.op_code }}</td><td>{{ u.old_wc }}</td><td>{{ u.new_wc }}</td><td class="small">{{ u.by }}</td>
+    <td>{% if u.state == 'ok' %}<span class="pill s-Done">Done</span>{% else %}<span class="pill s-short">Failed</span> <span class="small">{{ u.error }}</span>{% endif %}</td></tr>
+  {% else %}<tr><td colspan="8" class="muted" style="padding:20px">No changes in the last 30 days.</td></tr>{% endfor %}</tbody></table></section>
+{% endblock %}

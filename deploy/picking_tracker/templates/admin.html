@@ -24,6 +24,21 @@
 </section>
 
 <section class="card pad" style="display:flex;flex-direction:column;gap:12px">
+  <div class="b" style="font-size:16px">Blend schedulers</div>
+  <div class="muted small">Only these people open the Blend schedule page, which changes job workcenters in Plex (role blend_scheduler).</div>
+  <div class="tbl"><table><thead><tr><th>Email</th><th>Status</th><th>Changed</th><th></th></tr></thead><tbody>
+  {% for c in schedulers %}<tr><td class="b">{{ c.email }}</td>
+    <td>{% if c.active %}<span class="pill s-Done">Active</span>{% else %}<span class="pill s-Cancelled">Removed</span>{% endif %}</td>
+    <td class="muted small">{{ c.by }} · {{ c.at|mt }}</td>
+    <td><form method="post" action="{{ url_for('admin_scheduler') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="email" value="{{ c.email }}">
+      <input type="hidden" name="active" value="{{ '0' if c.active else '1' }}"><button class="ghost">{{ 'Remove' if c.active else 'Restore' }}</button></form></td></tr>
+  {% else %}<tr><td colspan="4" class="muted">Nobody yet: add chris.bible@voxnutrition.com below.</td></tr>{% endfor %}</tbody></table></div>
+  <form method="post" action="{{ url_for('admin_scheduler') }}" class="row" style="align-items:flex-end"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="f">Google email<input type="text" name="email" required placeholder="chris.bible@voxnutrition.com" style="width:300px"></label>
+    <button>Add blend scheduler</button></form>
+</section>
+
+<section class="card pad" style="display:flex;flex-direction:column;gap:12px">
   <div class="b" style="font-size:16px">Pick rules</div>
   <div class="muted small">What can be suggested. One value per line. Location groups and types catch new locations by themselves{% if not groups_loaded %} (location groups are not loaded yet: the part_routing extraction adds them on its next run){% endif %}.</div>
   {% for key, help, text, changed in rules %}

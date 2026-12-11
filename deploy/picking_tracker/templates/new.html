@@ -15,10 +15,11 @@
   <label class="f">Job set <span class="h">(Blending / Pre-Weigh: one pick for all its jobs)</span><input type="text" name="set" value="{{ set_no }}" inputmode="numeric" style="width:180px;font-size:16px;height:44px"></label>{% endif %}
   <button class="outline" type="submit" style="height:44px">Look up in Plex</button>
   {% if set %}<div class="grow" style="padding:10px 14px;background:var(--accent-bg);border-radius:8px;color:var(--accent-ink)">
-    <strong>Job set {{ set.set_no }}{{ ' · ' ~ set.descr if set.descr }}</strong> · {{ set_jobs|length }} open job{{ 's' if set_jobs|length != 1 }}
+    <strong>{% if grouped %}Grouped blend · {{ blend.partNumber if blend else '' }} · job sets {{ set.set_no }}{% else %}Job set {{ set.set_no }}{{ ' · ' ~ set.descr if set.descr }}{% endif %}</strong> · {{ set_jobs|length }} open job{{ 's' if set_jobs|length != 1 }}
     ({{ set_jobs|map(attribute='jobNumber')|join(', ') }}){% if set_closed %} · {{ set_closed|length }} closed left out{% endif %}
     {% if set.due %}· due {{ set.due[:10] }}{% endif %}
-    <span class="muted small">· read live in {{ secs }} s</span></div>
+    <span class="muted small">· read live in {{ secs }} s</span>
+    {% if dropped %}<div class="small" style="margin-top:4px">One line per material, need summed over the jobs. {{ dropped|length }} line{{ 's' if dropped|length != 1 }} of the blend job{{ 's' if sets|length > 1 }} {{ 'are' if dropped|length != 1 else 'is' }} not picked: the set's weighing jobs make {{ 'them' if dropped|length != 1 else 'it' }} (picking both would ask for every material twice).</div>{% endif %}</div>
   {% elif job %}<div class="grow" style="padding:10px 14px;background:var(--accent-bg);border-radius:8px;color:var(--accent-ink)">
     <strong>{{ job.partNumber }} · {{ part_name }}</strong> · job set {{ job_set or '—' }} · {{ job.quantity|q }} {{ job.unit or '' }} · {{ job.jobStatus }}
     {% if job.dueDate %}· due {{ job.dueDate[:10] }}{% endif %}
@@ -32,7 +33,7 @@
 
 {% if job %}
 <form method="post" action="{{ url_for('create_pick') }}" data-loading style="display:flex;flex-direction:column;gap:16px" id="pform">
-<input type="hidden" name="csrf" value="{{ csrf }}">{% if set %}<input type="hidden" name="set_no" value="{{ set.set_no }}">{% else %}<input type="hidden" name="job_no" value="{{ job.jobNumber }}">{% endif %}
+<input type="hidden" name="csrf" value="{{ csrf }}">{% if set %}<input type="hidden" name="set_no" value="{{ set.set_no }}">{% if grouped %}<input type="hidden" name="grouped" value="1">{% endif %}{% else %}<input type="hidden" name="job_no" value="{{ job.jobNumber }}">{% endif %}
 <section class="card pad" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px">
   <label class="f" style="grid-column:span 2">Pick name <span class="h">(part / destination / job)</span><input type="text" name="name" value="{{ name }}" required id="pname"></label>
   <label class="f">Area<select name="area" id="parea" required><option value="">—</option>{% for a in areas %}<option {{ 'selected' if a == area }}>{{ a }}</option>{% endfor %}</select></label>
@@ -40,7 +41,7 @@
     <option value="">Choose where it goes</option>
     {% for grp, codes in dests.items() %}<optgroup label="{{ grp }}" data-area="{{ grp }}">{% for c in codes %}<option {{ 'selected' if c == dest }}>{{ c }}</option>{% endfor %}</optgroup>{% endfor %}
   </select></label>
-  <label class="f">Assign to<select name="picker">
+  <label class="f">Assign to{{ ' (group 1)' if grouped }}<select name="picker" id="ppick">
     <option value="">Unassigned (anyone in the area)</option>
     <optgroup label="Pickers">{% for pp in people %}<option value="{{ pp.id }}">{{ pp.name }}</option>{% endfor %}</optgroup>
     <optgroup label="Other (anyone in Plex; joins the picker list)">{% for pp in everyone if pp.id not in people|map(attribute='id')|list %}<option value="{{ pp.id }}">{{ pp.name }} · {{ pp.position }}</option>{% endfor %}</optgroup>
@@ -51,6 +52,14 @@
   <label class="f">Note to picker<input type="text" name="note" placeholder="Optional"></label>
 </section>
 
+{% if grouped %}<section class="card pad" style="display:flex;flex-direction:column;gap:10px">
+  <div class="b" style="font-size:16px">How to split the work</div>
+  <div class="muted small">One pick: leave every material in group 1 (the picker above). Split by material: put materials in groups 2-4 and choose who picks each group; every group used becomes its own pick. Cancelling any of them cancels them all.</div>
+  <div class="row" style="gap:16px">{% for g in range(2, 5) %}<label class="f">Group {{ g }} picker<select name="picker_g{{ g }}"><option value="">Unassigned</option>
+    {% for pp in people %}<option value="{{ pp.id }}">{{ pp.name }}</option>{% endfor %}</select></label>{% endfor %}
+    <input type="hidden" name="picker_g1" id="pg1"></div>
+</section>
+{% endif %}
 <section class="card tbl mats">
   <div class="pad" style="padding-bottom:8px"><div class="b" style="font-size:16px">Materials ({{ mats|length }})</div>
     <div class="muted">Read live from Plex. Need = job quantity × BOM. The app suggests what to pick; the picker confirms on the tablet.</div></div>
@@ -60,7 +69,8 @@
     <tr data-line="{{ i }}" data-short="{{ 0 if m.covered else 1 }}">
       <td><input type="checkbox" name="include_{{ i }}" value="1" id="inc{{ i }}" {{ 'checked' if m.covered }} aria-label="Include {{ m.part_no }}" style="width:28px;height:28px;margin:8px">
         <input type="hidden" name="short_{{ i }}" value="" data-choice></td>
-      <td><div class="b">{{ m.part_no }}</div><div class="muted small">{{ m.part_name }}</div>{% if set %}<div class="small b" style="color:var(--accent-ink)">Job {{ m.job_no }}</div>{% endif %}</td>
+      <td><div class="b">{{ m.part_no }}</div><div class="muted small">{{ m.part_name }}</div>{% if set %}<div class="small b" style="color:var(--accent-ink)">{{ m.breakdown or ('Job ' ~ m.job_no) }}</div>{% endif %}
+        {% if grouped %}<label class="small" style="display:block;margin-top:6px">Group <select name="group_{{ i }}" aria-label="Group for {{ m.part_no }}" data-group>{% for g in range(1, 5) %}<option value="{{ g }}">{{ g }}</option>{% endfor %}</select></label>{% endif %}</td>
       <td data-l="Need" class="n"><input type="number" step="any" min="0" name="need_{{ i }}" value="{{ '%g'|format(m.need) }}" aria-label="Need for {{ m.part_no }}" style="width:120px;text-align:right" data-rerun> <span class="muted small">{{ m.uom }}</span></td>
       <td data-l="Eligible on hand" class="n"><span data-eligible>{{ m.eligible_qty|q }}</span>{% if m.hidden %}<details class="muted small"><summary style="cursor:pointer">+ {{ m.hidden.values()|sum|q }} not eligible</summary>{% for k, v in m.hidden.items() %}<div>{{ k }}: {{ v|q }}</div>{% endfor %}</details>{% endif %}</td>
       <td data-l="Lot / expiration"><select name="lockmode_{{ i }}" aria-label="Lot rule for {{ m.part_no }}" data-rerun data-lockmode style="max-width:200px">
@@ -82,7 +92,7 @@
 </section>
 
 <div class="row">
-  <div class="muted small grow" style="max-width:760px">Suggested only: status OK or Released, not past best-by / use-by, not on another open pick, not at a line, not in a Retains, Sample Room or Quarantine (205) location, and not in the excluded locations (Admin). Oldest first: an older lot that cannot cover the need is used up first, then the smallest container or pallet that covers the rest. Every short line needs Pick partial or Leave off; a line you pick partial is approved short in your name and the picker sees it.</div>
+  <div class="muted small grow" style="max-width:760px">Suggested only: status OK or Released, not past best-by / use-by, not on another open pick, not at a line, not in a PW blend staging location, not in a Retains, Sample Room or Quarantine (205) location, and not in the excluded locations (Admin). Oldest first: an older lot that cannot cover the need is used up first, then the smallest container or pallet that covers the rest. Every short line needs Pick partial or Leave off; a line you pick partial is approved short in your name and the picker sees it.</div>
   <a class="btn ghost" href="{{ url_for('board') }}">Cancel</a>
   <span class="muted small" id="undecided" style="display:none">Choose Pick partial or Leave off for each short line</span>
   <button type="submit" id="create" {{ 'disabled' if not mats }}>Create pick</button>
@@ -141,6 +151,8 @@
   f.querySelectorAll('tr[data-line] input[type=checkbox]').forEach(function(cb){cb.addEventListener('change',function(){
     var tr=cb.closest('tr');if(tr.dataset.short==='1')choose(tr.dataset.line,cb.checked?'partial':'off');else leftOff(tr);});});
   gate();
+  var pg1=document.getElementById('pg1'),pp=document.getElementById('ppick');
+  if(pg1&&pp){var sync=function(){pg1.value=pp.value};pp.addEventListener('change',sync);sync();}
 })();
 </script>
 {% endif %}

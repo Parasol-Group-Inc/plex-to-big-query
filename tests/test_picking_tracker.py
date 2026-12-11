@@ -366,13 +366,60 @@ def test_other_person_joins_the_picker_list(client):
     assert any(p["id"] == "e-jose" and p["source"] == "Other" for p in client.mod.pickers())
 
 
-def test_refresh_flags_a_moved_container_and_suggests_a_replacement(client):
+def test_cr3_moved_containers_stay_selected_and_never_block_done(client):
+    # CR3 (12-10, Diego): pickers move pallets in Plex as they go; the live read used to drop them from the total
     tok = token(client, "/new?job=897")
     create(client, tok, need_0="80")
-    (pid, _), = client.mod.store.picks.items()
-    client.fake.containers["bottle"][0]["location"] = "117-14C-05"        # b1 moved by someone else
+    (pid, p), = client.mod.store.picks.items()
+    assert p["items"][0]["selected"] == ["b1", "b2"] and p["items"][0]["snap"]["b1"]["qty"] == 40
+    bottles = client.fake.containers["bottle"]
+    bottles[0]["location"] = "Bottling 6"                                # b1 moved to the pick's destination
+    del bottles[1]                                                       # b2 already used at the line: gone from stock
     h = client.get(f"/tablet/e-marian?pick={pid}&item=0&fresh=1").get_data(as_text=True)
-    assert "moved: was 107-02A-01, now 117-14C-05" in h and "Replacement suggested and ticked: b3" in h
+    assert "80 selected" in h and "Replacement" not in h
+    assert "✓ Delivered" in h and "not in Plex stock now" in h and "Still counted" in h
+    r = client.post(f"/picks/{pid}/items/0/done", data={"csrf": tok, "serial": ["b1", "b2"], "picker": "e-marian"})
+    assert r.status_code == 302 and client.mod.store.picks[pid]["items"][0]["state"] == "done"
+    assert client.mod.store.picks[pid]["items"][0]["picked"]["qty"] == 80
+
+
+def test_cr3_somewhere_unexpected_is_a_warning_and_drop_off_closes_the_line(client):
+    tok = token(client, "/new?job=897")
+    create(client, tok, need_0="80")
+    (pid, p), = client.mod.store.picks.items()
+    client.fake.containers["bottle"][0]["location"] = "117-14C-05"      # b1 moved somewhere else
+    h = client.get(f"/tablet/e-marian?pick={pid}&item=0&fresh=1").get_data(as_text=True)
+    assert "now at 117-14C-05 (picked from 107-02A-01)" in h and "80 selected" in h and 'data-drop="b1"' in h
+    r = client.post(f"/picks/{pid}/items/0/dropoff", data={"serial": ["b1"], "picker": "e-marian"}, headers={"X-CSRF-Token": tok})
+    assert r.get_json() == {**r.get_json(), "ok": True, "closed": False, "dropped": 1}
+    assert client.post(f"/picks/{pid}/items/0/dropoff", data={"serial": ["b3"], "picker": "e-marian"},
+                       headers={"X-CSRF-Token": tok}).status_code == 409               # not selected on this line
+    assert client.post(f"/picks/{pid}/items/0/dropoff", data={"serial": ["b2"], "picker": "e-jose"},
+                       headers={"X-CSRF-Token": tok}).status_code == 409               # not this picker's pick
+    r = client.post(f"/picks/{pid}/items/0/dropoff", data={"serial": ["b2"], "picker": "e-marian"}, headers={"X-CSRF-Token": tok})
+    assert r.get_json()["closed"]                                        # every selected container dropped, need covered
+    it = client.mod.store.picks[pid]["items"][0]
+    assert it["state"] == "done" and it["picked"]["qty"] == 80 and it["picked"]["closed_by"] == "dropoff"
+
+
+def test_cr2_pw_staging_is_never_a_source_and_only_a_blending_destination():
+    rules = tracker.rules_from(None)
+    for code in ("PW - B10", "PW-B9", "pw -a3", "PW"):
+        assert tracker.has_prefix(code, rules["exclude_prefixes"]), code
+    assert not tracker.has_prefix("PWR room", rules["exclude_prefixes"]) and not tracker.has_prefix("Pre-Weigh Staging", ["PW"])
+    locs = [{"locationCode": c, "locationType": t} for c, t in [("PW - B10", "Storage"), ("PW-B9", "Storage"),
+                                                               ("107-02A-01", "Storage"), ("Bottling 6", "Workcenter"),
+                                                               ("Blending 2", "Workcenter"), ("Pre-Weigh Staging", "Storage")]]
+    idx = tracker.location_index(locs, {}, rules)
+    cs = tracker.classify([cont("a", 10, loc="PW - B10"), cont("b", 10, loc="PW-B9"), cont("c", 10)], idx,
+                          {"L1": dt.date(2030, 1, 1)}, dt.date(2026, 12, 11), rules)
+    assert [(c["serial"], c["eligible"]) for c in cs] == [("a", False), ("b", False), ("c", True)]
+    assert cs[0]["why"] == tracker.STAGING_WHY
+    d = tracker.destination_options(locs, {"Bottling 6": "Bottling", "Blending 2": "Blending"}, rules)
+    assert d["Blending"] == ["Blending 2", "Pre-Weigh Staging", "PW - B10", "PW-B9"]
+    assert "PW - B10" not in d["Bottling"] and "PW - B10" not in d["Labeling"]
+    # the prefix is a rule: no deploy to change it
+    assert tracker.has_prefix("QX-1", tracker.rules_from({"rule": {"exclude_prefixes": {"value": ["QX"]}}})["exclude_prefixes"])
 
 
 def test_store_survives_restart(client, tmp_path):
@@ -766,9 +813,8 @@ def test_usage_1207_lists_show_job_and_material_and_risky_taps_confirm(client):
 
 
 
-def test_jobset_1207_one_pick_for_a_whole_job_set_test_app_only(client, monkeypatch):
-    # 12-07 (Jennilyn): Blending / Pre-Weigh picks by job set. One pick, a line per member job, each with its job number;
-    # one material needed by two jobs never gets the same container twice. TEST app only (JOBSET_PICKS).
+def test_cr1_job_set_one_line_per_material_need_summed(client, monkeypatch):
+    # CR1 (12-10): a job set pick combines identical materials into one line (summed need); each line keeps its jobs.
     f = client.fake
     f.extra_jobs = [{**f.JOB, "id": f"j-{n}", "jobNumber": n, "quantity": 40.0} for n in ("901", "902")] + \
                    [{**f.JOB, "id": "j-903", "jobNumber": "903", "jobStatus": "Completed"}]
@@ -777,26 +823,180 @@ def test_jobset_1207_one_pick_for_a_whole_job_set_test_app_only(client, monkeypa
                                                              "jobs": ["901", "902", "903"]} if no == "595" else None)
     h = client.get("/new?set=595").get_data(as_text=True)
     assert "Job set 595" in h and "2 open jobs" in h and "1 closed left out" in h and 'name="set_no" value="595"' in h
-    assert "Job 901" in h and "Job 902" in h
+    assert "Jobs 901, 902 · 40 each" in h and "Materials (3)" in h
     tok = token(client, "/new?set=595")
-    data = {"csrf": tok, "set_no": "595", "name": "NTFB / Bottling 6 / set 595", "area": "Bottling", "dest": "Bottling 6"}
-    for i in range(6):
-        data[f"include_{i}"] = "1"
-        data[f"short_{i}"] = "partial"
+    data = {"csrf": tok, "set_no": "595", "name": "NTFB / Bottling 6 / set 595", "area": "Bottling", "dest": "Bottling 6",
+            "include_0": "1", "include_1": "1", "include_2": "1", "short_2": "partial"}
     client.post("/picks", data=data, follow_redirects=True)
     (pid, p), = client.mod.store.picks.items()
-    assert p["set_no"] == "595" and p["set_jobs"] == ["901", "902"] and len(p["items"]) == 6
-    assert [i["job_no"] for i in p["items"]] == ["901", "901", "901", "902", "902", "902"]
-    bottles = [set(i["plan"]) for i in p["items"] if i["part_id"] == "bottle"]
-    assert bottles[0] and bottles[1] and not (bottles[0] & bottles[1])          # never the same container twice
-    assert "Job set 595 · 2 jobs · 6 materials" in client.get("/").get_data(as_text=True)
-    r = client.get("/new/line?set=595&i=3&need=40").get_json()
-    assert r["ok"]
-    # production: switched off
-    monkeypatch.setattr(client.mod, "JOBSET_PICKS", False)
+    assert p["set_no"] == "595" and p["set_jobs"] == ["901", "902"] and len(p["items"]) == 3
+    assert [(i["job_no"], i["need"]) for i in p["items"]] == [("901, 902", 80.0)] * 3
+    assert [x["job_no"] for x in p["items"][0]["jobs"]] == ["901", "902"]
+    assert "Job set 595 · 2 jobs · 3 materials" in client.get("/").get_data(as_text=True)
+    assert client.get("/new/line?set=595&i=0&need=80").get_json()["ok"]
+    client.post(f"/picks/{pid}/items/0/done", data={"csrf": tok, "serial": ["b1", "b2"], "picker": ""})
+    assert ">901, 902<" in client.get("/recent").get_data(as_text=True)          # Recently picked lists every job
+    monkeypatch.setattr(client.mod, "JOBSET_PICKS", False)                      # still a switch (PICK_JOBSET=0)
     h = client.get("/new?set=595").get_data(as_text=True)
     assert 'name="set"' not in h and "Job set 595" not in h
 
+
+# ── a blend job set shaped like Plex PROD set 800 (CR1 / CR4 / CR5) ──
+class BlendApi(FakeApi):
+    """Blend 23210 (job B<n>, 100 kg) + two weighing jobs (WeighRaw) per set. The blend job's BOM lists the weighed parts;
+    each weighing job's BOM is its own part (as in Plex)."""
+    def __init__(self):
+        super().__init__()
+        self.jobs = []
+        for sn, w1, w2 in (("800", 5.0, 10.0), ("801", 5.0, 10.0), ("802", 5.0, 30.0)):
+            self.jobs += [{"id": f"jb{sn}", "jobNumber": f"B{sn}", "partId": "blend", "partNumber": "23210-00VOXNU-0",
+                           "partRevision": "Rev 00", "quantity": 100.0, "jobStatus": "Scheduled", "unit": "kgs", "dueDate": "2026-12-14T07:00:00Z"},
+                          {"id": f"jz{sn}", "jobNumber": f"Z{sn}", "partId": "zinc", "partNumber": "12249-01VOXNU-1",
+                           "partRevision": "WeighRaw", "quantity": w1, "jobStatus": "Scheduled", "unit": "kgs"},
+                          {"id": f"jr{sn}", "jobNumber": f"R{sn}", "partId": "rice", "partNumber": "12279-01VOXNU-1",
+                           "partRevision": "WeighRaw", "quantity": w2, "jobStatus": "Scheduled", "unit": "kgs"}]
+        self.containers.update(zinc=[cont(f"z{i}", 5, part="zinc", uom="kgs") for i in range(4)],
+                               rice=[cont(f"r{i}", 25, part="rice", uom="kgs") for i in range(3)] + [cont("rpw", 25, part="rice", uom="kgs", loc="PW - B10")])
+        self.ops = {j["id"]: [{"jobOperationId": f"op-{j['id']}", "jobOperationNumber": 10,
+                               "operationCode": "Blending" if j["partId"] == "blend" else "Weigh - kgs",
+                               "workcenterId": "wc-sb" if j["partId"] == "blend" else "wc-sp",
+                               "workcenterCode": "SCHED - Blending" if j["partId"] == "blend" else "SCHED - Pre-weigh",
+                               "jobOperationStatus": "New"}] for j in self.jobs}
+        self.puts = []
+
+    def get(self, path, **params):
+        if path == "/scheduling/v1/jobs":
+            return self.jobs
+        if path == "/engineering/v1/boms":
+            pid = params.get("partId")
+            if pid == "blend":
+                return [{"componentPartId": "zinc", "componentPartNumber": "12249-01VOXNU-1", "componentUnitOfMeasure": "kgs", "quantity": 0.05, "active": True},
+                        {"componentPartId": "rice", "componentPartNumber": "12279-01VOXNU-1", "componentUnitOfMeasure": "kgs", "quantity": 0.1, "active": True}]
+            pn = {"zinc": "12249-01VOXNU-1", "rice": "12279-01VOXNU-1"}[pid]
+            return [{"componentPartId": pid, "componentPartNumber": pn, "componentUnitOfMeasure": "kgs", "quantity": 1.0, "active": True}]
+        if path.startswith("/mdm/v1/parts/"):
+            return {"name": {"blend": "Powder | Female Enhancement Plus", "zinc": "POWDER | Zinc Oxide", "rice": "POWDER | HT Rice Flour"}
+                    .get(path.rsplit("/", 1)[1], "X")}
+        if path == "/inventory/v1/inventory-definitions/locations":
+            return [{"locationCode": c, "locationType": t} for c, t in [("107-02A-01", "Storage"), ("PW - B10", "Storage"),
+                                                                       ("Blending 2", "Workcenter"), ("Pre-Weigh 1", "Workcenter")]]
+        if path == "/production/v1/production-definitions/workcenters":
+            return [{"workcenterCode": c, "workcenterId": i} for c, i in [("Pre-Weigh 1", "wc-p1"), ("Blending 2", "wc-b2"),
+                                                                         ("SCHED - Pre-weigh", "wc-sp"), ("SCHED - Blending", "wc-sb")]]
+        if "/operations" in path:
+            jid = path.split("/")[4]
+            ops = self.ops.get(jid, [])
+            if path.endswith("/operations"):
+                return ops
+            return next((dict(o) for o in ops if o["jobOperationId"] == path.rsplit("/", 1)[1]), None)
+        return super().get(path, **params)
+
+    def put(self, path, body):
+        self.puts.append((path, body))
+        for b in body:
+            for o in self.ops[path.split("/")[4]]:
+                if o["jobOperationId"] == b["jobOperationId"] and b["workcenterId"] != "wc-ignored":
+                    o["workcenterId"] = b["workcenterId"]
+                    o["workcenterCode"] = {"wc-p1": "Pre-Weigh 1", "wc-b2": "Blending 2"}.get(b["workcenterId"], "?")
+        return 201, "[]"
+
+
+@pytest.fixture()
+def blend(client, monkeypatch):
+    f = BlendApi()
+    monkeypatch.setattr(client.mod, "api", f)
+    monkeypatch.setattr(client.mod, "plex_put", f.put)
+    sets = {sn: [f"B{sn}", f"Z{sn}", f"R{sn}"] for sn in ("800", "801", "802")}
+    monkeypatch.setattr(client.mod, "set_info", lambda no: {"set_no": no, "descr": "", "due": "2026-12-14", "jobs": sets[no]}
+                        if no in sets else None)
+    monkeypatch.setattr(client.mod, "blend_members", lambda: [
+        {"set_no": sn, "descr": "", "due": "2026-12-14", "job_no": j, "part_no": {"B": "23210-00VOXNU-0", "Z": "12249-01VOXNU-1", "R": "12279-01VOXNU-1"}[j[0]],
+         "part_name": "Powder | Female Enhancement Plus" if j[0] == "B" else "POWDER", "rev": "Rev 00" if j[0] == "B" else "WeighRaw",
+         "wcs": "SCHED - Blending" if j[0] == "B" else "SCHED - Pre-weigh"} for sn, js in sets.items() for j in js])
+    appr = {("23210-00VOXNU-0", "Blending"): {"Blending 2", "SCHED - Blending"},
+            ("12249-01VOXNU-1", "Weigh - kgs"): {"Pre-Weigh 1", "SCHED - Pre-weigh"},
+            ("12279-01VOXNU-1", "Weigh - kgs"): {"Pre-Weigh 1", "SCHED - Pre-weigh"}}
+    monkeypatch.setattr(client.mod, "approved_wcs", lambda parts: appr)
+    monkeypatch.setattr(client.mod, "wc_groups", lambda: {"Blending 2": "Blending", "Pre-Weigh 1": "Pre-Weigh"})
+    client.mod._cache.clear()
+    client.blend = f
+    return client
+
+
+def test_cr1_blend_set_drops_the_blend_jobs_lines_the_weighing_jobs_make(blend):
+    # Plex set 800: blend job 4306 needs 0.0123 x 435 kg of each weighed part, which its weighing jobs make. Picking both
+    # asked for every material twice; the blend job's lines are dropped, the weighing jobs' kept.
+    h = blend.get("/new?set=800").get_data(as_text=True)
+    assert "Materials (2)" in h and "2 lines of the blend job are not picked" in h
+    src = blend.mod.source(set_no="800")
+    assert [(l["part_no"], l["need"], l["job_no"]) for l in src["lines"]] == [("12249-01VOXNU-1", 5.0, "Z800"), ("12279-01VOXNU-1", 10.0, "R800")]
+    assert {d["made_by"] for d in src["dropped"]} == {"Z800", "R800"}
+    assert "PW - B10" in blend.mod.dest_options()["Blending"]
+    rice = [c for c in blend.mod.candidates("rice") if c["serial"] == "rpw"][0]
+    assert not rice["eligible"] and rice["why"] == tracker.STAGING_WHY            # CR2: never picked from PW
+
+
+def test_cr4_grouped_blend_pick_split_by_material_and_cancel_together(blend):
+    h = blend.get("/new/blend?q=Female").get_data(as_text=True)
+    assert "23210-00VOXNU-0" in h and "Choose job sets" in h
+    h = blend.get("/new/blend?part=23210-00VOXNU-0&days=14").get_data(as_text=True)
+    # 802 weighs 30 kg of rice, the others 10: flagged and left unticked
+    assert h.count("Matches") == 2 and "12279-01VOXNU-1: 30 vs 10 in the others (+200%)" in h
+    ticks = dict(re.findall(r'value="(80\d)" data-set (checked)?', h))
+    assert ticks == {"800": "checked", "801": "checked", "802": ""}
+    h = blend.get("/new?set=800,801&grouped=1").get_data(as_text=True)
+    assert "Grouped blend · 23210-00VOXNU-0 · job sets 800, 801" in h and "Grouped blend · 23210-00VOXNU-0 · 2 blends" in h
+    assert "Blend job sets 800, 801 · 5 kgs each" in h and "How to split the work" in h
+    tok = token(blend, "/new?set=800,801&grouped=1")
+    r = blend.post("/picks", data={"csrf": tok, "set_no": "800, 801", "grouped": "1", "name": "Grouped blend · 23210-00VOXNU-0 · 2 blends",
+                                   "area": "Blending", "dest": "PW - B10", "include_0": "1", "include_1": "1",
+                                   "group_0": "1", "group_1": "2", "picker_g1": "e-marian", "picker_g2": "e-diego"}, follow_redirects=True)
+    assert "2 picks created" in r.get_data(as_text=True)
+    a, b = blend.mod.store.picks.values()
+    assert a["group_id"] == b["group_id"] and a["name"].endswith("group 1 of 2") and b["picker_name"] == "Diego M"
+    assert [(i["part_no"], i["need"], i["job_no"]) for i in a["items"]] == [("12249-01VOXNU-1", 10.0, "Z800, Z801")]
+    assert [(i["part_no"], i["need"]) for i in b["items"]] == [("12279-01VOXNU-1", 20.0)]
+    assert a["items"][0]["breakdown"] == "Blend job sets 800, 801 · 5 kgs each" and a["set_nos"] == ["800", "801"]
+    h = blend.get("/new/blend?part=23210-00VOXNU-0").get_data(as_text=True)
+    assert dict(re.findall(r'value="(80\d)" data-set (checked)?', h))["800"] == ""   # already picked: not ticked by default
+    blend.post(f"/picks/{a['id']}/cancel", data={"csrf": tok})
+    assert all(p["cancelled"] for p in blend.mod.store.picks.values())          # one cancel cancels the whole group
+
+
+def test_cr5_blend_schedule_role_preview_apply_verify_and_retry(blend, monkeypatch):
+    monkeypatch.setattr(blend.mod, "BOOTSTRAP_SCHEDULERS", set())
+    assert blend.get("/schedule").status_code == 403                           # creators are not schedulers
+    tok = token(blend, "/admin")
+    blend.post("/admin/scheduler", data={"csrf": tok, "email": "boss@x.com"})
+    monkeypatch.setenv("PICK_USER", "boss@x.com")
+    assert blend.get("/schedule").status_code == 200 and "Blend schedule" in blend.get("/").get_data(as_text=True)
+    h = blend.get("/schedule?set=800&set=801").get_data(as_text=True)
+    assert "<option>Pre-Weigh 1</option>" in h and "<option>Blending 2</option>" in h and "Blending 2</option><option>SCHED - Blending" in h   # placeholders last
+    tok = token(blend, "/schedule?set=800")
+    h = blend.post("/schedule/preview", data={"csrf": tok, "set": ["800", "801"], "weigh_wc": "Pre-Weigh 1", "blend_wc": "Blending 2"}).get_data(as_text=True)
+    assert "Update 6 jobs: 4 weighing jobs to Pre-Weigh 1, 2 blend jobs to Blending 2" in h
+    # one job is already there, one will be ignored by Plex (201, no change): the read-back catches it
+    blend.blend.ops["jz801"][0].update(workcenterId="wc-p1", workcenterCode="Pre-Weigh 1")
+    real_put = blend.blend.put
+    monkeypatch.setattr(blend.mod, "plex_put", lambda path, body: real_put(path, [{**body[0], "workcenterId": "wc-ignored"}])
+                        if "jr800" in path else real_put(path, body))
+    r = blend.post("/schedule/apply", data={"csrf": tok, "set": ["800", "801"], "weigh_wc": "Pre-Weigh 1", "blend_wc": "Blending 2"})
+    rid = r.headers["Location"].split("/schedule/run/")[1].split("?")[0]
+    d = blend.post(f"/schedule/run/{rid}/next", headers={"X-CSRF-Token": tok}).get_json()
+    assert (d["ok_n"], d["failed"], d["pending"], d["total"]) == (4, 1, 0, 5)
+    run = blend.mod.tracker.fold_schedule(blend.mod.store.events)[rid]
+    bad = [u for u in run["updates"] if u["state"] == "failed"][0]
+    assert bad["job_no"] == "R800" and "still shows SCHED - Pre-weigh" in bad["error"]
+    assert all(set(b[0].keys()) == {"jobOperationId", "workcenterId"} for _, b in blend.blend.puts)   # workcenter only
+    monkeypatch.setattr(blend.mod, "plex_put", real_put)
+    blend.post(f"/schedule/run/{rid}/retry", data={"csrf": tok})
+    d = blend.post(f"/schedule/run/{rid}/next", headers={"X-CSRF-Token": tok}).get_json()
+    assert (d["ok_n"], d["failed"], d["pending"]) == (5, 0, 0)
+    h = blend.get("/schedule").get_data(as_text=True)
+    assert "R800" in h and "Change log" in h and ">Done<" in h
+    monkeypatch.setattr(blend.mod, "PLEX_WRITES", False)                        # production until signed off
+    assert blend.post("/schedule/apply", data={"csrf": tok, "set": ["800"], "weigh_wc": "Pre-Weigh 1"}).status_code == 302
+    assert len(blend.mod.tracker.fold_schedule(blend.mod.store.events)) == 1
 
 
 def test_connection_failsafes_1207(client, monkeypatch):
@@ -814,3 +1014,19 @@ def test_connection_failsafes_1207(client, monkeypatch):
     assert r.status_code == 503 and "Plex is not answering" in r.get_data(as_text=True)
     r = client.post(f"/picks/{pid}/items/0/select", data={"serial": ["b1"], "picker": "e-marian"}, headers={"X-CSRF-Token": tok})
     assert r.status_code == 503 and "Plex is not answering" in r.get_json()["error"]
+
+
+def test_cr3_diego_1211_moved_to_the_line_before_done_on_an_approved_short_pick(client):
+    # Prod 12-11 job 2121 (pick a353150c2e36): 3 containers moved to Labeling 4 before "mark done"; at a line they are
+    # not eligible, the picker view dropped them: "0 selected", "Nothing in Plex stock passes", done disabled.
+    # The pick was made before snapshots existed, so this one has none.
+    tok = token(client, "/new?job=897")
+    create(client, tok)
+    (pid, p), = client.mod.store.picks.items()
+    p["items"][2]["snap"] = {}                                             # an old pick: no snapshot
+    client.fake.containers["label"][0]["location"] = "Bottling 6"          # t1 moved to the destination (a line)
+    h = client.get(f"/tablet/e-marian?pick={pid}&item=2&fresh=1").get_data(as_text=True)
+    assert "30 selected" in h and "✓ Delivered" in h and "Nothing in Plex stock passes" not in h
+    assert 'name="serial" value="t1" data-qty="30.0" aria-label="Include t1" checked' in h
+    r = client.post(f"/picks/{pid}/items/2/done", data={"csrf": tok, "serial": ["t1"], "picker": "e-marian"})
+    assert r.status_code == 302 and client.mod.store.picks[pid]["items"][2]["state"] == "short"

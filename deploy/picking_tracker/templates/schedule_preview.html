@@ -1,0 +1,23 @@
+{% extends "base.html" %}{% block title %}Preview · Blend schedule · Vox Picking{% endblock %}{% block poll %}off{% endblock %}
+{% block body %}
+<div class="row"><a href="{{ url_for('schedule', set=set_nos) }}" class="muted b">← Blend schedule</a><h1 style="margin:0;font-size:22px">Preview</h1></div>
+<section class="card pad" style="display:flex;flex-direction:column;gap:10px">
+  <div style="font-size:20px;font-weight:700">Update {{ plan.updates|length }} job{{ 's' if plan.updates|length != 1 }}:{% if weigh_wc %} {{ n_weigh }} weighing job{{ 's' if n_weigh != 1 }} to {{ weigh_wc }}{% endif %}{% if weigh_wc and blend_wc %},{% endif %}{% if blend_wc %} {{ n_blend }} blend job{{ 's' if n_blend != 1 }} to {{ blend_wc }}{% endif %}</div>
+  <div class="muted">Read live from Plex just now. Only the workcenter changes on each job; nothing else.{% if plan.skipped %} {{ plan.skipped|length }} skipped (listed below).{% endif %}</div>
+  <form method="post" action="{{ url_for('schedule_apply') }}" data-loading class="row">
+    <input type="hidden" name="csrf" value="{{ csrf }}">{% for s in set_nos %}<input type="hidden" name="set" value="{{ s }}">{% endfor %}
+    <input type="hidden" name="weigh_wc" value="{{ weigh_wc }}"><input type="hidden" name="blend_wc" value="{{ blend_wc }}">
+    <a class="btn ghost" href="{{ url_for('schedule', set=set_nos) }}">Back</a>
+    <button type="submit" {{ 'disabled' if not plan.updates or not writes }} data-confirm="Tap again to update {{ plan.updates|length }} jobs in Plex">Apply in Plex</button>
+    {% if not writes %}<span class="muted small">Plex updates are switched off in this app.</span>{% endif %}
+  </form>
+</section>
+<section class="card tbl"><table>
+  <thead><tr><th>Job</th><th>Set</th><th>Kind</th><th>Part</th><th>Operation</th><th>Current</th><th>New</th></tr></thead>
+  <tbody>{% for u in plan.updates %}<tr><td class="b">{{ u.job_no }}</td><td>{{ u.set_no }}</td><td>{{ 'Weighing' if u.kind == 'weigh' else 'Blend' }}</td>
+    <td class="small">{{ u.part_no }}</td><td class="small">{{ u.op_no }} {{ u.op_code }}</td><td>{{ u.old_wc }}</td><td class="b">{{ u.new_wc }}</td></tr>
+  {% else %}<tr><td colspan="7" class="muted" style="padding:20px">Nothing to update.</td></tr>{% endfor %}</tbody></table></section>
+{% if plan.skipped %}<details class="card pad"><summary class="b">Skipped ({{ plan.skipped|length }})</summary>
+  <table style="margin-top:8px"><tbody>{% for u in plan.skipped %}<tr><td class="b">{{ u.job_no }}</td><td>{{ u.set_no }}</td><td>{{ 'Weighing' if u.kind == 'weigh' else 'Blend' }}</td>
+    <td class="small">{{ u.op_code or '' }}</td><td>{{ u.old_wc or '' }}</td><td class="muted">{{ u.why }}</td></tr>{% endfor %}</tbody></table></details>{% endif %}
+{% endblock %}

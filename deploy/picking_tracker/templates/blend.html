@@ -1,0 +1,57 @@
+{% extends "base.html" %}{% block title %}Make a blend pick · Vox Picking{% endblock %}{% block poll %}banner{% endblock %}
+{% block body %}
+<div class="row"><a href="{{ url_for('board') }}" class="muted b">← Pick board</a><h1 style="margin:0;font-size:22px">Make a blend pick</h1></div>
+<div class="muted" style="max-width:820px">Pick several job sets of the same blend at once: each raw material goes out once, as one pallet for all of them.
+  Each line's need is the sum of every blend's weighing job. The blend job's own lines are not picked (its weighing jobs make them).</div>
+
+{% if error %}<div class="flash error">{{ error }}</div>{% endif %}
+
+{% if not part_no %}
+<form class="card pad row" method="get" action="{{ url_for('new_blend') }}" data-loading style="align-items:flex-end">
+  <label class="f">Blend product <span class="h">(part number, name or a job set number)</span>
+    <input type="text" name="q" value="{{ q }}" autofocus placeholder="23210-00VOXNU-0 or Female Enhancement" style="width:360px;font-size:16px;height:44px"></label>
+  <button class="outline" type="submit" style="height:44px">Find blends</button>
+</form>
+<div class="card tbl"><table>
+  <thead><tr><th>Blend</th><th>Name</th><th class="n">Open job sets</th><th class="n">Not picked yet</th><th></th></tr></thead>
+  <tbody>{% for r in parts %}<tr>
+    <td class="b">{{ r.part_no }}</td><td>{{ r.name }}</td><td class="n">{{ r.sets }}</td><td class="n">{{ r.unpicked }}</td>
+    <td><a class="btn outline" href="{{ url_for('new_blend', part=r.part_no) }}">Choose job sets</a></td></tr>
+  {% else %}<tr><td colspan="5" class="muted" style="padding:24px 16px">{{ 'No open blend job sets match "' ~ q ~ '".' if q else 'No open blend job sets in our copy of Plex.' }}</td></tr>{% endfor %}</tbody>
+</table></div>
+{% else %}
+<form class="card pad row" method="get" action="{{ url_for('new_blend') }}" style="align-items:flex-end">
+  <input type="hidden" name="part" value="{{ part_no }}">
+  <div class="grow"><div class="b" style="font-size:18px">{{ part_no }}</div><div class="muted">{{ name }}</div></div>
+  <label class="f">Default: not picked and due within<select name="days" onchange="this.form.submit()">{% for d in (3, 7, 14, 30, 60) %}<option value="{{ d }}" {{ 'selected' if d == days }}>{{ d }} days</option>{% endfor %}</select></label>
+  <a class="btn ghost" href="{{ url_for('new_blend') }}">Another blend</a>
+</form>
+
+<form method="get" action="{{ url_for('new_pick') }}" data-loading id="bform" style="display:flex;flex-direction:column;gap:12px">
+<input type="hidden" name="grouped" value="1"><input type="hidden" name="set" id="setlist">
+<div class="card tbl"><table>
+  <thead><tr><th>Pick</th><th>Job set</th><th>Due</th><th class="n">Batch</th><th>Blend job</th><th class="n">Materials</th><th>Already picked</th><th>Check</th></tr></thead>
+  <tbody>{% for x in sets %}{% set why = flags.get(x.set_no) or [] %}<tr>
+    <td><input type="checkbox" value="{{ x.set_no }}" data-set {{ 'checked' if x.default and not why }} aria-label="Include job set {{ x.set_no }}" style="width:28px;height:28px;margin:8px"></td>
+    <td class="b">{{ x.set_no }}{{ ' · ' ~ x.descr if x.descr }}</td><td>{{ x.due or '—' }}</td>
+    <td class="n">{{ x.qty|q if x.qty is not none else '?' }} {{ x.unit }}</td>
+    <td>{{ x.blend_job }} · {{ x.status }}</td><td class="n">{{ x.materials|length }}</td>
+    <td>{% for p in x.picks %}<a href="{{ url_for('pick_detail', pid=p.id) }}">{{ p.name }}</a> ({{ p.status }}){{ ', ' if not loop.last }}{% else %}<span class="muted">no</span>{% endfor %}</td>
+    <td>{% if why %}<span class="pill s-short">Differs</span><div class="small" style="color:var(--warn-ink)">{{ why|join('; ') }}</div><div class="muted small">Left unticked; tick it to include it anyway.</div>
+        {% else %}<span class="pill s-Done">Matches</span>{% endif %}</td>
+  </tr>{% else %}<tr><td colspan="8" class="muted" style="padding:24px 16px">No open job sets for {{ part_no }}.</td></tr>{% endfor %}</tbody>
+</table></div>
+<div class="row">
+  <div class="muted small grow" style="max-width:760px">"Differs": its raw materials are not the same as most of the others, or one quantity is more than 10% away from the others' middle value. Next you choose the destination (a PW location), who picks, and whether to split the materials between pickers.</div>
+  <span class="muted small" id="count"></span>
+  <button type="submit" id="go" disabled>Continue to the pick</button>
+</div>
+</form>
+<script>
+(function(){var f=document.getElementById('bform'),go=document.getElementById('go'),c=document.getElementById('count');
+  function upd(){var v=[].filter.call(f.querySelectorAll('[data-set]'),function(x){return x.checked}).map(function(x){return x.value});
+    document.getElementById('setlist').value=v.join(',');go.disabled=!v.length;c.textContent=v.length+' job set'+(v.length===1?'':'s')+' ticked';}
+  f.addEventListener('change',upd);upd();})();
+</script>
+{% endif %}
+{% endblock %}

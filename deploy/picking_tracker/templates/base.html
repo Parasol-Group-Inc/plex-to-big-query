@@ -81,10 +81,11 @@ label.f input,label.f select,label.f textarea{min-width:0;width:100%}[style*="gr
 <nav>{% set ep = request.endpoint %}<a href="{{ url_for('board') }}" class="{{ 'on' if ep in ('board','pick_detail') }}">Pick board</a>
 <a href="{{ url_for('tablet') }}" class="{{ 'on' if ep in ('tablet','picker_view') }}">Picker view</a>
 <a href="{{ url_for('recent') }}" class="{{ 'on' if ep == 'recent' }}">Recently picked</a>
+{% if scheduler %}<a href="{{ url_for('schedule') }}" class="{{ 'on' if ep and ep.startswith('schedule') }}">Blend schedule</a>{% endif %}
 {% if creator %}<a href="{{ url_for('admin') }}" class="{{ 'on' if ep == 'admin' }}">Admin</a>{% endif %}</nav></div>
 <div class="row"><span class="env {{ env }}" title="{{ 'Live production Plex' if env == 'prod' else 'Plex TEST: a copy of production refreshed daily; nothing here is real stock' }}">PLEX {{ env|upper }}</span>
 <span class="src" title="Jobs, BOMs, containers and lots are read live from Plex (cached 1 minute). Location groups, job sets and workcenter groups come from our copy of Plex, refreshed every morning."><b>Live from Plex</b><span>Copy refreshed {{ copy_at|mt if copy_at else 'unknown' }}</span></span><span class="muted">{{ user }}</span>
-{% if creator %}<a class="btn" href="{{ url_for('new_pick') }}">+ New pick</a>{% endif %}</div></header>
+{% if creator and blend_on %}<a class="btn outline" href="{{ url_for('new_blend') }}">+ Blend pick</a>{% endif %}{% if creator %}<a class="btn" href="{{ url_for('new_pick') }}">+ New pick</a>{% endif %}</div></header>
 {% endblock %}
 {% if env != 'prod' %}<div class="testenv" role="note"><i class="dot" aria-hidden="true"></i><strong>THIS IS A TEST ENVIRONMENT CONNECTED TO PLEX TEST</strong>
 <span>Picks made here are practice: nothing is real stock or a real pick.{% if prod_url %} For the floor, use <a href="{{ prod_url }}">the production app</a>.{% endif %}</span></div>{% endif %}

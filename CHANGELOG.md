@@ -31,6 +31,40 @@ don't need an entry.
 
 
 
+## 2026-12-11 - Picking app: Jennilyn's change requests CR1-CR5 (12-10), on the test app
+
+### Fixed
+- **CR3: a pick could not be closed once its containers were moved.** A selected container at a line is "not
+  eligible" in the live read, and the picker view dropped it: "0 selected", "Nothing in Plex stock passes", Mark done
+  disabled (prod 12-11, job 2121: S036508/S036448/S036464 at Labeling 4; Isabel cancelled the pick). Selections are now
+  snapshotted when planned or ticked; coverage uses the snapshot; a selected container is never unticked by a live
+  read. At the destination it shows Delivered; somewhere unexpected, gone or a changed quantity is a warning that does
+  not block. New Drop off per pallet / container and "Drop off all selected"; the material closes by itself when every
+  selected container is dropped off or delivered and the need is covered (or approved short).
+- **CR2: PW locations ("PW - B10", "PW-B9") are never a source** (rule `exclude_prefixes`, any case, spaces ignored,
+  editable on Admin); they are destinations for Blending only (`area_destination_prefixes`).
+
+### Changed
+- **CR1: job set picks combine identical materials into one line** (need summed, each line keeps the jobs it covers;
+  Recently picked lists them all). A blend job's lines are dropped when its own weighing jobs make them: in Plex PROD
+  set 800 both list 12387-01VOXNU-1 (5.35 kg), so the old line-per-job pick asked for every material twice. Weighing
+  jobs = part revision starting "Weigh" (WeighRaw, WeighGrm, WeighMg). `PICK_JOBSET` now defaults to on in production.
+
+### Added
+- **CR4: Make a blend pick** (`/new/blend`): find a blend, tick its open job sets (default: not picked, due in the
+  window), sets whose materials differ or whose quantity is >10% off the median are flagged and left unticked; one line
+  per raw material over all of them; split materials into up to 4 groups, one pick per group; cancelling one cancels
+  the group. Tested on Plex TEST: 4 blends of 23049-00VOXNU-0, 44 jobs, 10 materials, in 11 s.
+- **CR5: Blend schedule** (`/schedule`, role blend_scheduler on the Admin page): set the weighing and blend workcenters
+  of chosen blends in one action, preview first, applied through Plex's REST API (`PUT
+  /scheduling/v1/jobs/{id}/operations` with `jobOperationId` + `workcenterId` only), each change read back, a log of
+  every change, Retry failed. The app's first write to Plex; `PICK_PLEX_WRITES` is on for TEST only. Found on TEST
+  12-11: Plex accepts a workcenter not approved for the operation and answers 201 to an id it ignores, so the app keeps
+  the approved list (Part_v_Approved_Workcenter) and trusts only the read-back. End to end on TEST: set 1054, 11 jobs
+  moved and moved back, 6 s each.
+- **What production gets (Emilio, 12-11):** CR1, CR2 and CR3. CR4 is hidden there (`PICK_BLEND_PICKS`, on for the test
+  app, Tuesday 12-15) and CR5's Plex updates are off (`PICK_PLEX_WRITES`); nobody has the blend scheduler role there.
+
 ## 2026-12-11 - Watchdog: a Plex API outage mails on the 3rd failing run, reads retry
 
 ### Changed

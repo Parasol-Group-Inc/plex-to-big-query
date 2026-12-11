@@ -14,7 +14,8 @@
   <tr>
     <td class="muted" style="white-space:nowrap">{{ r.when|mt }}</td>
     <td class="b">{{ r.line }}</td>
-    <td><a href="{{ url_for('pick_detail', pid=r.pick) }}">{{ r.job }}</a>{{ ' · ' ~ r.job_part if r.job_part }}</td>
+    <td><a href="{{ url_for('pick_detail', pid=r.pick) }}">{{ r.job }}</a>{{ ' · ' ~ r.job_part if r.job_part }}
+      {% if r.sets %}<div class="muted small">{{ 'Grouped blend · job sets ' if r.grouped else 'Job set ' }}{{ r.sets }}</div>{% endif %}</td>
     <td>{{ r.mat_name or '' }} <span class="muted small">{{ r.mat }}</span></td>
     <td class="muted">{{ r.lot or '' }}</td>
     <td class="n">{{ r.qty|q }} <span class="muted small">{{ r.uom }}</span>{% if r.short %}<div><span class="pill s-short">short</span></div>{% endif %}{% if r.cancelled %}<div><span class="pill s-Cancelled">pick cancelled</span></div>{% endif %}</td>

@@ -530,7 +530,8 @@ the tablet lists each picker's picks; "Recently picked" says what went to which 
 - **The page for people is one artifact built from git:** `docs/picking_audit_site/` (tabs as markdown, `videos.json`,
   mp4s, `build.py`) → https://claude.ai/artifact/CXF6aCCJk1SvDgwxSPzi3Z. Change the markdown, build, publish; never
   edit the published page by hand. When the rules or a decision change, update `tabs/12_guide_rules.md` /
-  `13_guide_exceptions.md` / `01_questions.md` in the same PR.
+  `13_guide_exceptions.md` / `01_questions.md` in the same PR. The owner's course (operation + code) is
+  `docs/picking_course/` → https://claude.ai/artifact/BZ1UcuYP8R2bw8JNhxSqzf: change its lesson in the same PR too.
 - The tests import both app folders: the tracker's must come first on `sys.path` (the old `app.py` shadows it).
 - **Audit 12-02** (`docs/PICKING_AUDIT_2026-12-02.md`): the first full-flow test on live TEST data found 12 bugs, now
   fixed. Keep the checks:

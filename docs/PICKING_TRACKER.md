@@ -10,7 +10,8 @@ Code: `deploy/picking_tracker/`:
 - `tracker.py`: rules, suggestion and pick state;
 - `store.py`: events.
 
-Tests: `tests/test_picking_tracker.py` (29; Jennilyn's acceptance tests are marked AT1-AT9, the 12-02 audit's fixes `test_audit_*`).
+Tests: `tests/test_picking_tracker.py` (59; Jennilyn's acceptance tests are marked AT1-AT9, the 12-02 audit's fixes `test_audit_*`),
+`tests/test_picking_app.py` (35, routes with Plex faked), `tests/test_watchdog_picking_apps.py` (3), `tests/picking_sw_test.mjs`.
 
 **Audit 2026-12-02:** the full flow was tested against live Plex TEST data for the first time (creator pages, tablet, rules).
 - 12 bugs fixed: one container on two picks, any serial accepted, an empty Plex read taken as no stock, and more.
@@ -20,6 +21,12 @@ Details: [PICKING_AUDIT_2026-12-02.md](PICKING_AUDIT_2026-12-02.md). For people 
 https://claude.ai/artifact/CXF6aCCJk1SvDgwxSPzi3Z (questions, findings, videos with a full player, flagged items,
 and a knowledge base of the rules and exceptions), built from [picking_audit_site/](picking_audit_site/README.md). Branch
 `dev-picking-tracker`, folder `ptbq-picking-tracker`.
+
+**Course (for the app's owner, 2026-12-11):** https://claude.ai/artifact/BZ1UcuYP8R2bw8JNhxSqzf, built from [picking_course/](picking_course/README.md).
+16 bilingual lessons (A: the app on the floor; B: architecture, code, events, deploy, operating, changing it safely), 13
+screen recordings of the app on Plex TEST after CR1-CR5, narrated audio, code excerpts with current line numbers, a rule
+simulator (a JS port of `tracker.suggest`), quizzes, a final exam, and a review of what the hub page covers (lesson C1).
+Change its lesson in the same PR when the app changes.
 
 ## Connection fail-safes (summary, 2026-12-07)
 

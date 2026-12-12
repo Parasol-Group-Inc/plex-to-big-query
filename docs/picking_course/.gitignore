@@ -1,0 +1,5 @@
+dist/
+media/
+raw/
+cues/
+__pycache__/

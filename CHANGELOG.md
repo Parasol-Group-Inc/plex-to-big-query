@@ -14,6 +14,19 @@ infrastructure, or a deployed report gets a matching entry here, added in
 the same commit. Pure doc-typo fixes and this file's own housekeeping
 don't need an entry.
 
+## 2026-12-14 - Watchdog: no false "raw tables not refreshed" alert for Label Design's own tables
+
+### Fixed
+- **`raw_freshness` mailed about six tables that were current** (Morning Digest 12-14, also 11-26/27).
+  `raw_Part_v_Attribute`, `raw_Part_v_Customer_Part`, `raw_Part_v_Part_Attribute`, `raw_Part_v_Priority`,
+  `raw_Sales_v_PO_Line_Note` and `raw_Sales_v_Release_Status` are extracted only by Label Design, which never runs a
+  full extraction: its probe re-extracts only when the Label Design queue changes. Over a quiet weekend they
+  rested from Fri 12-11 17:03 MT, and at 06:12 Monday (weekend allowance over) the check fired although every
+  probe that morning was clean. These tables (`watchdog.LABEL_DESIGN_ONLY_RAW`) now pass while Label Design's
+  newest clean probe (`skipped` / `applied` in `PlexProd.probe_log`) is inside the same 30 h / 84 h window; a
+  stopped Label Design job still alerts. `tests/test_watchdog_raw_freshness.py` keeps the set equal to the
+  tables only `reports/label_design.yaml` extracts. Ships with the ETL image (Cloud Build).
+
 ## 2026-12-11 - Picking app: Jennilyn's change requests CR1-CR5 (12-10), on the test app
 
 ### Fixed

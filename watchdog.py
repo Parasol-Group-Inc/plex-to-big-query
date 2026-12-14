@@ -332,6 +332,25 @@ def weekend_window(now_mt):
     return now_mt.weekday() >= 5 or (now_mt.weekday() == 0 and now_mt.hour < 6)
 
 
+# Raw tables only the Label Design pipeline extracts (2026-12-14). It runs no full extraction: every
+# 15 min on weekdays its probe compares the Label Design queue with the last clean run and extracts
+# only on a change, so on a quiet stretch these tables rest for days (alerts 11-26/27 and 12-14, both
+# false). A clean probe ('skipped' or 'applied') inside the window means they still match the queue.
+# The image has no reports/*.yaml; tests/test_watchdog_raw_freshness.py keeps this set in step.
+LABEL_DESIGN_ONLY_RAW = {
+    "raw_Part_v_Attribute", "raw_Part_v_Customer_Part", "raw_Part_v_Part_Attribute",
+    "raw_Part_v_Priority", "raw_Sales_v_PO_Line_Note", "raw_Sales_v_Release_Status",
+}
+
+
+def stale_after_probe(rows, newest_probe, now_mt, hours):
+    """Drop Label Design-only tables when its newest clean probe is inside the window. Pure."""
+    cutoff = now_mt.astimezone(UTC) - dt.timedelta(hours=hours)
+    if newest_probe is not None and newest_probe >= cutoff:
+        return [r for r in rows if r.table_id not in LABEL_DESIGN_ONLY_RAW]
+    return rows
+
+
 def check_raw_freshness(c, now_mt):
     # 84 h: Friday 04:xx full -> Monday 04:xx full is 72 h, and since 11-12 probe runs keep
     # unchanged tables, so only full runs touch them (review: leave room for a slow Monday run).
@@ -342,6 +361,11 @@ def check_raw_freshness(c, now_mt):
         WHERE STARTS_WITH(table_id, 'raw_') AND row_count > 0
           AND TIMESTAMP_MILLIS(last_modified_time) < TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL {hours} HOUR)""")
     rows = [r for r in rows if r.table_id not in STALE_RAW_ALLOW]
+    if any(r.table_id in LABEL_DESIGN_ONLY_RAW for r in rows):
+        newest = q(c, f"""
+            SELECT MAX(probed_at) t FROM `{PROJECT}.PlexProd.probe_log`
+            WHERE report_name = 'label_design' AND outcome IN ('skipped', 'applied')""")
+        rows = stale_after_probe(rows, newest[0].t if newest else None, now_mt, hours)
     if not rows:
         return []
     names = ", ".join(r.table_id for r in rows[:8]) + (" ..." if len(rows) > 8 else "")

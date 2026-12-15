@@ -474,6 +474,35 @@
    "finding": null
   },
   {
+   "id": "PROD-11",
+   "area": "Production",
+   "title": "OEE per work center (draft)",
+   "rule": "OEE = availability x performance x quality per work center per Mountain day. Availability = operating hours / planned production hours, from the work center status log and each status's Plex flags (Planned_Production_Time, Operating_Time; if none is flagged: every status except Off is planned, the production status is operating). Performance = ideal hours (quantity / Standard_Production_Rate per hour of the record's approved work center) / operating hours. Quality = good / (good + rejected). A status period counts on the day it starts. The 5/9-part rule is not applied.",
+   "why": "Jennilyn asked for OEE in our dashboards (to Conperio 12-02 / 12-07); A&O's own data stays on its server, so this is the Plex-only version until machine statuses come from sensors.",
+   "decided_by": "Emilio (draft, 2026-12-14); to confirm with Jennilyn",
+   "decided_on": "2026-12-14",
+   "quote": null,
+   "status": "draft",
+   "open_item": null,
+   "reports": [
+    "workcenter_oee_daily_report"
+   ],
+   "enforced_in": [
+    {
+     "file": "reports/sql/workcenter_oee_daily_view.sql",
+     "lines": "1-160"
+    }
+   ],
+   "verified": false,
+   "verify_note": "12-14: ran against PlexProd with a stand-in status list (status 3790 'Production Recorded' as production): Encapsulation 7, week of 12-07, OEE 0.63-0.87; rates are per hour (ideal hours 83-95% of production-status hours). Real status flags arrive with the first extraction.",
+   "doc_sources": [
+    "docs/reports/workcenter_oee_daily_report.md"
+   ],
+   "measure_hint": "workcenter_oee_daily_report: oee, availability, performance, quality by workcenter_group over the last 7 days.",
+   "measure": null,
+   "finding": null
+  },
+  {
    "id": "INV-01",
    "area": "Inventory",
    "title": "What counts as on-hand stock (available stock)",

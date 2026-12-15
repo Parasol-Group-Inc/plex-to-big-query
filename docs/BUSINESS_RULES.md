@@ -1,6 +1,6 @@
 # Business rules
 
-*Generated from `docs/hub/business_rules.json` by `python scripts/hub/rules_tab.py --md`. Do not edit by hand.* Collected 2026-11-13; 95 rules. The hub's Business rules tab shows the same rules with live numbers.
+*Generated from `docs/hub/business_rules.json` by `python scripts/hub/rules_tab.py --md`. Do not edit by hand.* Collected 2026-11-13; 96 rules. The hub's Business rules tab shows the same rules with live numbers.
 
 ## Revenue and shipping
 
@@ -314,6 +314,14 @@
 - **Reports:** `work_orders_report`
 - **Enforced in:** `reports/sql/work_orders_view.sql` lines 33-48,66-88
 - **Measured:** 1: Downtime hours as a share of logged hours on work orders, operations started in the last 30 days (percent) (2026-12-09 11:46 MT). Of 12,372 logged hours on operations started in the last 30 days, 203 hours (1.6%) carry a work centre event and count as downtime rather than productive time.
+
+### PROD-11 OEE per work center (draft)
+
+- **Rule:** OEE = availability x performance x quality per work center per Mountain day. Availability = operating hours / planned production hours, from the work center status log and each status's Plex flags (Planned_Production_Time, Operating_Time; if none is flagged: every status except Off is planned, the production status is operating). Performance = ideal hours (quantity / Standard_Production_Rate per hour of the record's approved work center) / operating hours. Quality = good / (good + rejected). A status period counts on the day it starts. The 5/9-part rule is not applied.
+- **Why:** Jennilyn asked for OEE in our dashboards (to Conperio 12-02 / 12-07); A&O's own data stays on its server, so this is the Plex-only version until machine statuses come from sensors.
+- **Decided:** Emilio (draft, 2026-12-14); to confirm with Jennilyn, 2026-12-14 · status: draft
+- **Reports:** `workcenter_oee_daily_report`
+- **Enforced in:** `reports/sql/workcenter_oee_daily_view.sql` lines 1-160
 
 ## Inventory
 

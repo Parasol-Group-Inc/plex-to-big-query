@@ -26,6 +26,34 @@ don't need an entry.
 - **The tablet's Drop off button (CR3) wrapped one letter per line** (owner's course recording, 1280 px, live in
   production): it shared a fixed 44 px column with the pallet button. The column now grows to fit its buttons.
 
+## 2026-12-14 - Work center OEE from Plex (draft) and the A&O ingest endpoint (built, not deployed)
+
+### Added
+- **`workcenter_oee_daily_report` (Work Orders pipeline, draft):** OEE per work center per Mountain day from Plex
+  alone. Availability = operating / planned hours, from the work center status log and each status's own Plex
+  flags. Performance = ideal hours (quantity / `Standard_Production_Rate` per hour) / operating hours. Quality =
+  good / all. It also splits the hours by kind and gives `flags_source` and `statuses`, so the first run can be
+  checked. Run on 12-14 against PlexProd with a stand-in status list: Encapsulation 7 came to OEE 0.63-0.87 in the
+  week of 12-07. Also new: business rule PROD-11, `docs/reports/workcenter_oee_daily_report.md` and OPEN_ITEMS D50.
+- **`Part_v_Workcenter_Status` extracted** (work_orders, prod and test): the status names and their OEE flags.
+- **A&O ingest endpoint `deploy/ao_ingest/` (NOT deployed):** a Cloud Run service for Conperio's A&O server to POST
+  machine status, counts and OEE as JSON into `PlexOps.ao_machine_events`. It uses an API key from secret
+  `ao-ingest-keys`, validates each batch all-or-nothing, and makes resends safe by `event_id`. 17 tests. Spec
+  for Conperio and the going-live steps: `docs/AO_INGEST.md`. It is deployed only after Conperio confirms
+  (Niklas offered "calling a web endpoint", 12-14). Ask first whether A&O can write statuses into Plex instead.
+
+## 2026-12-15 - Hooks: a commit check keeps other companies' people and systems out (scope check)
+
+### Added
+- **`scripts/scope_check.py` + `.scope.json`, pre-commit check 7.** Jennilyn's 12-15 answers to the PCS costing decisions
+  found Vox material in the PCS project: the 12-01 "PCS Sync" meeting was PCS software until 37:37 and the Vox picking app
+  after it, and the PCS docs had filed the picking half as PCS requirements and named Diego (Vox) as a PCS owner. The same
+  check now runs in every company repo on this Mac, each with its own `.scope.json`; the roster of who works where is
+  `~/.claude/company-roster.md`. Here it blocks PCS, QSM, Ship Central and SC Logistics staff, products and systems
+  (Kaya and other brands are Vox customers and pass). Deliberate mentions carry `[other company]`; the hub, CHANGELOG,
+  meeting transcripts and mapping files are allowed. Override: `SCOPE_OVERRIDE="<why>"`. CLAUDE.md "Scope" section;
+  `meetings-reference/dec-1/picking/README.md` says which minutes belong to which company.
+
 ## 2026-12-14 - Data Hub: "Refresh monthly" button for the QuickBooks monthly tables
 
 ### Added

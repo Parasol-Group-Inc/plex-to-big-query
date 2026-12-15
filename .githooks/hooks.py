@@ -146,6 +146,13 @@ def pre_commit():
             failed |= blocked("a report YAML names view SQL that Terraform never uploads:\n" + check.stdout.rstrip(),
                               "ALLOW_MISSING_SQL_UPLOAD")
 
+    # 7. No other company's people or systems. (2026-12-15: the 12-01 "PCS Sync" meeting was half PCS, half [other company]
+    #    the Vox picking app, and the PCS project filed the Vox half as PCS requirements, Diego as a PCS owner.) [other company]
+    #    Rules: .scope.json; roster: ~/.claude/company-roster.md. Override: SCOPE_OVERRIDE="<why>".
+    scope = os.path.join(top, "scripts", "scope_check.py")
+    if os.path.exists(scope) and subprocess.run([sys.executable, scope]).returncode:
+        failed = True
+
     return 1 if failed else 0
 
 

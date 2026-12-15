@@ -5,6 +5,17 @@ Terraform), plus a parallel research effort mapping company reporting
 (Google Sheets, NetSuite saved searches, a company-wide "Reports List")
 onto what's actually buildable from Plex.
 
+## Scope: Vox Nutrition only (since 2026-12-15)
+
+This repo serves **Vox Nutrition**: Plex, Monday, the picking app, Label Design, MSL, scorecards. Other Parasol
+companies (PCS, QSM, ODF, Ship Central, SC Logistics) have their own projects on this Mac; who works where is in
+`~/.claude/company-roster.md`. Kaya and other brands appear here only as Vox **customers**. Jennilyn's meetings and
+emails often cover several companies: the 12-01 "PCS Sync" meeting (`meetings-reference/dec-1/picking/`) is PCS
+software until 37:37 and the Vox picking app after it, and the PCS project once filed the Vox half as its own. Take
+only this company's part, and file a mixed meeting with a note on which minutes belong where. The pre-commit hook
+(`scripts/scope_check.py`, rules in `.scope.json`) blocks other companies' staff, products and systems;
+`SCOPE_OVERRIDE="<why>"` only when the user asks.
+
 ## Where live status actually lives
 
 This repo tracks its own state obsessively — read these before assuming
@@ -64,7 +75,8 @@ or `sql/` paths:** that is how prod diverged and a fix got rolled back
   - cross-project files;
   - deployable changes without a CHANGELOG entry;
   - prod/test YAML count mismatches;
-  - pushing a dev branch into `main`.
+  - pushing a dev branch into `main`;
+  - another company's people or systems (`.scope.json`, since 2026-12-15).
 
   Every block names an override env var. Use it only when the user
   explicitly wants that exception, and say so. Never `--no-verify`.
@@ -616,6 +628,17 @@ no country in Plex itself: `country_inferred` adds USA from a US state code, a s
 the city, or a real US zip whose city matches (`bigquery-public-data.geo_us_boundaries.zip_codes`); never from the
 zip alone (88 of 754 foreign addresses have a valid US zip). Raw columns stay as Plex has them; `*_repaired` sit
 beside them. All angles: `docs/CUSTOMER_ADDRESSES.md`.
+
+## Machine data / OEE (since 2026-12-14, draft)
+
+Conperio's A&O (Mach2 screens, pre-weigh scales) keeps its data on its own server: Auto Record Production is
+off, so it never reaches Plex. Two pieces, OPEN_ITEMS D50:
+- **`workcenter_oee_daily_report`** (work_orders): OEE from Plex alone, built from status log hours with each
+  status's Plex flags (`Part_v_Workcenter_Status`), production records and `Standard_Production_Rate`, which is
+  **per hour**. It is only as good as the operators' status entries. Rule PROD-11.
+- **`deploy/ao_ingest/`**: an endpoint A&O can POST to, into `PlexOps.ao_machine_events`. **Built and tested,
+  not deployed** until Conperio confirms. Ask first whether A&O can write statuses into Plex instead.
+  `docs/AO_INGEST.md`.
 
 ## Job naming
 

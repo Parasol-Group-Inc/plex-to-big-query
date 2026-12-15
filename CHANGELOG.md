@@ -14,6 +14,20 @@ infrastructure, or a deployed report gets a matching entry here, added in
 the same commit. Pure doc-typo fixes and this file's own housekeeping
 don't need an entry.
 
+## 2026-12-14 - Data Hub: "Refresh monthly" button for the QuickBooks monthly tables
+
+### Added
+- **QuickBooks tab → "Refresh monthly" view** (`scripts/hub/qbo_refresh.py`, Jennilyn 12-10). After finance changes
+  something in QuickBooks Online, a button per company queues a re-pull of `ProfitAndLoss_monthly` and
+  `BalanceSheet_monthly`. The page calls `parasolpipelines.qbo_control.request_refresh('<client>')` through the
+  user's Google Cloud BigQuery connector (the hub now declares that `mcp` capability, `pending_tab.CAPABILITIES`).
+  Safeguards: the button is disabled while a request is in flight (no double click), one refresh per company per
+  15 minutes (enforced server-side by the procedure, mirrored by a countdown on the page), status polling only
+  while the page is visible, an activity log, and plain-language errors (connector not connected, no permission,
+  concurrent request). The queue is dispatched every 5 minutes (06:00-16:55 MT) by `qbo-refresh-dispatcher` in
+  quickbooks-to-biquery (PR #23, `docs/MANUAL_REFRESH.md` there). Tests: `tests/test_qbo_refresh.py` and the jsdom
+  harness `tests/js/qbo_refresh_page_test.js`.
+
 ## 2026-12-14 - Watchdog: no false "raw tables not refreshed" alert for Label Design's own tables
 
 ### Fixed

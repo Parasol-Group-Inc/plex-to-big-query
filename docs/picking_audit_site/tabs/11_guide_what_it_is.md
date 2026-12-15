@@ -14,7 +14,7 @@ Spec: your Claude Doc "Vox Picking App · Requirements v1" (12-01). Pilot: Bottl
 | Picks and Admin settings | its own | its own (started fresh) |
 | For | trying features first, experiments, training | daily picking |
 
-Both always run the same version of the app; a new feature can appear on the test app a day or two before production. Since 12-11 the test app also has grouped blend picks and the Blend schedule ([Change requests](#changes)); production has the job set, PW and "moved before Done" changes. The header says which Plex you are on and when our copy of Plex's reference data was last refreshed.
+Both always run the same version of the app; a new feature can appear on the test app a day or two before production. Since 12-15 both apps have every change request: job sets, PW, "moved before Done", grouped blend picks and the Blend schedule ([Change requests](#changes)). The header says which Plex you are on and when our copy of Plex's reference data was last refreshed.
 
 ## Who uses it
 
@@ -22,12 +22,12 @@ Both always run the same version of the app; a new feature can appear on the tes
 |---|---|---|
 | Creator | Diego, Allan, Margie, Isabelle (added on the Admin page); you and Emilio always | Create, assign, edit, cancel picks; change rules on Admin |
 | Picker | Plex employees whose position is "Technician I/II, Warehouse" or "Lead, Warehouse" (12 today), plus anyone added through Other | Take picks, tick containers, mark materials done, report problems |
-| Blend scheduler | Added on the Admin page (test app: Chris Bible to start) | Open Blend schedule, which sets blend and weighing workcenters in Plex |
+| Blend scheduler | Added on the Admin page (production app: Diego since 12-15; test app: Chris Bible to start) | Open Blend schedule, which sets blend and weighing workcenters in Plex |
 | Everyone else | Anyone in the company (after one sign-in grant by an admin) | View the board, use the tablet, read Recently picked |
 
 ## How a pick flows
 
-1. **Create pick.** A creator types the job number (or a job set number, or on the test app chooses a blend with **+ Blend pick**). The app reads the job, its BOM and the live stock from Plex, works out need = job quantity × BOM, and suggests which containers to take.
+1. **Create pick.** A creator types the job number (or a job set number, or chooses a blend with **+ Blend pick**). The app reads the job, its BOM and the live stock from Plex, works out need = job quantity × BOM, and suggests which containers to take.
 2. **Pick board.** The pick appears with its area, destination line, picker, priority and progress.
 3. **Who's picking.** On the tablet the picker taps their name, or takes an unassigned pick.
 4. **Picker view.** One tab per material. The picker ticks the containers they take, moves them in Plex on the handheld, then marks the material done, or presses **Drop off** per container and the material closes by itself. Moving before pressing anything is fine: a moved container stays on the pick (since 12-11).
@@ -44,7 +44,7 @@ Both always run the same version of the app; a new feature can appear on the tes
 | Picker view | Pickers (tablet) | What to pick, where from; tick, done, short, problem |
 | Recently picked | Everyone | Last 5 business days: line, job, material, lot, serials |
 
-Plus, on the test app, **+ Blend pick** and **Blend schedule** ([Blend picks](#blend)). Plus **Admin** (creators): the approved creators, the pick rules and the picker list, all changed without a deploy.
+Plus **+ Blend pick** and **Blend schedule** (both apps since 12-15) ([Blend picks](#blend)). Plus **Admin** (creators): the approved creators, the pick rules and the picker list, all changed without a deploy.
 
 ## Words used in the app
 

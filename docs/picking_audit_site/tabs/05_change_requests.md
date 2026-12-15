@@ -8,8 +8,8 @@ Your five change requests from "Vox Picking App · Change requests (Dec 10)" are
 | CR1 | Job set picks: one line per material, not one per job | On | **On since 12-11** |
 | CR2 | Never pick from the PW locations; they are where blends are staged | On | **On since 12-11** |
 | CR3 | Moving containers before pressing Done must not block the pick | On | **On since 12-11** (it blocked job 2121 on 12-11) |
-| CR4 | One pick for several blends of the same product | On | Hidden until you say so |
-| CR5 | Set the weighing and blend workcenters of blends in one go | On, writes to Plex TEST | Off: it does not write to Plex PROD |
+| CR4 | One pick for several blends of the same product | On | **On since 12-15** |
+| CR5 | Set the weighing and blend workcenters of blends in one go | On, writes to Plex TEST | **On since 12-15, writes to Plex PROD**; only Diego has the role |
 
 CR1-CR3 went to production on Friday 12-11 rather than waiting for Monday, because of what CR3 found. On 12-11 Diego's screenshots showed prod job 2121 stuck: S036508, S036448 and S036464 had already been moved to Labeling 4, so the app read them as "at a line" and dropped them from the pick. The screen then showed "0 selected" and Done was greyed out, and Isabel had to cancel the pick at 14:24. Production now has the fix. The other two (CR1, CR2) are small and were checked on real production job sets before going on.
 
@@ -25,9 +25,9 @@ CR1-CR3 went to production on Friday 12-11 rather than waiting for Monday, becau
 
 Each pallet or container has a **Drop off** button, and there is **Drop off all selected**. When every selected container is dropped off or delivered and the need is covered (or approved short), the material closes by itself. The app no longer unticks a container or ticks a replacement on its own.
 
-**CR4, grouped blend picks** (test app). Use **+ Blend pick** at the top. Find a blend part, then tick its open job sets. The default is the sets not yet picked and due in the next 14 days. A set is flagged **Differs** and left unticked when its raw materials are not the same as most of the others, or when a quantity is more than 10% away from the others' middle value. You can still tick it. Create pick shows one line per raw material over all the ticked sets. Materials can be split into up to 4 groups, one pick per group, each with its own picker. Cancelling one pick of a group cancels the whole group. Details: [Blend picks](#blend).
+**CR4, grouped blend picks** (both apps since 12-15). Use **+ Blend pick** at the top. Find a blend part, then tick its open job sets. The default is the sets not yet picked and due in the next 14 days. A set is flagged **Differs** and left unticked when its raw materials are not the same as most of the others, or when a quantity is more than 10% away from the others' middle value. You can still tick it. Create pick shows one line per raw material over all the ticked sets. Materials can be split into up to 4 groups, one pick per group, each with its own picker. Cancelling one pick of a group cancels the whole group. Details: [Blend picks](#blend).
 
-**CR5, Blend schedule** (test app). This page is only for people with the blend scheduler role (Admin page). Choose blends and job sets, then pick a weighing workcenter and a blend workcenter. Only workcenters that Plex approves for every selected job are offered. **Preview** lists every operation that would change; **Apply** sends them to Plex. Each change is then read back from Plex and counts as done only if Plex really has it. The run page shows each job: changed, failed (with Plex's answer) or waiting, and has **Retry failed**. Details: [Blend picks](#blend).
+**CR5, Blend schedule** (both apps since 12-15). This page is only for people with the blend scheduler role (Admin page). Choose blends and job sets, then pick a weighing workcenter and a blend workcenter. Only workcenters that Plex approves for every selected job are offered. **Preview** lists every operation that would change; **Apply** sends them to Plex. Each change is then read back from Plex and counts as done only if Plex really has it. The run page shows each job: changed, failed (with Plex's answer) or waiting, and has **Retry failed**. Details: [Blend picks](#blend).
 
 ## Monday 12-14: test CR1-CR3
 
@@ -66,10 +66,10 @@ On the test app first (amber "PLEX TEST" badge), then watch the first production
 - **CR1 needed real work, not a setting.** A blend set lists each weighed material twice (the blend job's BOM and its weighing job), so simply adding lines would double the need.
 - **Which jobs are weighing jobs:** the part revision starts with "Weigh" (WeighRaw, WeighGrm, WeighMg), the same in TEST and PROD. Job sets come from our copy of Plex, about 4 h behind.
 - **CR5 can be done through Plex's REST API.** Changing an operation's workcenter is allowed; changing anything else is not tried. But Plex does not check it: it accepted a workcenter not approved for the operation (Blending 2 on a weighing job), and it answers "saved" to a workcenter number it ignores. That is why the app offers only approved workcenters (Plex's approved workcenters per part and operation) and trusts only what it reads back.
-- **CR5 in production is on since 12-14** (`PICK_PLEX_WRITES`), but it changes nothing in Plex PROD until someone is given the blend scheduler role on the production app's Admin page. Any approved creator can give that role, so giving it is the real go.
+- **CR5 in production is on since 12-15** (`PICK_PLEX_WRITES`, deployed 12-15 13:45 MT), but it changes nothing in Plex PROD until someone is given the blend scheduler role on the production app's Admin page. Any approved creator can give that role, so giving it is the real go.
 
 ## For you to decide
 
-- [x] **CR4 to production:** on since 12-14 (Emilio).
-- [ ] **CR5 in production: who gets the blend scheduler role?** The page is on since 12-14; nobody can change Plex PROD until a person has the role.
+- [x] **CR4 to production:** on since 12-15 (Emilio decided 12-14, deployed 12-15).
+- [x] **CR5 in production: who gets the blend scheduler role?** Diego (12-15, Emilio). Others are added on the production app's Admin page.
 - [ ] **The "Differs" limit.** A set's quantity more than 10% away from the others is flagged. Keep 10%?

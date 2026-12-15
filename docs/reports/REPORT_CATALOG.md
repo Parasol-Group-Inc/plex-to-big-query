@@ -66,6 +66,7 @@ Business-facing documentation for every deployed report in this pipeline — one
 | Printing Open Work Orders | Production | ✅ Built | [printing_open_work_orders_report.md](printing_open_work_orders_report.md) |
 | Encap Daily Report | Production | ✅ Built | [encap_daily_report.md](encap_daily_report.md) |
 | Blending Daily Report | Production | ✅ Built | [blending_daily_report.md](blending_daily_report.md) |
+| Work Center OEE (daily, Plex) | Production | 🛠 Draft 2026-12-14 | [workcenter_oee_daily_report.md](workcenter_oee_daily_report.md) |
 | Labeling Daily Report | Production | ✅ Built | [labeling_daily_report.md](labeling_daily_report.md) |
 | Packaging Daily Report | Production | ✅ Built | [packaging_daily_report.md](packaging_daily_report.md) |
 | Bottling Job Schedule | Production | ✅ Built | [bottling_job_schedule_report.md](bottling_job_schedule_report.md) |

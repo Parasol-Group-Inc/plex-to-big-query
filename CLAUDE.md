@@ -616,6 +616,17 @@ the city, or a real US zip whose city matches (`bigquery-public-data.geo_us_boun
 zip alone (88 of 754 foreign addresses have a valid US zip). Raw columns stay as Plex has them; `*_repaired` sit
 beside them. All angles: `docs/CUSTOMER_ADDRESSES.md`.
 
+## Machine data / OEE (since 2026-12-14, draft)
+
+Conperio's A&O (Mach2 screens, pre-weigh scales) keeps its data on its own server: Auto Record Production is
+off, so it never reaches Plex. Two pieces, OPEN_ITEMS D50:
+- **`workcenter_oee_daily_report`** (work_orders): OEE from Plex alone, built from status log hours with each
+  status's Plex flags (`Part_v_Workcenter_Status`), production records and `Standard_Production_Rate`, which is
+  **per hour**. It is only as good as the operators' status entries. Rule PROD-11.
+- **`deploy/ao_ingest/`**: an endpoint A&O can POST to, into `PlexOps.ao_machine_events`. **Built and tested,
+  not deployed** until Conperio confirms. Ask first whether A&O can write statuses into Plex instead.
+  `docs/AO_INGEST.md`.
+
 ## Job naming
 
 `plex-etl-<pipeline>` for Cloud Run jobs, `plex-<pipeline>-sync` for schedulers

@@ -14,6 +14,22 @@ infrastructure, or a deployed report gets a matching entry here, added in
 the same commit. Pure doc-typo fixes and this file's own housekeeping
 don't need an entry.
 
+## 2026-12-14 - Work center OEE from Plex (draft) and the A&O ingest endpoint (built, not deployed)
+
+### Added
+- **`workcenter_oee_daily_report` (Work Orders pipeline, draft):** OEE per work center per Mountain day from Plex
+  alone. Availability = operating / planned hours, from the work center status log and each status's own Plex
+  flags. Performance = ideal hours (quantity / `Standard_Production_Rate` per hour) / operating hours. Quality =
+  good / all. It also splits the hours by kind and gives `flags_source` and `statuses`, so the first run can be
+  checked. Run on 12-14 against PlexProd with a stand-in status list: Encapsulation 7 came to OEE 0.63-0.87 in the
+  week of 12-07. Also new: business rule PROD-11, `docs/reports/workcenter_oee_daily_report.md` and OPEN_ITEMS D50.
+- **`Part_v_Workcenter_Status` extracted** (work_orders, prod and test): the status names and their OEE flags.
+- **A&O ingest endpoint `deploy/ao_ingest/` (NOT deployed):** a Cloud Run service for Conperio's A&O server to POST
+  machine status, counts and OEE as JSON into `PlexOps.ao_machine_events`. It uses an API key from secret
+  `ao-ingest-keys`, validates each batch all-or-nothing, and makes resends safe by `event_id`. 17 tests. Spec
+  for Conperio and the going-live steps: `docs/AO_INGEST.md`. It is deployed only after Conperio confirms
+  (Niklas offered "calling a web endpoint", 12-14). Ask first whether A&O can write statuses into Plex instead.
+
 ## 2026-12-14 - Data Hub: "Refresh monthly" button for the QuickBooks monthly tables
 
 ### Added

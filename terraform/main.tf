@@ -3176,6 +3176,14 @@ resource "google_storage_bucket_object" "weekly_production_update_view_sql" {
   content_type = "text/plain"
 }
 
+# Work center OEE per day from Plex alone (2026-12-14, draft): status log + production + rates.
+resource "google_storage_bucket_object" "workcenter_oee_daily_view_sql" {
+  name         = "sql/workcenter_oee_daily_view.sql"
+  bucket       = google_storage_bucket.report_configs.name
+  source       = "${path.module}/../reports/sql/workcenter_oee_daily_view.sql"
+  content_type = "text/plain"
+}
+
 # Production records with Plex's screens merged in while ODBC is frozen
 # (OPEN_ITEMS D30, 2026-11-06). Every production report reads this view
 # instead of raw_Part_v_Production; first bq_view in work_orders.yaml.

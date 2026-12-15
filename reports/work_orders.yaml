@@ -62,6 +62,16 @@ extractions:
     date_col: ""
     probe: [Update_Date]
 
+  # Workcenter status list (added 2026-12-14) — names each Workcenter_Status_Key in
+  # the log above and carries Plex's own OEE flags (Planned_Production_Time,
+  # Operating_Time, Production/Setup/Downtime/Idle/Off_Status) for
+  # workcenter_oee_daily_report. Small lookup, ~dozens of rows.
+  - plex_view: Part_v_Workcenter_Status
+    bq_table: raw_Part_v_Workcenter_Status
+    filter: ""
+    date_col: ""
+    probe: [Workcenter_Status_Key]
+
   # ── Added 2026-08-11 for mfg_job_schedule_report (see bq_view list below) ──
 
   # Job status lookup — resolves Job_Status_Key to text + Completed/Cancelled flags
@@ -314,4 +324,10 @@ bq_view:
   - name: production_vs_goal_report
     display_name: "Vox Scorecard | Production vs Goal"
     sql_file: gs://voxdatalake-report-configs/sql/production_vs_goal_view.sql
+  # Added 2026-12-14 (DRAFT) — OEE per work center per day from Plex alone:
+  # status log hours + production + standard rates. Reads part_routing's
+  # raw_Part_v_Approved_Workcenter as a shared table.
+  - name: workcenter_oee_daily_report
+    display_name: "Production | Work Center OEE (daily, Plex)"
+    sql_file: gs://voxdatalake-report-configs/sql/workcenter_oee_daily_view.sql
 

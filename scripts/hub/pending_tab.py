@@ -30,7 +30,11 @@ KEY, LABEL = "pending", "Pending"
 
 CAPABILITIES = {"db": {"rules": [{"path": "pending", "read": "view", "write": "interact"},
                                  {"path": "pending_notes", "read": "view", "write": "interact"}]},
-                "user": {"scopes": ["profile"]}}
+                "user": {"scopes": ["profile"]},
+                # 2026-12-14: the QuickBooks tab's Refresh monthly buttons call the viewer's
+                # BigQuery connector (scripts/hub/qbo_refresh.py MCP_CAPABILITY; keep in step).
+                "mcp": {"servers": [{"server": "Google Cloud BigQuery",
+                                     "tools": ["execute_sql", "execute_sql_readonly"]}]}}
 
 CSS = """
 <style>

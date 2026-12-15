@@ -66,10 +66,10 @@ On the test app first (amber "PLEX TEST" badge), then watch the first production
 - **CR1 needed real work, not a setting.** A blend set lists each weighed material twice (the blend job's BOM and its weighing job), so simply adding lines would double the need.
 - **Which jobs are weighing jobs:** the part revision starts with "Weigh" (WeighRaw, WeighGrm, WeighMg), the same in TEST and PROD. Job sets come from our copy of Plex, about 4 h behind.
 - **CR5 can be done through Plex's REST API.** Changing an operation's workcenter is allowed; changing anything else is not tried. But Plex does not check it: it accepted a workcenter not approved for the operation (Blending 2 on a weighing job), and it answers "saved" to a workcenter number it ignores. That is why the app offers only approved workcenters (Plex's approved workcenters per part and operation) and trusts only what it reads back.
-- **CR5 in production is one switch** (`PICK_PLEX_WRITES`), plus giving the blend scheduler role to people on the production app. It would be the app's first change to Plex PROD, so it waits for your go after Tuesday.
+- **CR5 in production is on since 12-14** (`PICK_PLEX_WRITES`), but it changes nothing in Plex PROD until someone is given the blend scheduler role on the production app's Admin page. Any approved creator can give that role, so giving it is the real go.
 
 ## For you to decide
 
-- [ ] **CR4 to production?** After Tuesday's test: turn on grouped blend picks for the production app.
-- [ ] **CR5 to production?** After Tuesday's test: allow the Blend schedule to change Plex PROD, and who gets the role.
+- [x] **CR4 to production:** on since 12-14 (Emilio).
+- [ ] **CR5 in production: who gets the blend scheduler role?** The page is on since 12-14; nobody can change Plex PROD until a person has the role.
 - [ ] **The "Differs" limit.** A set's quantity more than 10% away from the others is flagged. Keep 10%?

@@ -51,8 +51,9 @@ itself when the connection returned.
 
 ## Change requests CR1-CR5 (Jennilyn's "Vox Picking App · Change requests (Dec 10)", built 2026-12-11)
 
-Production (`picking-app-prod`) has CR1-CR3 since 12-11 (build b85ce16); CR4 and CR5 are on the test app only, for
-the team's Tuesday 12-15 test. The team's version, with the Monday / Tuesday test scripts, is on the hub page tabs
+Production (`picking-app-prod`) has CR1-CR3 since 12-11 (build b85ce16), and CR4 and CR5 since the next deploy after
+12-14 (Emilio decided 12-14 to turn both on before the team's Tuesday 12-15 test). CR5 writes to Plex PROD only for
+someone with the `blend_scheduler` role on the production app's Admin page; nobody has it yet. The team's version, with the Monday / Tuesday test scripts, is on the hub page tabs
 "Change requests (Dec 10)" and "Blend picks" (`docs/picking_audit_site/tabs/05_*`, `14_*`).
 
 | CR | What | Where in code | Switch | Prod |
@@ -60,8 +61,8 @@ the team's Tuesday 12-15 test. The team's version, with the Monday / Tuesday tes
 | CR1 | Job set lines combined per (part, unit), need summed, `jobs` + `breakdown` per line; a line whose part another job of the set makes is dropped (the blend job's lines; weighing job = revision starting "Weigh") | `tracker.set_lines`, `breakdown`, `is_weighing` | `PICK_JOBSET` (on in both) | on |
 | CR2 | Location names starting PW never a source; PW = Blending destinations | rules `exclude_prefixes`, `area_destination_prefixes` (Admin) | none | on |
 | CR3 | Selected containers snapshotted (`plan_snap` / `snap`) at plan and tick; coverage from the snapshot; a live read never unticks; Delivered / warning; Drop off events, auto-close | `selection_state`, `item_context`, route `.../dropoff` | none | on |
-| CR4 | Grouped blend pick `/new/blend`: sets of one blend, Differs check (`compare_sets`, 10% of median), one line per raw material, up to 4 groups = picks with `group_id`; cancel cancels the group | `blend_sets`, `blend_parts`, `create_pick` | `PICK_BLEND_PICKS` (test on, prod off) | hidden |
-| CR5 | Blend schedule `/schedule`: role `blend_scheduler` (Admin), preview, apply = `PUT /scheduling/v1/jobs/{id}/operations` `[{jobOperationId, workcenterId}]`, read-back verify, run log `_sched_*` events, Retry failed | `schedule_plan`, `_apply_one`, `fold_schedule` | `PICK_PLEX_WRITES` (test on, prod off) | off |
+| CR4 | Grouped blend pick `/new/blend`: sets of one blend, Differs check (`compare_sets`, 10% of median), one line per raw material, up to 4 groups = picks with `group_id`; cancel cancels the group | `blend_sets`, `blend_parts`, `create_pick` | `PICK_BLEND_PICKS` (on in both since 12-14) | on |
+| CR5 | Blend schedule `/schedule`: role `blend_scheduler` (Admin), preview, apply = `PUT /scheduling/v1/jobs/{id}/operations` `[{jobOperationId, workcenterId}]`, read-back verify, run log `_sched_*` events, Retry failed | `schedule_plan`, `_apply_one`, `fold_schedule` | `PICK_PLEX_WRITES` (on in both since 12-14) | on, no scheduler yet |
 
 - **Plex API facts (TEST, 12-11):** `PATCH`/`PUT` on one operation = 405; the collection PUT with only
   `jobOperationId` + `workcenterId` returns 201 and changes only the workcenter. Plex accepts a workcenter not approved
@@ -72,8 +73,10 @@ the team's Tuesday 12-15 test. The team's version, with the Monday / Tuesday tes
   read-only (set 551: 6 open jobs, 6 materials; PW only under Blending destinations); `/new/blend` 404 in prod.
 - **Why CR3 went to production on 12-11:** prod job 2121 (pick a353150c2e36) could not be closed after
   S036508 / S036448 / S036464 were moved to Labeling 4 before Done ("0 selected", Done disabled); the pick was cancelled.
-- **Turning on CR4 / CR5 in production** (after her go): `PICK_BLEND_PICKS=1` / `PICK_PLEX_WRITES=1` on
-  `picking-app-prod`, plus blend schedulers on its Admin page. CR5 would be the app's first write to Plex PROD.
+- **CR4 / CR5 in production (12-14, Emilio: both now):** the code defaults of `PICK_BLEND_PICKS` / `PICK_PLEX_WRITES`
+  are on for both apps; `=0` on a service turns one off. CR5's first write to Plex PROD happens only when someone is
+  given the blend scheduler role on `picking-app-prod`'s Admin page and applies a schedule. Any approved creator can give
+  that role (7 in production on 12-14), so agree with Jennilyn who gets it.
 
 ## Picks by job set (since 2026-12-07; production since 2026-12-11)
 

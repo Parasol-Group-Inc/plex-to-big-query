@@ -56,7 +56,7 @@ On Plex TEST on 12-11, set 1054 (11 jobs) was moved to Pre-Weigh 1 / Blending 2 
 | Switch | Test app | Production app |
 |---|---|---|
 | `PICK_JOBSET` (CR1 job set picks) | on | on |
-| `PICK_BLEND_PICKS` (CR4) | on | off |
-| `PICK_PLEX_WRITES` (CR5 writes) | on | off |
+| `PICK_BLEND_PICKS` (CR4) | on | on (since 12-14) |
+| `PICK_PLEX_WRITES` (CR5 writes) | on | on (since 12-14; writes only for someone with the blend scheduler role, nobody yet) |
 
 CR2's PW lists are rules on the Admin page (`exclude_prefixes`, `area_destination_prefixes`), not switches. CR3 has no switch.

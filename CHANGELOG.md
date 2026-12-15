@@ -30,6 +30,18 @@ don't need an entry.
   for Conperio and the going-live steps: `docs/AO_INGEST.md`. It is deployed only after Conperio confirms
   (Niklas offered "calling a web endpoint", 12-14). Ask first whether A&O can write statuses into Plex instead.
 
+## 2026-12-15 - Hooks: a commit check keeps other companies' people and systems out (scope check)
+
+### Added
+- **`scripts/scope_check.py` + `.scope.json`, pre-commit check 7.** Jennilyn's 12-15 answers to the PCS costing decisions
+  found Vox material in the PCS project: the 12-01 "PCS Sync" meeting was PCS software until 37:37 and the Vox picking app
+  after it, and the PCS docs had filed the picking half as PCS requirements and named Diego (Vox) as a PCS owner. The same
+  check now runs in every company repo on this Mac, each with its own `.scope.json`; the roster of who works where is
+  `~/.claude/company-roster.md`. Here it blocks PCS, QSM, Ship Central and SC Logistics staff, products and systems
+  (Kaya and other brands are Vox customers and pass). Deliberate mentions carry `[other company]`; the hub, CHANGELOG,
+  meeting transcripts and mapping files are allowed. Override: `SCOPE_OVERRIDE="<why>"`. CLAUDE.md "Scope" section;
+  `meetings-reference/dec-1/picking/README.md` says which minutes belong to which company.
+
 ## 2026-12-14 - Data Hub: "Refresh monthly" button for the QuickBooks monthly tables
 
 ### Added

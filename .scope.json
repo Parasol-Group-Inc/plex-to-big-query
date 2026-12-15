@@ -1,0 +1,77 @@
+{
+  "company": "Vox Nutrition (Plex ERP, Monday, the picking app, Label Design, MSL, scorecards)",
+  "roster": "~/.claude/company-roster.md",
+  "allow_marker": "[other company]",
+  "allow_paths": [
+    "CLAUDE.md",
+    "CHANGELOG.md",
+    "docs/hub/*",
+    "scripts/hub/*",
+    "meetings-reference/*",
+    "mapping/*",
+    "*.mp4",
+    "*.mp3",
+    "*.png",
+    "*.jpg",
+    "*.pdf",
+    "*.xlsx",
+    "*.csv",
+    "custom_views/*",
+    "tests/*qbo*",
+    "tests/js/qbo*"
+  ],
+  "foreign_terms": [
+    {
+      "term": "PCS",
+      "case_sensitive": true,
+      "belongs_to": "PCS (Premium Container Supply)"
+    },
+    {
+      "term": "Premium Container",
+      "belongs_to": "PCS"
+    },
+    {
+      "pattern": "\\bBio[- ]?Bottles?\\b",
+      "label": "BioBottle",
+      "belongs_to": "PCS"
+    },
+    {
+      "term": "PlasticIQ",
+      "belongs_to": "PCS"
+    },
+    {
+      "term": "costing calculator",
+      "belongs_to": "PCS"
+    },
+    {
+      "term": "Jania",
+      "belongs_to": "PCS"
+    },
+    {
+      "term": "Hania",
+      "belongs_to": "PCS"
+    },
+    {
+      "term": "Tanya",
+      "belongs_to": "PCS"
+    },
+    {
+      "term": "Raitani",
+      "belongs_to": "PCS"
+    },
+    {
+      "term": "QSM",
+      "case_sensitive": true,
+      "belongs_to": "QSM"
+    },
+    {
+      "term": "Ship Central",
+      "belongs_to": "Ship Central"
+    },
+    {
+      "term": "SC Logistics",
+      "belongs_to": "SC Logistics"
+    }
+  ],
+  "note": "Kaya Naturals and other brands are Vox customers in Plex (Label Design, sales), so customer names are fine; the terms below are other companies' own staff, products and systems."
+}

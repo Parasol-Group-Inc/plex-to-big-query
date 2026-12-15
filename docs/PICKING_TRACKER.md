@@ -141,7 +141,7 @@ month at idle prices) or a working keep-warm ping (blocked by IAP, open item 3).
 2. **Her wireframe**, "Vox Picking App Wireframe" (claude.ai design canvas, 5 screens): layout and flow, not
    final styling.
 3. **The 12-01 meeting, second half** (`meetings-reference/dec-1/picking/`, from 37:37; the first half is
-   PCS software).
+   PCS software [other company]).
    - The creators are Diego and Allan, who type the job number; no link to their scheduling tools.
    - Pickers tap their name on a tablet. Pallets are collapsed, because listing every container was "way
      too much scrolling".

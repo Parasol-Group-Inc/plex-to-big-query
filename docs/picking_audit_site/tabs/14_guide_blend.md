@@ -24,7 +24,7 @@ Create pick → Job set → set number.
 3. Identical materials (same part and unit) become one line. Their needs are added together, and the line lists its jobs: "Jobs 901, 902 · 40 each", or "Blend job sets 800, 801 · 5 kgs each".
 4. Suggestions, rules and short lines work as for one job ([Rules](#rules)). Recently picked shows every job a line covered.
 
-## Grouped blend pick (CR4, test app)
+## Grouped blend pick (CR4, both apps since 12-15)
 
 For several blends of the same product picked together. Use **+ Blend pick**.
 
@@ -35,7 +35,7 @@ For several blends of the same product picked together. Use **+ Blend pick**.
 5. **Groups.** Each material can go in group 1-4, and each group gets a picker. Saving makes one pick per group, named "· group k of n". The creator chooses one of the PW locations as the destination.
 6. **Cancel.** Cancelling any pick of the group cancels them all. Each pick shows its sibling picks.
 
-## Blend schedule (CR5, test app; writes to Plex)
+## Blend schedule (CR5, both apps since 12-15; writes to Plex)
 
 The only page in the app that changes Plex. It sets the workcenter of operations; nothing else is touched.
 
@@ -56,7 +56,7 @@ On Plex TEST on 12-11, set 1054 (11 jobs) was moved to Pre-Weigh 1 / Blending 2 
 | Switch | Test app | Production app |
 |---|---|---|
 | `PICK_JOBSET` (CR1 job set picks) | on | on |
-| `PICK_BLEND_PICKS` (CR4) | on | on (since 12-14) |
-| `PICK_PLEX_WRITES` (CR5 writes) | on | on (since 12-14; writes only for someone with the blend scheduler role, nobody yet) |
+| `PICK_BLEND_PICKS` (CR4) | on | on (since 12-15) |
+| `PICK_PLEX_WRITES` (CR5 writes) | on | on (since 12-15; writes only for someone with the blend scheduler role: Diego) |
 
 CR2's PW lists are rules on the Admin page (`exclude_prefixes`, `area_destination_prefixes`), not switches. CR3 has no switch.

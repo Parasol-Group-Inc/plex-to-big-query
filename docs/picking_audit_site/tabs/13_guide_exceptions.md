@@ -11,7 +11,7 @@ What the app does when a pick does not go the plain way. Each row comes from you
 | The job already has an open pick | Warns, still lets you create one; its containers are excluded from the new suggestion ✓ |
 | No destination chosen | Not saved ✓ |
 | A job set instead of a job (both apps since 12-11) | One pick for all the set's open jobs; closed jobs are left out and counted. Identical materials are one line with the needs added and the jobs listed; the blend job's lines are left out when its weighing jobs make them (CR1) |
-| Several blends of one product (test app, CR4) | + Blend pick: one line per raw material over the chosen job sets; sets that differ are flagged and left unticked; up to 4 groups, one pick each ([Blend picks](#blend)) |
+| Several blends of one product (CR4, both apps since 12-15) | + Blend pick: one line per raw material over the chosen job sets; sets that differ are flagged and left unticked; up to 4 groups, one pick each ([Blend picks](#blend)) |
 | Stock sits in a PW location | Never suggested or listed to tick: it is already picked for a blend (CR2) |
 | Every material left off, or the job has no BOM | Not saved: "Nothing to pick" |
 | Not enough eligible stock | The line shows Short and Create pick stays off until the creator chooses **Pick partial** (kept as approved short, in their name) or **Leave off** |

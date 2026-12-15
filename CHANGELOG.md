@@ -14,6 +14,18 @@ infrastructure, or a deployed report gets a matching entry here, added in
 the same commit. Pure doc-typo fixes and this file's own housekeeping
 don't need an entry.
 
+## 2026-12-14 - Picking app: CR4 and CR5 on in production; Drop off button no longer wraps
+
+### Changed
+- **CR4 grouped blend picks and CR5 Blend schedule are on in the production app** (Emilio, 12-14: "both now", ahead of
+  the team's Tuesday test). `PICK_BLEND_PICKS` and `PICK_PLEX_WRITES` now default on in both apps (`=0` turns one off).
+  CR5 writes to Plex PROD only for someone with the `blend_scheduler` role on `picking-app-prod`'s Admin page, and nobody
+  has it yet. Ships with `PLEX_ENV_FOR_APP=both ./deploy/picking_tracker/deploy.sh`.
+
+### Fixed
+- **The tablet's Drop off button (CR3) wrapped one letter per line** (owner's course recording, 1280 px, live in
+  production): it shared a fixed 44 px column with the pallet button. The column now grows to fit its buttons.
+
 ## 2026-12-14 - Work center OEE from Plex (draft) and the A&O ingest endpoint (built, not deployed)
 
 ### Added

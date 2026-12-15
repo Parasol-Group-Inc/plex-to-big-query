@@ -7,15 +7,15 @@ page) that had to be kept in step by hand. Now everything lives in this folder, 
 build makes the page.
 
 **Live page:** https://claude.ai/artifact/CXF6aCCJk1SvDgwxSPzi3Z (private; share it from its Share
-menu). Each tab has its own link, e.g. `#questions`, `#findings`, `#videos`, `#flagged`, `#guide`,
-`#rules`, `#exceptions`; `#creator`, `#tablet`, `#guards` open the Videos tab on that recording.
+menu). Each tab has its own link, e.g. `#questions`, `#findings`, `#videos`, `#flagged`, `#changes`, `#guide`,
+`#rules`, `#exceptions`, `#blend`; `#creator`, `#tablet`, `#guards` open the Videos tab on that recording.
 
 ## What is where
 
 | File | Holds |
 |---|---|
-| `tabs/01_questions.md` … `04_flagged_items.md` | The meeting tabs (pills on the left) |
-| `tabs/11_guide_what_it_is.md` … `13_guide_exceptions.md` | The knowledge base (pills on the right) |
+| `tabs/01_questions.md` … `05_change_requests.md` | The meeting tabs (pills on the left) |
+| `tabs/11_guide_what_it_is.md` … `14_guide_blend.md` | The knowledge base (pills on the right) |
 | `videos.json` | Each recording: id, file, title, the steps listed beside the player |
 | `videos/*.mp4` | The recordings (from the 12-03 GIFs, 8 frames a second) |
 | `template.html` | Layout, styles, the player and the tab script |

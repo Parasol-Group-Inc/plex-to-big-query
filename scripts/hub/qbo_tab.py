@@ -34,6 +34,9 @@ from datetime import datetime, timezone
 
 from google.cloud import bigquery
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import qbo_refresh  # noqa: E402  2026-12-14: Refresh monthly tables buttons (artifact mcp capability)
+
 START, END = "<!--qbo-tab-start-->", "<!--qbo-tab-end-->"
 HEALTH_ASOF = "2026-12-11"
 BQ_PROJECT = "parasoldatalake"
@@ -971,19 +974,20 @@ def render_tab(data: dict) -> str:
                 'and a <b>Get it from BigQuery</b> drawer.')
         boards.append((key, f'{c["short"]} scorecard',
                        f'<div class="ref"><div class="block"><p class="lede">{lede}</p>{legend}{client_board(key, data[key])}</div></div>'))
-    views = [("health", "Health", health_view(data["fleet"]))] + boards + [
+    views = [("health", "Health", health_view(data["fleet"])),
+             ("refresh", "Refresh monthly", qbo_refresh.view())] + boards + [
         ("ref", "Project reference", reference_view()),
         ("atlas", "Pipeline atlas", atlas_view()),
     ]
     seg = "".join(f'<button data-qv="{k}" aria-pressed="false">{esc(l)}</button>' for k, l, _ in views)
     body = "".join(f'<div class="qv" data-qv="{k}" hidden>{h}</div>' for k, _, h in views)
     sheets_json = json.dumps(sheets(data), default=str).replace("</", "<\\/")
-    return (f'{START}<style>{CSS}</style>'
+    return (f'{START}<style>{CSS}{qbo_refresh.CSS}</style>'
             f'<section id="s-qbo" data-tab="qbo" hidden>'
             f'<div class="vb-tools" style="margin-bottom:16px"><div class="seg" id="qbo-seg">{seg}</div></div>'
             f'{body}</section>'
             f'<script type="application/json" id="qbo-sheets">{sheets_json}</script>'
-            f'<script>{JS}</script>{END}')
+            f'<script>{JS}</script><script>{qbo_refresh.js()}</script>{END}')
 
 
 def inject(page: str, tab: str) -> str:

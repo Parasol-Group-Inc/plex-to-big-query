@@ -10,7 +10,9 @@ What the app does when a pick does not go the plain way. Each row comes from you
 | The job is Completed, Cancelled or Closed | Refuses: "closed jobs cannot be picked" ✓ |
 | The job already has an open pick | Warns, still lets you create one; its containers are excluded from the new suggestion ✓ |
 | No destination chosen | Not saved ✓ |
-| A job set instead of a job (test app only, 12-07) | One pick for all the set's open jobs, a line per material with its job number; closed jobs are left out and counted; one container is never suggested on two lines |
+| A job set instead of a job (both apps since 12-11) | One pick for all the set's open jobs; closed jobs are left out and counted. Identical materials are one line with the needs added and the jobs listed; the blend job's lines are left out when its weighing jobs make them (CR1) |
+| Several blends of one product (test app, CR4) | + Blend pick: one line per raw material over the chosen job sets; sets that differ are flagged and left unticked; up to 4 groups, one pick each ([Blend picks](#blend)) |
+| Stock sits in a PW location | Never suggested or listed to tick: it is already picked for a blend (CR2) |
 | Every material left off, or the job has no BOM | Not saved: "Nothing to pick" |
 | Not enough eligible stock | The line shows Short and Create pick stays off until the creator chooses **Pick partial** (kept as approved short, in their name) or **Leave off** |
 | More than needed (containers are never split) | "Covered · N over goes to the line" |
@@ -34,7 +36,8 @@ What the app does when a pick does not go the plain way. Each row comes from you
 | Only part of a pallet is needed | Open the pallet and tick some cartons: "take 1 of 4 ctn" ✓ |
 | The picker takes less than needed | "N still needed"; Done stays grey unless the creator approved short ✓ |
 | Approved short with nothing in stock | Done works with nothing ticked |
-| A ticked container moved or disappeared in Plex | Refresh flags it and ticks a replacement |
+| A ticked container was moved before Done | Stays selected and counted (CR3, 12-11). At the destination it shows Delivered; elsewhere, gone or with a new quantity it shows "Still counted. Check it if this looks wrong" and Done still works. Nothing is unticked or replaced by the app. Before 12-11 such a pick could not be closed (prod job 2121) |
+| The picker presses Drop off | Recorded at once; when every selected container is dropped off or delivered and the need is covered (or approved short), the material closes by itself |
 | A serial that is not a container of this material, or is on another pick | Refused (fixed 12-02) |
 | Container not where Plex says, wrong quantity, damaged | Report a problem; it shows in red on the board ✓. Since 12-07 the picker's own line shows it too |
 | The tablet is left idle 5 minutes | Back to Who's picking |
@@ -57,6 +60,8 @@ What the app does when a pick does not go the plain way. Each row comes from you
 
 | Situation | What the app does |
 |---|---|
+| One pick of a grouped blend is cancelled | The whole group is cancelled (CR4) |
+| A Blend schedule change does not show in Plex | Counted as failed, with Plex's answer; Retry failed sends it again. Only a read-back from Plex counts as changed (CR5) |
 | A pick is cancelled | Its containers are free for other picks at once ✓. Nothing on it can be ticked or marked done any more, and the tablet no longer shows it (fixed 12-03). Recently picked keeps its lines marked "pick cancelled" (12-07) |
 | Undo cancel, or put a line back on | Allowed only if no other open pick took its containers since; otherwise refused, naming that pick ✓ |
 | Where is the material now? | "Where are they now in Plex?" shows each container's live location ✓ |

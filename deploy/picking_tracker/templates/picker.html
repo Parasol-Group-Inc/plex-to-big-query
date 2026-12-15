@@ -4,11 +4,11 @@
 /* 12-07 (Diego, iPad): fixed column widths clipped the quantity and the pallet button on wide screens and hid lot / best by
    on narrow ones. Now a grid sized to the card: one line when it fits, two lines when it does not; nothing hidden or cut. */
 .units{container-type:inline-size}
-.urow{display:grid;grid-template-columns:44px minmax(0,1.4fr) minmax(0,1fr) minmax(0,1.1fr) minmax(0,.9fr) auto 44px;
+.urow{display:grid;grid-template-columns:44px minmax(0,1.4fr) minmax(0,1fr) minmax(0,1.1fr) minmax(0,.9fr) auto minmax(44px,auto);
   align-items:center;column-gap:12px;padding:6px 16px 6px 8px;min-height:56px;cursor:pointer}
 .urow>*{min-width:0;overflow-wrap:anywhere}.urow .meta{display:contents}.urow .qty{text-align:right;white-space:nowrap}
 .urow.head{min-height:0;padding-top:8px;padding-bottom:8px;background:var(--head);color:var(--soft);font-size:13px;font-weight:600}
-{% set narrow %}.urow{grid-template-columns:44px minmax(0,1fr) auto 44px;grid-template-areas:"chk id qty btn" "chk meta meta btn";row-gap:2px}
+{% set narrow %}.urow{grid-template-columns:44px minmax(0,1fr) auto minmax(44px,auto);grid-template-areas:"chk id qty btn" "chk meta meta btn";row-gap:2px}
   .urow>.chk{grid-area:chk}.urow>.c1{grid-area:id}.urow>.qty{grid-area:qty}.urow>.btnc{grid-area:btn}
   .urow .meta{grid-area:meta;display:flex;flex-wrap:wrap;gap:2px 14px;font-size:14px}
   .urow .meta>*{font-weight:500}.urow .c3::before{content:"Lot "}.urow .c4::before{content:"Best by "}
@@ -24,7 +24,9 @@
 .tab.on{border-color:var(--accent);background:var(--accent-bg);color:var(--accent-ink);font-weight:600}.tab.done{border-color:#9CCFB0;background:var(--ok-bg);color:var(--ok-ink)}.tab.short{border-color:#F0C28A;background:var(--warn-bg);color:var(--warn-ink)}
 .flag{font-size:12px;color:var(--warn-ink);font-weight:600}.repl{font-size:12px;color:var(--accent-ink);font-weight:600}
 .dlv{display:inline-block;font-size:12px;font-weight:700;color:var(--ok-ink);background:var(--ok-bg);border-radius:10px;padding:1px 8px}
-.dropbtn{min-height:44px;padding:0 12px;font-size:14px}
+.dropbtn{min-height:44px;padding:0 12px;font-size:14px;white-space:nowrap}
+/* 12-14: the Drop off button (CR3) sat in a 44 px column and wrapped one letter per line (owner's course, 1280 px) */
+.urow>.btnc{display:flex;align-items:center;justify-content:flex-end;overflow-wrap:normal}
 dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);padding:20px;max-width:440px;width:92vw}dialog::backdrop{background:rgba(0,0,0,.4)}
 {% endblock %}
 {% block header %}

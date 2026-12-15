@@ -58,11 +58,11 @@ LIVE_TTL = int(os.environ.get("PICK_LIVE_TTL", "60"))          # containers: "un
 # Job-set picks (12-07, Jennilyn: the team asked to pick Blending / Pre-Weigh by job set instead of by job). Since 12-10
 # (CR1) one line per material, need summed over the set's jobs, each line keeping the jobs it covers; on in production too.
 JOBSET_PICKS = os.environ.get("PICK_JOBSET", "1") == "1"
-# CR5 (12-10): the blend schedule page writes job workcenters to Plex. On by default against Plex TEST only; production
-# needs PICK_PLEX_WRITES=1 after Jennilyn signs it off.
-PLEX_WRITES = os.environ.get("PICK_PLEX_WRITES", "1" if ENV == "test" else "0") == "1"
-# CR4 grouped blend picks: test app first (Tuesday 12-15); production gets it with PICK_BLEND_PICKS=1 once tried.
-BLEND_PICKS = JOBSET_PICKS and os.environ.get("PICK_BLEND_PICKS", "1" if ENV == "test" else "0") == "1"
+# CR5 (12-10): the blend schedule page writes job workcenters to Plex. On in both apps since 12-14 (Emilio); in
+# production nothing is written until someone has the blend_scheduler role on /admin. PICK_PLEX_WRITES=0 turns it off.
+PLEX_WRITES = os.environ.get("PICK_PLEX_WRITES", "1") == "1"
+# CR4 grouped blend picks: on in both apps since 12-14 (Emilio). PICK_BLEND_PICKS=0 hides it again.
+BLEND_PICKS = JOBSET_PICKS and os.environ.get("PICK_BLEND_PICKS", "1") == "1"
 SCHED_BATCH = int(os.environ.get("PICK_SCHED_BATCH", "10"))       # updates per browser call (no request runs long)
 SCHED_PARALLEL = int(os.environ.get("PICK_SCHED_PARALLEL", "4"))  # at most this many Plex writes at once
 BLEND_WINDOW_DAYS = int(os.environ.get("PICK_BLEND_WINDOW_DAYS", "14"))

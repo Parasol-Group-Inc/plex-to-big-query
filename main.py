@@ -17,7 +17,7 @@ import yaml
 from google.api_core import exceptions as gcp_exceptions
 from google.cloud import bigquery, secretmanager, storage
 
-from email_utils import send_digest, send_report
+from email_utils import send_digest, send_report, send_screens_alert, send_stale_alert
 
 # ── Logging ───────────────────────────────────────────────────────────────────
 logging.basicConfig(
@@ -188,6 +188,17 @@ def get_secret(secret_name: str) -> str:
     return response.payload.data.decode("UTF-8")
 
 
+def local_odbc_env() -> tuple[str, str]:
+    """(user, token) from the environment for local runs (.env via docker compose / --env-file).
+    Prefers the company user gcp.odbc.vox (PLEX_GCP_ODBC_USER + PLEX_GCP_ODBC_USER_TOKEN, since
+    2026-11-18) and only as a pair, so a user is never sent with another user's token; falls back
+    to PLEX_ODBC_USER + PLEX_ACCESS_TOKEN. Cloud Run sets neither GCP name: there the user comes
+    from Terraform and the token from Secret Manager. docs/PLEX_CREDENTIALS.md"""
+    if os.environ.get("PLEX_GCP_ODBC_USER") and os.environ.get("PLEX_GCP_ODBC_USER_TOKEN"):
+        return os.environ["PLEX_GCP_ODBC_USER"], os.environ["PLEX_GCP_ODBC_USER_TOKEN"]
+    return os.environ.get("PLEX_ODBC_USER", ""), os.environ.get("PLEX_ACCESS_TOKEN", "")
+
+
 def get_credential(direct_env: str, secret_name: str) -> str:
     """Return a direct env var value if set, otherwise fetch from Secret Manager."""
     direct = os.environ.get(direct_env)
@@ -229,6 +240,29 @@ def load_report_config(config_path: str) -> dict:
 # Rows per Plex call for an extraction that sets `page_key` (see query_plex_paged).
 DEFAULT_PAGE_SIZE = int(os.environ.get("DEFAULT_PAGE_SIZE", "25000"))
 
+# Guarded paged reads (2026-11-05, D28). From 2026-11-02 Plex prod answered
+# some reads never, on small views as often as big ones (Sales_v_PO, ~500 rows,
+# hung 18 times), and a hung read ran until Cloud Run killed the task with no
+# outcome written. Every query a paged extraction sends (the count, each page,
+# the single pull of a view that fits one page) now:
+#   - asks the driver to stop after PLEX_QUERY_TIMEOUT_SECONDS
+#     (SQL_ATTR_QUERY_TIMEOUT via pyodbc's conn.timeout), and is abandoned on a
+#     wall clock PLEX_QUERY_GRACE_SECONDS later whether the driver honours it
+#     or not. A healthy 25,000-row page takes 1-2 s (part-lot, 2026-10-30);
+#   - on a hang, a reset session (08xxx) or a driver timeout (HYTxx), reconnects
+#     and sends the SAME page again, up to PLEX_PAGE_ATTEMPTS times,
+#     PLEX_PAGE_BACKOFF_SECONDS apart (doubling). Rows already fetched are kept,
+#     so the pull resumes from the last key instead of starting over;
+#   - after PLEX_MAX_HUNG_QUERIES hangs in one run, sends nothing more on the
+#     guarded path: the remaining paged extractions fail at once, and the run
+#     ends partial with its outcome written instead of being killed.
+# Unpaged extractions (no page_key) are unchanged.
+PLEX_QUERY_TIMEOUT_SECONDS = int(os.environ.get("PLEX_QUERY_TIMEOUT_SECONDS", "120"))
+PLEX_QUERY_GRACE_SECONDS   = int(os.environ.get("PLEX_QUERY_GRACE_SECONDS", "30"))
+PLEX_PAGE_ATTEMPTS         = int(os.environ.get("PLEX_PAGE_ATTEMPTS", "3"))
+PLEX_PAGE_BACKOFF_SECONDS  = int(os.environ.get("PLEX_PAGE_BACKOFF_SECONDS", "10"))
+PLEX_MAX_HUNG_QUERIES      = int(os.environ.get("PLEX_MAX_HUNG_QUERIES", "4"))
+
 # Plex view / column names: letters, digits, underscores only.
 _PLEX_IDENTIFIER_RE = re.compile(r"^[A-Za-z0-9_]+$")
 
@@ -268,8 +302,8 @@ def validate_extraction(extraction: dict) -> str:
             return f"a paged extraction's filter must start with WHERE (it is combined with the page condition): {filt}"
         if re.search(r"(?i)\b(ORDER|GROUP)\s+BY\b", filt):
             return f"a paged extraction's filter may not contain ORDER BY / GROUP BY (paging adds its own): {filt}"
-        if date_col:
-            return f"'{view}' sets both page_key and date_col; paging orders by page_key, so drop date_col"
+        # date_col may stay (2026-11-05): a paged pull orders by page_key, so
+        # date_col then only sets the max_modified_at watermark in sync_metadata.
     return ""
 
 
@@ -552,6 +586,28 @@ def run_probe(conn, config: dict) -> tuple:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:32], snapshot
 
 
+# 2026-11-12 (Emilio: big tables should not re-extract when they did not change). With an
+# auto probe, a probe run that finds changes now re-extracts ONLY the tables whose probe value
+# changed and keeps the rest as they are in BigQuery; the views are rebuilt as before. Measured
+# 11-12: part_routing re-extracted all 18 tables 28 times in a week (~8.5 min each) while its
+# big tables changed ~0.1% a day, because one small table (Part_v_Part) changes daily. Full
+# runs (04:xx weekdays), a changed config, a first run and a run after a failed/partial one
+# still extract everything, so anything a probe column cannot see is refreshed daily (Monday
+# 04:xx after a weekend). PROBE_PER_TABLE=0 turns it off.
+PROBE_PER_TABLE = os.environ.get("PROBE_PER_TABLE", "1") != "0"
+
+
+def tables_to_extract(kind: str, may_skip: bool, previous_snapshot: Optional[dict],
+                      changed: list) -> Optional[set]:
+    """The bq_tables a probe run must re-extract, or None for all of them. Pure."""
+    if not PROBE_PER_TABLE or kind != "auto" or not may_skip or not previous_snapshot:
+        return None
+    if _CONFIG_SNAPSHOT_KEY in changed:
+        return None
+    tables = {c for c in changed if c != _CONFIG_SNAPSHOT_KEY}
+    return tables or None
+
+
 def changed_sources(previous: Optional[dict], current: dict) -> list:
     """Names whose probe value differs from the last clean run, sorted.
     No previous snapshot (first run, or a row from before snapshots existed)
@@ -618,6 +674,107 @@ def last_applied_probe(bq: bigquery.Client, report_name: str) -> tuple:
         except ValueError:
             snapshot = None
     return rows[0].fingerprint, snapshot
+
+
+# "No new data" (2026-11-05). During the 11-04 outage Plex's ODBC sometimes
+# answered, but with a copy frozen at 11-04 ~18:56 MT; those runs emailed a plain
+# SUCCESS that read as "Plex is back". A run whose probe saw exactly the data of
+# earlier probes now says since when, and while Plex has been failing to connect
+# it is flagged NO NEW DATA in the email and the digest. Never fatal. Status
+# stays `success`: the breaker and the dispatcher read it, and a connect that
+# worked IS healthy evidence for them.
+NO_NEW_DATA_PREFIX  = "No new data"
+OUTAGE_NOTE_HOURS   = int(os.environ.get("OUTAGE_NOTE_HOURS", "6"))
+OUTAGE_NOTE_MIN_FAILURES = 2   # the breaker's own threshold
+
+
+def _data_parts(snapshot: Optional[dict]) -> dict:
+    """A probe snapshot without its config entry: only what Plex returned."""
+    return {k: v for k, v in (snapshot or {}).items() if k != _CONFIG_SNAPSHOT_KEY}
+
+
+def data_unchanged_since(bq: bigquery.Client, report_name: str,
+                         snapshot: dict) -> Optional[datetime]:
+    """The earliest probe, in the unbroken run of newest probes, that saw the
+    same Plex data as this one. None when the newest earlier probe saw something
+    else (or none is on record). Probes with no snapshot (inconclusive ones) are
+    passed over; a 30-day window keeps the read small."""
+    current = _data_parts(snapshot)
+    if not current:
+        return None
+    query = f"""
+        SELECT probed_at, snapshot
+        FROM `{GCP_PROJECT}.{BQ_DATASET}.{PROBE_LOG_TABLE}`
+        WHERE report_name = @report_name AND snapshot IS NOT NULL
+          AND probed_at > TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 30 DAY)
+        ORDER BY probed_at DESC
+        LIMIT 500
+    """
+    job_config = bigquery.QueryJobConfig(
+        query_parameters=[bigquery.ScalarQueryParameter("report_name", "STRING", report_name)])
+    since = None
+    for row in bq.query(query, job_config=job_config).result():
+        try:
+            seen = _data_parts(json.loads(row.snapshot))
+        except ValueError:
+            break
+        if seen != current:
+            break
+        since = row.probed_at
+    return since
+
+
+def recent_connect_failures(bq: bigquery.Client, hours: int = OUTAGE_NOTE_HOURS) -> int:
+    """How many runs failed to connect to Plex in the last `hours`, from the
+    dispatcher's log (the breaker's evidence). 0 when this run has no access to
+    that log: test jobs, and local runs."""
+    table = OUTAGE_BREAKER_TABLE or (DISPATCH_LOG_TABLE if "." in DISPATCH_LOG_TABLE else "")
+    if not table:
+        return 0
+    query = f"""
+        SELECT COUNT(*) AS n
+        FROM `{GCP_PROJECT}.{table}`
+        WHERE finished_at > TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL @hours HOUR)
+          AND outcome = 'failed'
+          AND STARTS_WITH(IFNULL(detail, ''), 'ODBC connection failed')
+    """
+    job_config = bigquery.QueryJobConfig(
+        query_parameters=[bigquery.ScalarQueryParameter("hours", "INT64", hours)])
+    return int(list(bq.query(query, job_config=job_config).result())[0].n)
+
+
+def no_new_data_info(bq: bigquery.Client, report_name: str, snapshot: dict) -> dict:
+    """Probe-info fields for a run whose Plex data matches earlier probes:
+    {"unchanged_since": iso UTC, "unchanged_since_local": text,
+     "connect_failures": n, "no_new_data": bool, "no_new_data_note": text}.
+    Empty when the data is new or anything goes wrong."""
+    try:
+        since = data_unchanged_since(bq, report_name, snapshot)
+        if since is None:
+            return {}
+        failures = recent_connect_failures(bq)
+    except Exception:
+        log.exception("No-new-data check failed; the run email will not mention it.")
+        return {}
+    if since.tzinfo is None:
+        since = since.replace(tzinfo=timezone.utc)
+    local = since.astimezone(ZoneInfo(REPORT_TIME_ZONE))
+    when = local.strftime("%Y-%m-%d %H:%M ") + local.strftime("%Z")
+    flagged = failures >= OUTAGE_NOTE_MIN_FAILURES
+    # Careful wording: a table that rarely changes (supplier returns: unchanged
+    # since 10-19) matches earlier probes in any week. During an outage that
+    # means the run cannot show Plex is current, not that the copy is frozen.
+    note = (f"{NO_NEW_DATA_PREFIX}: Plex returned the same data as at {when}, with "
+            f"{failures} failed connect(s) in the last {OUTAGE_NOTE_HOURS} h; this run does not "
+            f"show Plex is current (it may be a frozen copy)") if flagged else ""
+    return {
+        "unchanged_since":       since.isoformat(),
+        "unchanged_since_local": when,
+        "connect_failures":      failures,
+        "connect_hours":         OUTAGE_NOTE_HOURS,
+        "no_new_data":           flagged,
+        "no_new_data_note":      note,
+    }
 
 
 def log_probe(bq: bigquery.Client, report_name: str, job_name: str,
@@ -754,6 +911,307 @@ def record_breaker_evidence(status: str, detail: str = ""):
         ])).result()
     except Exception:
         log.exception("Failed to record breaker evidence.")
+
+
+# ── "Start the live screens" alert (2026-11-09) ───────────────────────────────
+# During the 11-04 → 11-08 ODBC outage the breaker mailed once, at its start,
+# and the outage then looked like every other short one. The Plex screens
+# stopgap (docs/PLEX_SCREEN_EXTRACTION.md) was started a day later, by hand. Now
+# a prod run that fails to connect checks the dispatcher's log: when ODBC has
+# failed in EVERY one of the last SCREENS_ALERT_HOURS hours and fewer than
+# SCREENS_ALERT_MAX_UP_SHARE of the runs reached Plex, it sends one distinct
+# email saying to start the screens task. Backtest on the log (10-20 → 11-09):
+# fires 10-25 18:05 MT and 11-04 17:20 MT, never on a normal day. A flapping
+# outage counts (a canary that connects now and then does not reset it), which
+# is why this is a share and not "the breaker has been open for 6 h": on 11-06
+# the breaker closed several times a day while almost every run failed.
+# The alert is written to the dispatch log as an inert row (reason
+# 'screens-alert', outcome 'alert': no Plex evidence, no follow-up, never busy),
+# and repeats at most every SCREENS_ALERT_REPEAT_HOURS. It is skipped while the
+# screens are already loading (live_order_releases loaded in the last 2 h).
+SCREENS_ALERT_HOURS = int(os.environ.get("SCREENS_ALERT_HOURS", "6"))
+SCREENS_ALERT_MAX_UP_SHARE = float(os.environ.get("SCREENS_ALERT_MAX_UP_SHARE", "0.25"))
+SCREENS_ALERT_REPEAT_HOURS = int(os.environ.get("SCREENS_ALERT_REPEAT_HOURS", "24"))
+SCREENS_FRESH_HOURS = 2
+# The same "bad" as PlexOps.odbc_health (Terraform), minus "still open after 2 h".
+_ODBC_BAD_SQL = """(outcome IN ('held-outage', 'lost')
+      OR (outcome = 'failed'
+          AND (STARTS_WITH(IFNULL(detail, ''), 'ODBC connection failed')
+               OR STARTS_WITH(IFNULL(detail, ''), 'execution failed or was cancelled'))))"""
+_ODBC_UP = ("success", "partial", "skipped", "succeeded-unrecorded")
+
+
+def _screens_in_use(bq) -> bool:
+    """Has the hourly screens job (plex-live-screens, 2026-11-10) switched any
+    report to the screens? Until 11-10 this was "live_order_releases loaded in the
+    last 2 h"; now that the job loads the live tables only when ODBC is behind,
+    PlexOps.live_source is the honest answer. Since 2026-11-11 Label Design always
+    takes the lines ODBC lacks from the screens, but every other report still reads
+    ODBC, so Label Design never silences the ODBC alerts (11-11: it silenced the stale
+    alert while ODBC was 17 h frozen). Only a whole group on the screens does, and none
+    is since revenue stopped switching. False when it cannot tell."""
+    try:
+        return bool(list(bq.query(
+            f"SELECT LOGICAL_OR(use_live AND odbc_behind AND report_group != 'label_design') AS u "
+            f"FROM `{GCP_PROJECT}.PlexOps.live_source`").result())[0].u)
+    except Exception:
+        return False
+
+
+def screens_alert_due(events, now, hours: int = SCREENS_ALERT_HOURS,
+                      max_up_share: float = SCREENS_ALERT_MAX_UP_SHARE) -> Optional[dict]:
+    """Whether ODBC has been failing long enough to start the Plex screens.
+
+    events: (time, up) pairs from the dispatch log, up = the run reached Plex.
+    Due when, within the last `hours`, every hour (counted back from now) holds
+    at least one failure and fewer than max_up_share of the events are up.
+    Returns {"downs", "ups", "first_down"} when due, else None."""
+    window = [(t, up) for t, up in events if now - timedelta(hours=hours) < t <= now]
+    downs = [t for t, up in window if not up]
+    ups = len(window) - len(downs)
+    hours_with_failures = {int((now - t).total_seconds() // 3600) for t in downs}
+    if len(hours_with_failures) < hours or ups >= max_up_share * len(window):
+        return None
+    return {"downs": len(downs), "ups": ups, "first_down": min(downs)}
+
+
+def maybe_send_screens_alert(detail: str) -> bool:
+    """After a prod run failed to connect: send the "start the live screens"
+    email if screens_alert_due() and none went out recently. Never raises."""
+    table = OUTAGE_BREAKER_TABLE or (DISPATCH_LOG_TABLE if "." in DISPATCH_LOG_TABLE else "")
+    if (OUTPUT_MODE != "bigquery" or BQ_DATASET != "PlexProd" or not table
+            or not (detail or "").startswith("ODBC connection failed")):
+        return False
+    try:
+        bq = bigquery.Client(project=GCP_PROJECT)
+        log_ref = f"`{GCP_PROJECT}.{table}`"
+        up = bigquery.QueryJobConfig(query_parameters=[
+            bigquery.ArrayQueryParameter("up", "STRING", list(_ODBC_UP))])
+        recent = list(bq.query(f"""
+            SELECT COUNT(*) AS n FROM {log_ref}
+            WHERE reason = 'screens-alert'
+              AND dispatched_at > TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL {SCREENS_ALERT_REPEAT_HOURS} HOUR)
+        """).result())[0].n
+        if recent:
+            log.info("Live-screens alert already sent in the last %d h.", SCREENS_ALERT_REPEAT_HOURS)
+            return False
+        rows = list(bq.query(f"""
+            SELECT COALESCE(finished_at, dispatched_at) AS t, outcome IN UNNEST(@up) AS up
+            FROM {log_ref}
+            WHERE dispatched_at > TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL {SCREENS_ALERT_HOURS + 3} HOUR)
+              AND (outcome IN UNNEST(@up) OR {_ODBC_BAD_SQL})
+        """, job_config=up).result())
+        now = datetime.now(timezone.utc)
+        stats = screens_alert_due([(r.t, r.up) for r in rows], now)
+        if not stats:
+            return False
+        last_ok = list(bq.query(f"""
+            SELECT MAX(finished_at) AS t FROM {log_ref}
+            WHERE outcome IN UNNEST(@up) AND dispatched_at > TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 30 DAY)
+        """, job_config=up).result())[0].t
+        try:
+            screens_at = list(bq.query(
+                f"SELECT MAX(loaded_at) AS t FROM `{GCP_PROJECT}.PlexProd.live_order_releases`").result())[0].t
+        except Exception:
+            screens_at = None
+        if _screens_in_use(bq):
+            log.info("ODBC failing for %d h, but the screens job already switched reports to the screens; no alert.",
+                     SCREENS_ALERT_HOURS)
+            return False
+        alert = {
+            "hours": SCREENS_ALERT_HOURS, "downs": stats["downs"], "ups": stats["ups"],
+            "first_down": stats["first_down"], "last_ok": last_ok, "screens_at": screens_at,
+            "job_name": os.environ.get("CLOUD_RUN_JOB", ""), "detail": detail,
+            "execution_name": os.environ.get("CLOUD_RUN_EXECUTION", ""),
+            "gcp_project": GCP_PROJECT, "bq_dataset": BQ_DATASET,
+        }
+        sent = send_screens_alert(alert)
+        bq.query(f"""
+            INSERT INTO {log_ref}
+              (dispatch_id, job_name, mode, reason, dispatched_at, outcome, finished_at, detail)
+            VALUES (@id, @job, 'probe', 'screens-alert', CURRENT_TIMESTAMP(), 'alert', CURRENT_TIMESTAMP(), @detail)
+        """, job_config=bigquery.QueryJobConfig(query_parameters=[
+            bigquery.ScalarQueryParameter("id", "STRING", "alert-" + uuid.uuid4().hex[:12]),
+            bigquery.ScalarQueryParameter("job", "STRING", alert["job_name"]),
+            bigquery.ScalarQueryParameter("detail", "STRING",
+                f"{'sent' if sent else 'not sent (email off)'}: {stats['downs']} failed, "
+                f"{stats['ups']} reached Plex in {SCREENS_ALERT_HOURS} h"),
+        ])).result()
+        log.warning("ODBC failing for %d h: live-screens alert %s.", SCREENS_ALERT_HOURS,
+                    "sent" if sent else "recorded, email off")
+        return sent
+    except Exception:
+        log.exception("Live-screens alert check failed.")
+        return False
+
+
+# ── Stale ODBC data alert (2026-11-10) ────────────────────────────────────────
+# On 11-10 Plex's prod ODBC kept answering logins and queries, but its data
+# stopped at ~08:10 MT and caught up at ~12:50 MT. Every run "succeeded"; the
+# Label Design probe saw no change for 4.5 h, so order 675 (Pending Fulfillment
+# at 09:35) reached Monday only after a hand run at 12:58. The breaker and the
+# screens alert above only see FAILED connects, so nothing noticed. Now every
+# prod run asks Plex for the newest order update, production record and shipper
+# (three tiny reads, filtered to the last 4 days) and logs how far behind the
+# newest of them is. On a weekday between 09:00 and 17:00 MT, a lag of
+# STALE_ALERT_MINUTES or more sends one "Plex ODBC data is stale" email a day
+# (reason 'stale-alert' rows in the dispatch log). Backtest 10-20 → 11-10: the
+# longest weekday gap between 08:00 and 17:00 in the real data is 48 min, so
+# 120 min never fires on a normal working day (a holiday can, once). Fails open:
+# any error here is logged and the run carries on.
+# 2026-11-11: raised to 360. Plex's ODBC is a copy refreshed about every 4 h (seen
+# at ~09:00, 13:00, 17:00 MT, each time to data ~1 h old; Plex's champion told
+# Jennilyn ODBC runs up to 4 h behind), so a normal lag reaches ~5 h before each
+# refresh. 6 h means a refresh was missed. docs/ODBC_VS_SCREENS.md.
+STALE_ALERT_MINUTES = int(os.environ.get("STALE_ALERT_MINUTES", "360"))
+STALE_CHECK_HOURS = (9, 17)              # MT, weekdays, [start, end)
+PLEX_TIME_ZONE = ZoneInfo("America/Denver")   # Plex returns naive MT datetimes
+_FRESHNESS_SQL = (
+    ("order update", "SELECT MAX(t.Update_Date) FROM Sales_v_PO AS t WHERE t.Update_Date >= '{since}'"),
+    ("production record", "SELECT MAX(t.Record_Date) FROM Part_v_Production AS t WHERE t.Record_Date >= '{since}'"),
+    ("shipper", "SELECT MAX(t.Add_Date) FROM Sales_v_Shipper AS t WHERE t.Add_Date >= '{since}'"),
+)
+
+
+def odbc_data_lag(newest: dict, now_local: datetime) -> Optional[float]:
+    """Minutes between now (naive MT) and the newest of the values, or None
+    when there is none. Values more than 10 min in the future (a hand-typed
+    date) are ignored."""
+    vals = [v for v in newest.values()
+            if isinstance(v, datetime) and v <= now_local + timedelta(minutes=10)]
+    if not vals:
+        return None
+    return round((now_local - max(vals)).total_seconds() / 60, 1)
+
+
+def stale_alert_due(lag_min: Optional[float], now_local: datetime,
+                    threshold: int = STALE_ALERT_MINUTES) -> bool:
+    """Weekday, 09:00-17:00 MT, and nothing newer than `threshold` minutes
+    (no value at all in 4 days counts as stale)."""
+    start, end = STALE_CHECK_HOURS
+    if now_local.weekday() >= 5 or not (start <= now_local.hour < end):
+        return False
+    return lag_min is None or lag_min >= threshold
+
+
+def plex_lag_or_age(odbc_newest_order, age_min: Optional[float], now_local: datetime):
+    """(minutes, how): how long the oldest Plex order change ODBC lacks has waited (Plex's
+    REST API vs ODBC's newest order update, read now). Falls back to the newest-change age
+    when the API cannot be read. Never raises."""
+    try:
+        import plex_api_lag
+        changes = plex_api_lag.plex_order_changes(timeout=20)
+        as_of = now_local.replace(tzinfo=PLEX_TIME_ZONE).astimezone(timezone.utc)
+        lag, n, oldest = plex_api_lag.odbc_plex_lag(changes, plex_api_lag.mt_to_utc(odbc_newest_order), as_of)
+        if lag is None:
+            return age_min, "no ODBC order update; newest-change age"
+        return lag, f"{n} Plex change(s) ODBC lacks" if n else "ODBC has every Plex change"
+    except Exception as e:
+        return age_min, f"Plex API unreadable ({type(e).__name__}); newest-change age"
+
+
+def check_odbc_freshness(conn, now_local: Optional[datetime] = None) -> Optional[float]:
+    """Prod only: log the ODBC data lag, alert when stale. Never raises.
+    now_local (naive MT) is for tests."""
+    if OUTPUT_MODE != "bigquery" or BQ_DATASET != "PlexProd":
+        return None
+    try:
+        now_local = now_local or datetime.now(PLEX_TIME_ZONE).replace(tzinfo=None)
+        since = (now_local - timedelta(days=4)).strftime("%Y-%m-%d")
+        newest = {}
+        for name, sql in _FRESHNESS_SQL:
+            cursor = conn.cursor()
+            try:
+                cursor.execute(sql.format(since=since))
+                row = cursor.fetchone()
+                newest[name] = row[0] if row else None
+            finally:
+                try:
+                    cursor.close()
+                except Exception:
+                    pass
+        lag = odbc_data_lag(newest, now_local)
+        shown = ", ".join(f"{k} {v:%m-%d %H:%M}" if isinstance(v, datetime) else f"{k} none"
+                          for k, v in newest.items())
+        log.info("ODBC data freshness (MT): %s; lag %s min.", shown,
+                 "n/a" if lag is None else lag)
+        # Since 11-12 the alert asks Plex's API, not the age above: a quiet Plex (a
+        # Monday morning after the weekend) makes that age large without ODBC being behind.
+        # Ask the API only inside the alert window (weekdays 9-5): elsewhere the answer is unused.
+        if not stale_alert_due(STALE_ALERT_MINUTES, now_local, STALE_ALERT_MINUTES):
+            return lag
+        decision, how = plex_lag_or_age(newest.get("order update"), lag, now_local)
+        log.info("ODBC vs Plex API (alert measure): %s min (%s).",
+                 "n/a" if decision is None else decision, how)
+        if stale_alert_due(decision, now_local, STALE_ALERT_MINUTES):
+            log.warning("Plex ODBC data looks stale: %s min (%s).", decision, how)
+            maybe_send_stale_alert(decision, newest)
+        return lag
+    except Exception:
+        log.exception("ODBC freshness check failed; carrying on.")
+        return None
+
+
+def maybe_send_stale_alert(lag_min: Optional[float], newest: dict) -> bool:
+    """Send the stale-data email unless one went out in the last
+    SCREENS_ALERT_REPEAT_HOURS or the live screens are already loading.
+    Never raises."""
+    table = OUTAGE_BREAKER_TABLE or (DISPATCH_LOG_TABLE if "." in DISPATCH_LOG_TABLE else "")
+    if not table:
+        return False
+    try:
+        bq = bigquery.Client(project=GCP_PROJECT)
+        log_ref = f"`{GCP_PROJECT}.{table}`"
+        recent = list(bq.query(f"""
+            SELECT COUNT(*) AS n FROM {log_ref}
+            WHERE reason = 'stale-alert'
+              AND dispatched_at > TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL {SCREENS_ALERT_REPEAT_HOURS} HOUR)
+        """).result())[0].n
+        if recent:
+            log.info("Stale-data alert already sent in the last %d h.", SCREENS_ALERT_REPEAT_HOURS)
+            return False
+        # One owner per incident (11-12): the watchdog's odbc_vs_plex mails "ODBC behind";
+        # if it already did in the last 24 h, this email would only repeat it.
+        try:
+            owned = list(bq.query(f"""
+                SELECT COUNT(*) AS n FROM `{GCP_PROJECT}.PlexOps.watchdog_log`
+                WHERE check_id = 'odbc_vs_plex' AND alerted
+                  AND checked_at > TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 24 HOUR)""").result())[0].n
+        except Exception:
+            owned = 0
+        if owned:
+            log.info("ODBC behind already mailed by the watchdog in the last 24 h; no stale-data email.")
+            return False
+        try:
+            screens_at = list(bq.query(
+                f"SELECT MAX(loaded_at) AS t FROM `{GCP_PROJECT}.PlexProd.live_order_releases`").result())[0].t
+        except Exception:
+            screens_at = None
+        if _screens_in_use(bq):
+            log.info("ODBC data stale, but the screens job already switched reports to the screens; no alert.")
+            return False
+        alert = {
+            "lag_minutes": lag_min, "newest": newest, "threshold": STALE_ALERT_MINUTES,
+            "screens_at": screens_at, "job_name": os.environ.get("CLOUD_RUN_JOB", ""),
+            "execution_name": os.environ.get("CLOUD_RUN_EXECUTION", ""),
+            "gcp_project": GCP_PROJECT, "bq_dataset": BQ_DATASET,
+        }
+        sent = send_stale_alert(alert)
+        bq.query(f"""
+            INSERT INTO {log_ref}
+              (dispatch_id, job_name, mode, reason, dispatched_at, outcome, finished_at, detail)
+            VALUES (@id, @job, 'probe', 'stale-alert', CURRENT_TIMESTAMP(), 'alert', CURRENT_TIMESTAMP(), @detail)
+        """, job_config=bigquery.QueryJobConfig(query_parameters=[
+            bigquery.ScalarQueryParameter("id", "STRING", "stale-" + uuid.uuid4().hex[:12]),
+            bigquery.ScalarQueryParameter("job", "STRING", alert["job_name"]),
+            bigquery.ScalarQueryParameter("detail", "STRING",
+                f"{'sent' if sent else 'not sent (email off)'}: newest change {lag_min} min old"),
+        ])).result()
+        log.warning("Stale ODBC data: alert %s.", "sent" if sent else "recorded, email off")
+        return sent
+    except Exception:
+        log.exception("Stale-data alert check failed.")
+        return False
 
 
 # ── BigQuery helpers ──────────────────────────────────────────────────────────
@@ -991,7 +1449,10 @@ def run_details(result: dict, errors: List[str], start_time: datetime,
         "tables_total":     len(extractions) if extractions else probe.get("sources_checked"),
         "tables_failed":    sum(1 for e in extractions if not e.get("ok", True)),
         "tables_changed":   ", ".join(str(c) for c in changed)[:1000] or None,
-        "detail":           "; ".join(errors)[:1000] if errors else None,
+        # A clean run has no errors; a "no new data" note takes the slot, and
+        # the digest shows such a row as NO NEW DATA (email_utils._digest_rows).
+        "detail":           ("; ".join(errors)[:1000] if errors
+                             else (probe.get("no_new_data_note") or None)),
         "execution_name":   result.get("execution_name") or os.environ.get("CLOUD_RUN_EXECUTION", ""),
         "build":            BUILD_SHA,
     }
@@ -1091,7 +1552,40 @@ def batch_health(bq: bigquery.Client) -> dict:
         except Exception as exc:
             log.exception("Digest health: dispatch log check failed.")
             health["errors"].append(f"dispatch log check failed: {exc}")
+    # 2026-11-10: report groups on the Plex screens, or on ODBC data that is old.
+    try:
+        health["sources"] = [dict(r) for r in bq.query(f"""
+            SELECT report_group, data_source, data_label, odbc_lag_min AS age_min
+            FROM `{GCP_PROJECT}.PlexOps.data_freshness`
+            WHERE dataset = @ds""", job_config=bigquery.QueryJobConfig(query_parameters=[
+                bigquery.ScalarQueryParameter("ds", "STRING", BQ_DATASET)])).result()]
+        health["stale_minutes"] = STALE_ALERT_MINUTES
+    except Exception as exc:
+        health["errors"].append(f"data source check failed: {exc}")
     return health
+
+
+# The raw tables behind PlexOps.data_freshness (terraform/refresh_data_freshness.sql). A run
+# that rewrote one of them rebuilds PlexOps.data_freshness_facts (since 2026-12-02).
+FRESHNESS_INPUTS = {"raw_Sales_v_PO", "raw_Sales_v_Shipper", "raw_Accounting_v_AR_Invoice",
+                    "raw_Part_v_Production"}
+
+
+def refresh_data_freshness(bq, dataset: str) -> bool:
+    """CALL PlexOps.refresh_data_freshness(dataset). It returns after a metadata check when no
+    input changed, so a spare call is cheap. Never fails the run: the watchdog calls it every
+    pass, so a missed refresh heals within 30 minutes."""
+    if dataset not in ("PlexProd", "PlexTest"):
+        return False
+    try:
+        bq.query(f"CALL `{GCP_PROJECT}.PlexOps.refresh_data_freshness`(@ds)",
+                 job_config=bigquery.QueryJobConfig(query_parameters=[
+                     bigquery.ScalarQueryParameter("ds", "STRING", dataset)])).result()
+        log.info(f"data_freshness facts refreshed for {dataset}.")
+        return True
+    except Exception as exc:
+        log.warning(f"data_freshness facts refresh failed for {dataset} (the watchdog retries): {exc}")
+        return False
 
 
 def create_or_replace_bq_view(bq: bigquery.Client, dataset: str, name: str, sql: str):
@@ -1178,6 +1672,172 @@ def connection_lost(exc: Exception) -> bool:
     millisecond. A new session works, so one reconnect is worth trying."""
     state = exc.args[0] if isinstance(exc, pyodbc.Error) and exc.args else ""
     return str(state) == "08S01"
+
+
+class QueryTimeout(TimeoutError):
+    """A Plex read that did not answer within its deadline (see run_query)."""
+
+
+class PlexUnresponsive(RuntimeError):
+    """Too many reads hung in this run; the guarded path stops sending more."""
+
+
+def _sqlstate(exc: Exception) -> str:
+    return str(exc.args[0]) if isinstance(exc, pyodbc.Error) and exc.args else ""
+
+
+def query_hung(exc: Exception) -> bool:
+    """A read that never answered: our wall clock, or the driver's own query
+    timeout (SQLSTATE HYT00 / HYT01) if it honours SQL_ATTR_QUERY_TIMEOUT."""
+    return isinstance(exc, QueryTimeout) or _sqlstate(exc).startswith("HYT")
+
+
+def page_retryable(exc: Exception) -> bool:
+    """Whether a new session can help a failed page: a hang, or any
+    connection-class SQLSTATE (08xxx: reset by peer, session kill, link
+    failure). A bad query (42xxx) or a refused login fails the same way again."""
+    return query_hung(exc) or _sqlstate(exc).startswith("08")
+
+
+def _in_background(fn, name: str):
+    """Run fn on a daemon thread and do not wait: for calls into a session that
+    may itself hang (cancel, close)."""
+    def call():
+        try:
+            fn()
+        except Exception:
+            pass
+    threading.Thread(target=call, name=name, daemon=True).start()
+
+
+class PlexSession:
+    """The run's Plex connection, which a guarded read may replace.
+
+    `reconnect` is a function returning a new connection (main() passes
+    get_odbc_connection with the run's credentials); None means a failed read
+    is not retried. `hung` counts hung reads across the whole run."""
+
+    def __init__(self, conn, reconnect=None):
+        self.conn, self._reconnect, self.hung, self.retries = conn, reconnect, 0, 0
+
+    @property
+    def can_reconnect(self) -> bool:
+        return self._reconnect is not None
+
+    def discard(self):
+        """Drop the current connection, closing it in the background: it may
+        be stuck in a hung read, and nothing may use it again."""
+        old, self.conn = self.conn, None
+        if old is not None:
+            _in_background(old.close, "odbc-close")
+
+    def reconnect(self):
+        """Open a new connection in place of the current one. On failure the
+        session is left without a connection, and the next call reconnects
+        first."""
+        self.discard()
+        if self._reconnect is None:
+            raise ConnectionError("the Plex session was dropped and this caller cannot reconnect")
+        self.conn = self._reconnect()
+        return self.conn
+
+    def ensure(self):
+        return self.conn if self.conn is not None else self.reconnect()
+
+
+def run_query(conn, sql: str, timeout_seconds: int, grace_seconds: int):
+    """Execute sql on conn and fetch every row, bounded in time.
+
+    Returns (cursor.description, rows). The driver is asked to stop after
+    timeout_seconds (pyodbc applies conn.timeout as SQL_ATTR_QUERY_TIMEOUT to
+    each new cursor). Because the Plex driver ignored pyodbc's login timeout
+    (2026-10-21) it may ignore this one too, so the read runs on a daemon
+    thread (pyodbc releases the GIL inside the driver) and is abandoned
+    grace_seconds after that: the cursor is cancelled in the background and
+    QueryTimeout raised. The caller must then stop using conn. A timeout of 0
+    runs the query inline with no bound."""
+    def work(box):
+        previous = getattr(conn, "timeout", 0)
+        try:
+            conn.timeout = timeout_seconds
+        except Exception:
+            pass
+        cur = conn.cursor()
+        try:
+            conn.timeout = previous
+        except Exception:
+            pass
+        box["cursor"] = cur
+        try:
+            cur.execute(sql)
+            description = cur.description
+            return description, cur.fetchall()
+        finally:
+            try:
+                cur.close()
+            except Exception:
+                pass
+
+    if timeout_seconds <= 0:
+        return work({})
+
+    box: dict = {}
+    done = threading.Event()
+
+    def attempt():
+        try:
+            box["value"] = work(box)
+        except BaseException as exc:
+            box["error"] = exc
+        finally:
+            done.set()
+
+    threading.Thread(target=attempt, name="plex-query", daemon=True).start()
+    if not done.wait(timeout_seconds + grace_seconds):
+        cur = box.get("cursor")
+        if cur is not None and hasattr(cur, "cancel"):
+            _in_background(cur.cancel, "odbc-cancel")
+        raise QueryTimeout(f"no answer from Plex within {timeout_seconds + grace_seconds}s")
+    if "error" in box:
+        raise box["error"]
+    return box["value"]
+
+
+def guarded_read(session: PlexSession, sql: str, label: str):
+    """run_query() with the per-page retry: a hang or a dropped session gets a
+    new connection and the same SQL again, up to PLEX_PAGE_ATTEMPTS times. The
+    caller keeps what it already fetched, so a retried page resumes the pull
+    rather than restarting it. Raises PlexUnresponsive without querying once
+    PLEX_MAX_HUNG_QUERIES reads have hung in this run."""
+    attempts = PLEX_PAGE_ATTEMPTS if session.can_reconnect else 1
+    for attempt in range(1, attempts + 1):
+        if session.hung >= PLEX_MAX_HUNG_QUERIES:
+            raise PlexUnresponsive(f"{session.hung} Plex reads hung this run; not sending {label}")
+        try:
+            return run_query(session.ensure(), sql, PLEX_QUERY_TIMEOUT_SECONDS, PLEX_QUERY_GRACE_SECONDS)
+        except Exception as exc:
+            if query_hung(exc):
+                session.hung += 1
+                if isinstance(exc, QueryTimeout):
+                    # The read may still be running on that session.
+                    session.discard()
+                if session.hung >= PLEX_MAX_HUNG_QUERIES:
+                    raise PlexUnresponsive(f"{session.hung} Plex reads hung this run, the last on "
+                                           f"{label} ({exc}); not sending more") from exc
+            if not page_retryable(exc) or attempt == attempts:
+                raise
+            wait = PLEX_PAGE_BACKOFF_SECONDS * 2 ** (attempt - 1)
+            log.warning(f"{label} failed on attempt {attempt} of {attempts} ({exc}); "
+                        f"reconnecting and sending it again in {wait}s.")
+            session.retries += 1
+            sleep(wait)
+            try:
+                session.reconnect()
+            except Exception as rexc:
+                # Reconnect failed after its own attempts: the page has had its
+                # chance. The next extraction reconnects first (ensure()).
+                raise ConnectionError(f"{label}: reconnect after '{exc}' failed: {rexc}") from rexc
+    raise AssertionError("unreachable")
 
 
 def connect_with_deadline(connect, deadline_seconds: int):
@@ -1277,7 +1937,7 @@ def query_plex(
 
 
 def query_plex_paged(
-    conn: pyodbc.Connection,
+    conn,
     plex_view: str,
     plex_filter: str,
     page_key: str,
@@ -1302,45 +1962,58 @@ def query_plex_paged(
     difference (rows added or removed mid-pull) is reported in
     df.attrs["page_note"], and the caller then keeps the previous table and
     marks the run partial instead of writing a pull that may be torn.
+
+    `conn` is a PlexSession (main() passes the run's) or a bare connection.
+    Every query goes through guarded_read(): bounded in time and, with a
+    session that can reconnect, retried on a new connection from the same key,
+    so a hung or reset page costs that page's retries, not the run. If a page
+    still fails, the exception propagates and the caller keeps yesterday's
+    table (a half-pulled table is never written).
     """
+    # A bare connection (tests, older callers) gets a session that never
+    # reconnects, so each query is bounded in time but sent only once.
+    session = conn if isinstance(conn, PlexSession) else PlexSession(conn)
     where = re.sub(r"(?i)^\s*WHERE\s", "", plex_filter).strip() if plex_filter else ""
     base = f"({where}) AND " if where else ""
-    cursor = conn.cursor()
-    try:
-        cursor.execute(f"SELECT COUNT(*) FROM {plex_view}" + (f" WHERE {where}" if where else ""))
-        expected = int(cursor.fetchall()[0][0])
-    finally:
-        cursor.close()
+    _, counted = guarded_read(session, f"SELECT COUNT(*) FROM {plex_view}" + (f" WHERE {where}" if where else ""),
+                              f"[{plex_view}] count")
+    expected = int(counted[0][0])
+    columns, odbc_schema, rows, last, pages, k = None, None, [], None, 0, None
+
+    def fetch(sql, label):
+        nonlocal columns, odbc_schema, k
+        description, got = guarded_read(session, sql, f"[{plex_view}] {label}")
+        if columns is None:
+            columns = [c[0] for c in description]
+            odbc_schema = {c[0]: _bq_type_for_odbc(c[1]) for c in description}
+            # Plex is case-insensitive about the name in SQL, so the YAML's
+            # spelling may not match the column's: find it the same way.
+            matches = [i for i, c in enumerate(columns) if c.lower() == page_key.lower()]
+            if not matches:
+                raise RuntimeError(f"page_key {page_key} is not a column of {plex_view}")
+            k = matches[0]
+        return got
+
     if expected <= page_size:
+        # Same SQL as query_plex(), but bounded and retried like a page.
         log.info(f"[{plex_view}] {expected} rows fit in one page of {page_size} — single pull.")
-        df = query_plex(conn, plex_view=plex_view, plex_filter=plex_filter, plex_date_col="")
+        log.info(f"Querying Plex [{plex_view}]...")
+        rows = fetch(f"SELECT * FROM {plex_view}" + (f" {plex_filter.strip()}" if plex_filter else ""),
+                     "single pull")
+        df = pd.DataFrame.from_records(rows, columns=columns)
+        df.attrs["odbc_schema"] = odbc_schema
         df.attrs["pages"] = 1
+        log.info(f"Fetched {len(df)} rows from Plex [{plex_view}].")
         return df
 
     log.info(f"[{plex_view}] {expected} rows — paging by {page_key}, {page_size} per page.")
-    columns, odbc_schema, rows, last, pages, k = None, None, [], None, 0, None
-
-    def fetch(sql):
-        nonlocal columns, odbc_schema, k
-        cur = conn.cursor()
-        try:
-            cur.execute(sql)
-            if columns is None:
-                columns = [c[0] for c in cur.description]
-                odbc_schema = {c[0]: _bq_type_for_odbc(c[1]) for c in cur.description}
-                # Plex is case-insensitive about the name in SQL, so the YAML's
-                # spelling may not match the column's: find it the same way.
-                matches = [i for i, c in enumerate(columns) if c.lower() == page_key.lower()]
-                if not matches:
-                    raise RuntimeError(f"page_key {page_key} is not a column of {plex_view}")
-                k = matches[0]
-            return cur.fetchall()
-        finally:
-            cur.close()
 
     while True:
         cond = f"{page_key} > {last}" if last is not None else f"{page_key} IS NOT NULL"
-        page = fetch(f"SELECT TOP {page_size} * FROM {plex_view} WHERE {base}{cond} ORDER BY {page_key}")
+        # A page that fails is sent again from the same `last` (guarded_read):
+        # rows already in `rows` are kept, so the pull resumes, not restarts.
+        page = fetch(f"SELECT TOP {page_size} * FROM {plex_view} WHERE {base}{cond} ORDER BY {page_key}",
+                     f"page {pages + 1}")
         pages += 1
         # Checked on every page, not only full ones: `> {last}` is pasted into
         # SQL, so a non-integer key must stop the pull before it is used.
@@ -1351,15 +2024,13 @@ def query_plex_paged(
             rows.extend(page)
             break
         boundary = page[-1][k]
+        group = fetch(f"SELECT * FROM {plex_view} WHERE {base}{page_key} = {boundary}", f"key {boundary}")
         rows.extend(r for r in page if r[k] != boundary)
-        rows.extend(fetch(f"SELECT * FROM {plex_view} WHERE {base}{page_key} = {boundary}"))
+        rows.extend(group)
         last = boundary
         log.info(f"[{plex_view}] page {pages}: {len(rows)} rows so far (through {page_key} {boundary}).")
 
-    # Keyset paging cannot reach rows whose key is NULL; a single unpaged pull
-    # would have kept them, so fetch them explicitly rather than lose them the
-    # night a table grows past one page.
-    rows.extend(fetch(f"SELECT * FROM {plex_view} WHERE {base}{page_key} IS NULL"))
+    rows.extend(fetch(f"SELECT * FROM {plex_view} WHERE {base}{page_key} IS NULL", "NULL keys"))
 
     df = pd.DataFrame.from_records(rows, columns=columns)
     df.attrs["odbc_schema"] = odbc_schema
@@ -1462,8 +2133,10 @@ def main():
     partial_errors = []   # extraction-level failures (not fatal, but flagged in email)
     rows_fetched   = 0
     rows_written   = 0
+    tables_written: set = set()
     probe_fingerprint = ""   # set by the change probe, stored by run_and_report
     probe_snapshot    = None # per-source probe values, stored with the fingerprint
+    only_tables       = None # a probe run that found changes: just these bq_tables (None = all)
     probe_info        = {}   # what the probe saw, for the run email
     extraction_rows   = []   # one dict per extraction, for the run email
     report_name      = _default_report_name()
@@ -1476,7 +2149,7 @@ def main():
     # Fetch credentials — IAM token takes priority over username/password
     log.info("Fetching credentials...")
     try:
-        access_token = os.environ.get("PLEX_ACCESS_TOKEN", "")
+        env_user, access_token = local_odbc_env()
         if not access_token and OUTPUT_MODE == "bigquery":
             try:
                 access_token = get_secret(SECRET_TOKEN)
@@ -1487,7 +2160,7 @@ def main():
                 )
 
         if access_token:
-            user         = os.environ.get("PLEX_ODBC_USER", "")
+            user         = env_user or os.environ.get("PLEX_ODBC_USER", "")
             password     = ""
             company_code = ""
             if not user:
@@ -1608,6 +2281,9 @@ def main():
             log.exception("Failed to establish ODBC connection to Plex.")
             raise RuntimeError(f"ODBC connection failed: {exc}") from exc
 
+        # Is Plex's ODBC copy current? Logs the lag, emails when stale (prod).
+        check_odbc_freshness(conn)
+
         # ── Change probe ──────────────────────────────────────────────────
         # Fingerprints what this report reads from Plex (see run_probe). When
         # the run is allowed to skip (probe_may_skip) and nothing changed since
@@ -1675,6 +2351,20 @@ def main():
                         "skipped":                True,
                         "skip_reason":            "probe",
                     }
+                if previous_snapshot is not None and not probe_info["changed"]:
+                    probe_info.update(no_new_data_info(bq, report_name, probe_snapshot))
+                    if probe_info.get("no_new_data"):
+                        log.warning(probe_info["no_new_data_note"] + ".")
+                        events.append(probe_info["no_new_data_note"])
+                # `changed` still holds the config entry (probe_info["changed"] drops it), so a config
+                # or SQL change runs everything (bug on 11-12 13:01: sales_orders' first run after its
+                # probe-column change was per-table).
+                only_tables = tables_to_extract(kind, may_skip, previous_snapshot, changed)
+                if only_tables is not None:
+                    probe_info["per_table"] = sorted(only_tables)
+                    log.info(f"Probe: re-extracting only the {len(only_tables)} changed table(s): "
+                             f"{', '.join(sorted(only_tables))}; the others are unchanged and kept.")
+                    events.append(f"Changed tables only: {', '.join(sorted(only_tables))}")
                 if not may_skip:
                     log.info(f"RUN_MODE={RUN_MODE}: full run; probe recorded as the next reference "
                              f"({probe_fingerprint}).")
@@ -1705,6 +2395,10 @@ def main():
                 except Exception:
                     log.exception("Failed to log inconclusive probe.")
 
+        # The run's connection, shared by every extraction. A paged read that
+        # hangs or loses its session replaces it (guarded_read); later tables
+        # then use the new one.
+        session = PlexSession(conn, lambda: get_odbc_connection(user, password, company_code, access_token))
         try:
             for extraction in extractions:
                 problem = validate_extraction(extraction)
@@ -1720,12 +2414,16 @@ def main():
                 table    = extraction["bq_table"]
                 filt     = extraction.get("filter", "")
                 date_col = extraction.get("date_col", "")
+                if only_tables is not None and table not in only_tables:
+                    log.info(f"--- {view} → {table}: unchanged since the last clean run, kept ---")
+                    extraction_rows.append({"table": table, "rows": None, "ok": True, "kept": True})
+                    continue
 
                 log.info(f"--- Extracting {view} → {table} ---")
 
-                def pull(c, extraction=extraction, view=view, filt=filt, date_col=date_col):
+                def pull(extraction=extraction, view=view, filt=filt, date_col=date_col):
                     if extraction.get("page_key"):
-                        df = query_plex_paged(c, plex_view=view, plex_filter=filt,
+                        df = query_plex_paged(session, plex_view=view, plex_filter=filt,
                                               page_key=extraction["page_key"],
                                               page_size=extraction.get("page_size", DEFAULT_PAGE_SIZE))
                         if df.attrs.get("page_note"):
@@ -1733,30 +2431,33 @@ def main():
                             # more before giving up on this table.
                             log.warning(f"{df.attrs['page_note']} — pulling {view} once more.")
                             events.append(f"Paged pull of {view} did not add up; pulled once more")
-                            df = query_plex_paged(c, plex_view=view, plex_filter=filt,
+                            df = query_plex_paged(session, plex_view=view, plex_filter=filt,
                                                   page_key=extraction["page_key"],
                                                   page_size=extraction.get("page_size", DEFAULT_PAGE_SIZE))
                         return df
-                    return query_plex(c, plex_view=view, plex_filter=filt, plex_date_col=date_col)
+                    return query_plex(session.ensure(), plex_view=view, plex_filter=filt, plex_date_col=date_col)
 
+                retries_before, hung_before = session.retries, session.hung
                 try:
                     try:
-                        df = pull(conn)
+                        df = pull()
                     except Exception as first:
-                        if not connection_lost(first):
+                        # A paged pull already reconnected and resumed page by
+                        # page (guarded_read); pulling it whole again would
+                        # restart it, so only an unpaged pull gets this retry.
+                        if not connection_lost(first) or extraction.get("page_key"):
                             raise
                         # Plex dropped the session (idle during a slow BigQuery
                         # write, usually). Reconnect once and pull this table
                         # again; later tables then use the new session.
                         log.warning(f"Plex dropped the session before {view} ({first}) — reconnecting once.")
                         events.append(f"Plex dropped the session before {view}; reconnected and retried")
-                        try:
-                            conn.close()
-                        except Exception:
-                            pass
-                        conn = get_odbc_connection(user, password, company_code, access_token)
-                        df = pull(conn)
+                        session.reconnect()
+                        df = pull()
                 except Exception as exc:
+                    if session.hung > hung_before:
+                        events.append(f"WARNING: {session.hung - hung_before} Plex read(s) on {view} hung "
+                                      f"(no answer in {PLEX_QUERY_TIMEOUT_SECONDS + PLEX_QUERY_GRACE_SECONDS}s)")
                     log.exception(f"Query failed for {view}: {exc}")
                     events.append(f"ERROR: {view} query failed: {exc}")
                     partial_errors.append(f"{view} query: {exc}")
@@ -1774,6 +2475,10 @@ def main():
                     if pd.notna(col_max):
                         max_modified = col_max.to_pydatetime()
 
+                if session.retries > retries_before:
+                    events.append(f"WARNING: {view}: {session.retries - retries_before} Plex read(s) failed "
+                                  f"and were sent again on a new session ({session.hung - hung_before} hung); "
+                                  f"the pull resumed and completed")
                 rows_fetched += len(df)
                 pages = df.attrs.get("pages", 1)
                 events.append(f"Fetched {len(df)} rows from {view}" + (f" in {pages} pages" if pages > 1 else ""))
@@ -1790,6 +2495,7 @@ def main():
                 if OUTPUT_MODE == "bigquery":
                     try:
                         written = write_to_bigquery(bq, df, bq_table=table)
+                        tables_written.add(table)
                         rows_written += written
                         if written > 0:
                             update_last_sync(bq, sync_time, written, max_modified, bq_table=table)
@@ -1811,11 +2517,21 @@ def main():
                         events.append(f"ERROR: {table} CSV write failed: {exc}")
                         partial_errors.append(f"{table} csv: {exc}")
         finally:
-            try:
-                conn.close()
-                log.info("ODBC connection closed.")
-            except Exception:
-                log.warning("Failed to close ODBC connection cleanly.")
+            # A hung connection was already dropped (guarded_read); close the
+            # current one, if any, without letting a stuck close hold the run.
+            if session.conn is not None:
+                closer = threading.Thread(target=session.conn.close, name="odbc-close", daemon=True)
+                closer.start()
+                closer.join(30)
+                if closer.is_alive():
+                    log.warning("ODBC connection did not close within 30s; leaving it.")
+                else:
+                    log.info("ODBC connection closed.")
+
+        # 2026-12-02: data_freshness reads stored facts; rebuild them now that their inputs
+        # changed, before this run's views, emails and digest read them.
+        if OUTPUT_MODE == "bigquery" and tables_written & FRESHNESS_INPUTS:
+            refresh_data_freshness(bq, BQ_DATASET)
 
         if rows_fetched == 0 and not partial_errors:
             log.warning("All extractions returned 0 rows — verify Plex data availability.")
@@ -2022,6 +2738,13 @@ def run_and_report():
     job_identity = run_identity()
     batch = run_batch()
 
+    # Plex's REST API as a third source for Label Design (2026-11-20): before ODBC is touched, so it
+    # works while ODBC is down. Starts a releases screen read when Plex has a new Label Design line
+    # that neither ODBC nor the last screen read has. Never raises. plex_api_releases.py.
+    if os.environ.get("API_SCREENS_TRIGGER") == "1":
+        import plex_api_releases
+        plex_api_releases.maybe_trigger_screens(GCP_REGION, log)
+
     try:
         result = main()
         if result.get("skipped"):
@@ -2132,6 +2855,8 @@ def run_and_report():
 
     record_dispatch_outcome(status, detail="; ".join(errors) if errors else "")
     record_breaker_evidence(status, detail="; ".join(errors) if errors else "")
+    if status == "failed":
+        maybe_send_screens_alert("; ".join(errors) if errors else "")
 
     end_time = datetime.now(timezone.utc)
     report = {

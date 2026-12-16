@@ -98,10 +98,19 @@ be `emiliodparasol` (see "GitHub" below).
 the first write, check that it really ran as `claude-operator`, and record the
 working command here.
 
-**Not yet exercised as `claude-operator` (2026-10-29):**
-`gcloud builds submit` (image deploys) and `gcloud functions deploy`
-(dispatcher). Both should work with `--impersonate-service-account`, but the
-first real use should be watched.
+**Image deploys work as `claude-operator` (2026-11-05):** `gcloud builds submit
+--config deploy/cloudbuild.yaml --project=voxdatalake
+--impersonate-service-account=claude-operator@voxdatalake.iam.gserviceaccount.com
+--substitutions=SHORT_SHA=$(git rev-parse --short HEAD) .` built `etl:d1901eb`
+and moved all 31 jobs to it (build a50baee9, 7 min 24 s). **Reading builds needs no
+impersonation since 2026-11-18:** `claude-readonly` has `roles/cloudbuild.builds.viewer`
+(`gcloud builds list`, `describe` and `log`). **Wait for a build with
+`scripts/wait_build.sh <build-id>`:** it gives up after 3 unreadable checks or 30 min,
+prints each step's status and the error lines, and flags a registry 5xx as safe to
+resubmit; if the viewer role is ever removed it reads as the operator instead. A
+hand-made wait loop that hid stderr waited 3 h on a build that had failed in 4 min
+(11-18, `push-sha` got a 503), which is why both exist. **Not yet exercised:** `gcloud functions deploy`
+(dispatcher).
 
 ## What each identity can do
 
@@ -230,8 +239,12 @@ for good, also delete the `claude-operator` service account.
 - The `claude-readonly` key is long-lived and now leads to write access through
   impersonation. A leaked key is a project-wide write credential. Record each
   key's creation date and rotate it (open item D17, `AI_WORKFLOW_HANDOVER.md` §4).
-- `claude-readonly`'s own roles are still inferred from behaviour, not read
-  from the policy. An Owner can list them:
+- `claude-readonly`'s project roles (read from the policy 2026-11-18):
+  `bigquery.dataViewer`, `bigquery.jobUser`, `logging.viewer`, `run.viewer`,
+  `cloudbuild.builds.viewer` (added 11-18 by Emilio), `cloudfunctions.viewer` and
+  `cloudscheduler.viewer` (11-19), `orgpolicy.policyViewer` on folder 232835607810 "Vox Company Folder"
+  (11-19, after the folder move), plus `iam.serviceAccountTokenCreator`
+  on `claude-operator`. To list them again:
   `gcloud projects get-iam-policy voxdatalake --flatten="bindings[].members" --filter="bindings.members:claude-" --format="table(bindings.members,bindings.role)"`.
 
 ## Related

@@ -33,6 +33,13 @@
 --                        (stocked key only, see WRAPPER KEYS). on_hand_qty - demand_qty =
 --                        quantity_available. NOT open_job_qty, which is jobs making the
 --                        part itself (added 2026-10-28).
+--                        NETTED since 2026-10-30: a parent passes down only what its own
+--                        stock does not cover, level by level (inventory_available_to_sell_
+--                        view.sql, "Netted component demand"). Jennilyn's capsule 33312-00NUT46-0
+--                        read 12.05M (50,000 bottles x 241) against 2,182,496 netted.
+--   gross_demand_qty     the same demand WITHOUT netting: every open order exploded through
+--                        the whole BOM. Kept beside demand_qty because Jennilyn wants both
+--                        (total demand on a component, and that reduced by stock above it).
 --   Every quantity is in the unit of the part's stocked key (unit column; blank in Plex
 --   for most raw materials, which are kg).
 --   part_type / part_group_key / part_group / part_source_key   filter attributes of the
@@ -51,7 +58,8 @@
 --
 -- AVG DAILY USAGE: component quantity consumed by recorded production
 --   = SUM(Part_v_Production.Quantity x Part_v_BOM.Quantity) joined on Part_Operation_Key,
---   rejected production excluded, over the last 90 days or since Plex's first recorded
+--   rejected production excluded, over the last GREATEST(90, usage_min_days) days (183 since
+--   2026-11-10) or since Plex's first recorded
 --   production if that is shorter (usage_days). Plex production history starts 2026-10-18,
 --   so early figures rest on very few days: check usage_days before trusting a number.
 --   Production IS recorded on wrapper operations (stocked key into wrapper); those BOM lines
@@ -62,7 +70,8 @@
 --   so most parts have no usable average. The manual-data app's "MSL inputs" tab holds
 --   NetSuite's average daily usage and reorder point per part (msl_item_inputs), and its
 --   "MSL rules" tab holds the thresholds below (msl_rules). Rules and defaults:
---     usage_min_days  30    Plex usage is trusted once it rests on this many days; until
+--     usage_min_days  183   (30 until 2026-11-10; Jennilyn: hold NetSuite usage for 6 months)
+--                           Plex usage is trusted once it rests on this many days; until
 --                           then NetSuite's figure is used if there is one.
 --     reorder_source        NO LONGER READ (2026-10-28): the reorder point is Plex's.
 --     disagree_pct    25    flag when trusted Plex usage and NetSuite usage differ by more.
@@ -118,14 +127,35 @@ prod AS (
       DATE(TIMESTAMP_MICROS(DIV(NULLIF(SAFE_CAST(CAST(Report_Date AS STRING) AS INT64), 0), 1000))),
       NULLIF(SAFE_CAST(CAST(Report_Date AS STRING) AS DATE), DATE '1970-01-01')
     )                                      AS d
-  FROM `{gcp_project}.{dataset}.raw_Part_v_Production`
+  FROM `{gcp_project}.{dataset}.part_production_current`
   WHERE COALESCE(SAFE_CAST(Rejected AS INT64), 0) = 0
+),
+
+-- Rules: newest row per rule, a tombstone removes it. Defaults apply to anything unset.
+rules AS (
+  SELECT rule, value
+  FROM (
+    SELECT rule, value, is_deleted,
+           ROW_NUMBER() OVER (PARTITION BY rule ORDER BY updated_at DESC) AS rn
+    FROM `{gcp_project}.{dataset}.msl_rules`
+  )
+  WHERE rn = 1 AND NOT IFNULL(is_deleted, FALSE)
+),
+cfg AS (
+  SELECT
+    COALESCE(MAX(IF(rule = 'usage_min_days', SAFE_CAST(value AS FLOAT64), NULL)), 183) AS usage_min_days,
+    COALESCE(MAX(IF(rule = 'disagree_pct',   SAFE_CAST(value AS FLOAT64), NULL)), 25) AS disagree_pct,
+    COALESCE(MAX(IF(rule = 'stale_days',     SAFE_CAST(value AS FLOAT64), NULL)), 45) AS stale_days
+  FROM rules
 ),
 
 span AS (
   SELECT
     MAX(d) AS last_d,
-    GREATEST(DATE_SUB(MAX(d), INTERVAL 89 DAY), MIN(d)) AS first_d
+    -- 2026-11-10 (Jennilyn): the window is at least usage_min_days long, or Plex usage
+    -- could never reach the 6-month bar (it was capped at 90 days).
+    GREATEST(DATE_SUB(MAX(d), INTERVAL CAST(GREATEST(90, (SELECT c.usage_min_days FROM cfg c)) AS INT64) - 1 DAY),
+             MIN(d)) AS first_d
   FROM prod
 ),
 
@@ -181,24 +211,6 @@ open_jobs AS (
   GROUP BY part_key
 ),
 
--- Rules: newest row per rule, a tombstone removes it. Defaults apply to anything unset.
-rules AS (
-  SELECT rule, value
-  FROM (
-    SELECT rule, value, is_deleted,
-           ROW_NUMBER() OVER (PARTITION BY rule ORDER BY updated_at DESC) AS rn
-    FROM `{gcp_project}.{dataset}.msl_rules`
-  )
-  WHERE rn = 1 AND NOT IFNULL(is_deleted, FALSE)
-),
-cfg AS (
-  SELECT
-    COALESCE(MAX(IF(rule = 'usage_min_days', SAFE_CAST(value AS FLOAT64), NULL)), 30) AS usage_min_days,
-    COALESCE(MAX(IF(rule = 'disagree_pct',   SAFE_CAST(value AS FLOAT64), NULL)), 25) AS disagree_pct,
-    COALESCE(MAX(IF(rule = 'stale_days',     SAFE_CAST(value AS FLOAT64), NULL)), 45) AS stale_days
-  FROM rules
-),
-
 -- NetSuite figures: newest row per NetSuite item, then ONE row per Plex part. Two NetSuite
 -- items can be the same material (e.g. two Inositol codes pointing at one Plex part): their
 -- usage ADDS, the reorder point takes the larger, the figures date from the older of the two.
@@ -234,6 +246,8 @@ inv AS (
     SUM(COALESCE(a.on_hand_qty, 0) * COALESCE(w.factor, 1)
         - IF(w.wrapper_key IS NULL, COALESCE(a.total_demand_qty, 0), 0))   AS quantity_available,
     SUM(IF(w.wrapper_key IS NULL, COALESCE(a.total_demand_qty, 0), 0))    AS demand_qty,
+    SUM(IF(w.wrapper_key IS NULL, COALESCE(a.order_demand_qty, 0)
+           + COALESCE(a.gross_component_demand_qty, 0), 0))               AS gross_demand_qty,
     SUM(u.qty_used * COALESCE(w.factor, 1))                                 AS qty_used,
     SUM(COALESCE(oj.open_job_qty, 0) * COALESCE(w.factor, 1))               AS open_job_qty,
     SUM(COALESCE(oo.on_order_qty, 0) * COALESCE(w.factor, 1))               AS on_order_qty,
@@ -264,6 +278,7 @@ base AS (
     i.on_hand_qty,
     i.quantity_available,
     i.demand_qty,
+    i.gross_demand_qty,
     i.qty_used / NULLIF(DATE_DIFF(s.last_d, s.first_d, DAY) + 1, 0) AS plex_usage,
     ns.ns_avg_daily_usage        AS ns_usage,
     ns.as_of_date                AS ns_as_of,
@@ -346,6 +361,8 @@ SELECT
   part_group_key,
   part_group,
   part_source_key,
-  demand_qty
+  demand_qty,
+  -- Appended 2026-10-30: demand before netting (see demand_qty above).
+  gross_demand_qty
 FROM final
 WHERE reorder_point > 0 OR avg_daily_usage > 0

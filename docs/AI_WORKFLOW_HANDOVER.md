@@ -17,7 +17,8 @@ update the dates when you change something.
 | Code, docs, SQL, YAML | GitHub `Parasol-Group-Inc/plex-to-big-query` | yes | GitHub, plus a `repo-<stamp>.zip` in every backup | |
 | QuickBooks pipeline | GitHub `quickbooks-to-biquery` | yes | GitHub | its own repo, own remote and project (`parasoldatalake`) |
 | `terraform/terraform.tfvars` | primary folder only | no | `backup_to_bucket` | every real value behind the pipeline |
-| `.env` | each machine | no | `backup_to_bucket` | the Mac and the Windows one differ; see "Backup" |
+| `.env` | each machine | no | `backup_to_bucket` | the Mac and the Windows one differ; see "Backup". Since 2026-11-09 the Mac's also holds `PLEX_PORTAL_USERNAME` / `PLEX_PORTAL_PASSWORD` (Plex web login for the screen tools) and `PLEX_API_CONSUMER_KEY` / `_SECRET` |
+| `etl-manual/` (screen tools' work products) | each machine | no | `backup_to_bucket` (zipped, since 2026-11-09) | `customer_note/`: the customer backup, plan and action log of the 2026-11-09 bulk Note update; also copied to `backups/customer-notes/2026-11-10T032245Z/` |
 | `driver/` (licensed Plex ODBC driver) | each machine | no | zipped in the backup, and `gs://voxdatalake-build-assets/plex-odbc-driver/` | the bucket copy lacked `libicudata.so.42` until 2026-10-24 |
 | `zipfiles/` (vendor packages, licence serials) | Windows machine only | no | `backup_to_bucket` from Windows | not on the Mac |
 | Secret values (8) | Secret Manager | no | `secrets.env` in the backup | anyone who can read the backup can read them |
@@ -36,7 +37,9 @@ them is a service account.
 
 | Credential | Tied to | Where it shows | What to do on rotation |
 |---|---|---|---|
-| Plex IAM token and user | the Plex user `edominguez.parasol` | every run logs `UID=edominguez.parasol`; secrets `plex-access-token`, `plex-odbc-user` | get a dedicated Plex user for the pipeline, update the two secrets, rerun the health check |
+| Plex IAM token and user | the company user `gcp.odbc.vox`, every job prod and test (since 2026-11-18) | runs log `UID=gcp.odbc.vox`; secret `plex-access-token-prod`; `var.plex_odbc_user_gcp` | new token into `plex-access-token-prod`, rerun the health check; `docs/PLEX_CREDENTIALS.md` |
+| Plex screens login | `gcp.odbc.vox` (since 2026-11-17) | `PlexOps.plex_login_log.user`; secrets `plex-portal-username` / `-password` | new password into `plex-portal-password` |
+| Plex REST API key | Developer Portal app of `gcp.odbc.vox` (since 2026-11-18, does not expire) | secrets `plex-api-consumer-key` / `-secret` | new key into both secrets |
 | Monday API key | Jennette Boone's personal token | secret `monday-api-key`; see DISASTER_RECOVERY.md | a Monday service account and token |
 | GCP project Owners | Emilio Dominguez and Jennilyn Tockstein | `roles/owner` | keep at least two Owners at all times (DISASTER_RECOVERY.md, Scenario A) |
 | GitHub access | two `gh` logins on the Mac: `emiliodom` (no access to the repo), `emiliodparasol` (has it) | `gh auth status` | switch with `gh auth switch --user emiliodparasol` |

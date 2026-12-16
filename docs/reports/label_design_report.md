@@ -44,6 +44,54 @@ email, and no push. The push itself also checks in BigQuery whether anything
 is new before it opens Monday at all. A quiet check costs seconds; one that
 finds a new order does the full job.
 
+## While Plex's database feed is down (since 4 Nov 2026)
+
+On the evening of 4 November, Plex stopped updating the copy of its data that
+this pipeline reads (ODBC). Plex's own screens kept working. Since then, every
+check here has been **held**: it doesn't call Plex, so no new order reached
+the queue or Monday.
+
+**Since 5 November, the queue is read from Plex's screens instead.** Every hour, a
+small program on Emilio's laptop logs into Plex the way a person would. It
+opens Sales Orders, lists every Pending Fulfillment order dated 18 Oct or
+later, and reads each order's line page: release status, priority, due date,
+part, customer part and job note. It writes those to
+`PlexProd.live_order_releases`.
+
+The queue then builds from those rows. Everything else comes from the last good
+database copy: customer contact details, rep names, part attributes, bottle and
+label parts. That data rarely changes. It then tells the push to send anything
+new to Monday. The `data_source` column says which way each build went:
+`live` (screens) or `odbc` (the database feed).
+
+What to expect:
+- **New orders reach Monday within about an hour** of being put in Label
+  Design, Monday to Friday, 5 AM to 5:50 PM Mountain. The 6:05 PM sweep still
+  runs.
+- **An order created after 4 Nov may show no BDM**, because that link only
+  comes through the database feed. The AM is still filled from the order's
+  Inside Sales.
+- **Some values are newer than the database copy.** For example, a customer
+  PO typed in after 4 Nov ("N/A" became "438"), or a job note edited since.
+  Items already on Monday are not changed: the push only creates new items.
+- **Since 2026-11-11 the screens and the database work together** (no more switching).
+  A cloud job reads the Label Design screen every hour on weekdays (6:20 AM to 5:20 PM),
+  and every 4 hours otherwise. The queue is everything the database has, **plus** any line
+  the screen shows that the database doesn't have yet. That line goes to Monday within the
+  hour. Its Data Source says "Plex screens, read ...".
+- **The database fills in the rest.** When the database catches up, usually 1 to 5 hours
+  later, the push fills that item's empty cells:
+  - reps, email and phone, priority, bottle material;
+  - label part, size, printing material and allergen.
+
+  It also marks Data Source "confirmed by ODBC". It never overwrites a value the push sent
+  or the team typed.
+- **If the screens stop, nothing is lost.** Lines just arrive at the database's speed again.
+  All the rules: `docs/ODBC_VS_SCREENS.md`.
+
+PlexTest is not affected. How it works, what can go wrong and how to retire
+it: `docs/PLEX_SCREEN_EXTRACTION.md`.
+
 ## How it's built (high level)
 
 Takes every sales-order release whose status is **Label Design**, keeps only
@@ -328,3 +376,19 @@ the old board are never pushed again to the new one.
 - [`CHANGELOG.md`](../../CHANGELOG.md) — 2026-09-11, 2026-09-12, 2026-09-24 and 2026-09-29 entries.
 - Test cases: `python scripts/label_design_test_data.py --inject`, then
   `--check` grades the local SQL against 31 edge cases (PASS/FAIL each).
+
+## Where the data came from
+
+On Monday, the push writes `data_label` into the **Data Source** text column on Plex Import Test (and Design & QA, created the same day so a move keeps it), e.g. "Plex screens, read 11-10 13:20 MT". Items pushed before 2026-11-10 have it blank.
+
+
+*Added 2026-11-10.* Every row carries three columns that say where its data came from and how current it was:
+
+| Column | Meaning |
+|---|---|
+| `data_source` | `odbc` (Plex's database feed, the normal case) or `live` (read from Plex's own screens because the database feed was behind) |
+| `data_as_of` | for `odbc`, the newest change the feed had delivered; for `live`, when the screens were read |
+| `data_label` | the two in words, e.g. "ODBC, loaded 11-10 13:01, newest change 11-10 11:56 MT" or "Plex screens, read 11-10 13:20 MT" |
+
+They come from `PlexOps.data_freshness`, group **Label Design**. An old `data_as_of` on a working day means the feed has stopped, even if every run succeeded (as on 2026-11-10). See [data_freshness.md](data_freshness.md).
+

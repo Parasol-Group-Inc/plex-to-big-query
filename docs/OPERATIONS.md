@@ -58,6 +58,25 @@ safely **before** it goes through that flow.
 > silently rolled a live fix back (the fix only ever existed in GCS). Copying
 > into `test/` for a quick look is the only exception — see below.
 
+### A view was edited by hand in BigQuery
+
+Someone (usually Jennilyn) changes a live view in the BigQuery console. That
+edit is undone by the **next pipeline run that extracts**, not only by the next
+deploy, because each run recreates its views from the SQL in GCS. To keep it:
+
+1. Read the live definition and diff it against the repo:
+   ```bash
+   bq query --use_legacy_sql=false --format=csv \
+     "SELECT view_definition FROM \`voxdatalake.PlexProd.INFORMATION_SCHEMA.VIEWS\` WHERE table_name='<view>'"
+   ```
+2. Make the same change in `reports/sql/<view>_view.sql` (keep the
+   `{gcp_project}` / `{dataset}` placeholders), with a dated comment quoting why.
+3. Check the repo SQL returns exactly what the live view returns: substitute the
+   placeholders, then `EXCEPT DISTINCT` on `TO_JSON_STRING(row)` both ways. 0 rows
+   different is the bar (2026-10-30 `pipeline_plex_value_report`: 218/218, 0).
+4. Plex SQL copy, report doc, CHANGELOG; merge; `./scripts/deploy.sh` before the
+   next prod slot; run the job; query the view.
+
 ### Change a filter on a Plex view
 
 Edit the extraction in **both** YAMLs — find it and set the `filter` field:
@@ -86,9 +105,12 @@ Add a new entry to the `extractions[]` list, in both YAMLs:
 
 `probe:` is filled for you by `python scripts/generate_probe_columns.py --write`.
 Add `sum:` columns by hand, for rates, quantities and lead times only. Never use
-`sum:` on a key: Plex's 32-bit SUM overflows. Use `page_key` only for a large
-view (tens of thousands of rows or more). Paging and probing are explained in
-`docs/TECHNICAL_REFERENCE.md` § "Change probe".
+`sum:` on a key: Plex's 32-bit SUM overflows. `page_key` pulls a large view
+in pages, and (since 2026-11-05) also makes every read of that extraction
+bounded in time and retried on a new session, page by page. So `sales_orders`,
+`part_on_hand_inventory` and `part_routing` set it on every extraction, small
+ones included, using each view's integer key. Paging and probing are explained
+in `docs/TECHNICAL_REFERENCE.md` § "Change probe".
 
 Check the pair still matches before committing:
 
@@ -237,7 +259,7 @@ complete single-view pipeline — and rename them. A pipeline is nine resources:
 |---|---|---|
 | `google_storage_bucket_object` × 3 | `sales_quotes_config_prod`, `sales_quotes_config_test`, `sales_quotes_open_view_sql` | object `name` and `source` — one per YAML, plus **one per SQL file** the YAML lists (Terraform doesn't infer SQL files from `bq_view`; a missing one means that view's SQL never reaches GCS) |
 | `google_cloud_run_v2_job` × 2 | `etl_sales_quotes`, `etl_sales_quotes_test` | `name` (`plex-etl-<pipeline>` / `plex-etl-<pipeline>-test`) and the `REPORT_CONFIG_GCS_PATH` value (`reports/…` vs `test/…`) |
-| `google_cloud_scheduler_job` × 2 | `etl_sales_quotes_test`, `etl_sales_quotes_test_retry` | `name` (`plex-<pipeline>-sync-test[-retry]`), the job reference in `uri`, and the test `schedule` cron (Mountain time, `var.scheduler_time_zone`) — pick a free 10-minute slot from [EMAIL_SCHEDULE.md](EMAIL_SCHEDULE.md). The retry keeps `var.retry_scheduler_cron`. **Prod has no scheduler:** add the new prod job's rows to `PlexOps.etl_schedule` instead (see [ETL schedule](#etl-schedule-prod--plexopsetl_schedule)). |
+| `google_cloud_scheduler_job` × 2 | `etl_sales_quotes_test`, `etl_sales_quotes_test_retry` | `name` (`plex-<pipeline>-sync-test[-retry]`), the job reference in `uri`, and the test `schedule` cron (Mountain time, `var.scheduler_time_zone`) — pick a free 10-minute slot from [EMAIL_SCHEDULE.md](EMAIL_SCHEDULE.md). (No `-retry` scheduler since 2026-11-12; the test cron runs Monday-Friday via `local.test_cron_weekdays` or a `1-5` day-of-week.) **Prod has no scheduler:** add the new prod job's rows to `PlexOps.etl_schedule` instead (see [ETL schedule](#etl-schedule-prod--plexopsetl_schedule)). |
 
 Keep the `lifecycle { ignore_changes = [...image...] }` block on both jobs.
 
@@ -322,7 +344,7 @@ never in the subject — check the body for those.
 | Cloud Run jobs (15 pipelines) | `plex-etl-<pipeline>` — e.g. `plex-etl-sales-orders` (1 PM / 6 PM / 11 PM probe + 4 AM full) | `plex-etl-<pipeline>-test` — e.g. `plex-etl-sales-orders-test` (7:10 PM Mountain) |
 | Schedulers | None per job (since 2026-10-19): the ETL dispatcher starts jobs from `PlexOps.etl_schedule` — see [ETL schedule](#etl-schedule-prod--plexopsetl_schedule). Exception: Label Design keeps `plex-label-design-sync` (every 15 min) and `plex-label-design-push-sync` (6:05 PM sweep; each run that extracts starts the push itself) | `plex-<pipeline>-sync-test` |
 | Every job's time | [EMAIL_SCHEDULE.md](EMAIL_SCHEDULE.md) | |
-| Failure retry | One follow-up probe 15 min later from the dispatcher; no `-retry` scheduler | 9:45 PM Mountain daily (`plex-<pipeline>-sync-test-retry`, 12 jobs) — see [Failure Retry](#failure-retry-945-pm-mountain) below |
+| Failure retry | One follow-up probe 15 min later from the dispatcher; no `-retry` scheduler | none since 2026-11-12 (the 12 `-test-retry` schedulers were removed; test runs are Monday-Friday) |
 | Plex ODBC Host | `vox.odbc.plex.com` ✅ | `vox.test.odbc.plex.com` ✅ |
 | BigQuery Dataset | `PlexProd` | `PlexTest` |
 | Report config (YAML) | `gs://voxdatalake-report-configs/reports/` | `gs://voxdatalake-report-configs/test/` |
@@ -422,6 +444,22 @@ Every emailed run carries one of these status badges:
 | **PARTIAL** | Yellow | One or more extractions failed (ODBC error, BQ write error); other extractions completed successfully — check the Errors and Notes sections, and the failed rows in the extraction table |
 | **FAILED** | Red | Job crashed before completing — ODBC connection refused, config load failed, BigQuery unreachable |
 | **NO CHANGES** | Grey | A probe run found nothing changed in Plex since the last clean run, so nothing was extracted and BigQuery is unchanged. Short template, same subject. |
+| **SUCCESS · NO NEW DATA** | Yellow | The run loaded cleanly, but Plex returned exactly the data earlier probes saw, while 2 or more runs failed to connect in the last 6 h. During an outage Plex can answer with a frozen copy (11-04/11-05), so this run does **not** show Plex is current. Since 2026-11-05. |
+
+**"No new data" (since 2026-11-05).** Whenever a run's probe sees the same Plex
+data as the probes before it (the config entry is ignored), the "why it ran" line
+says since when: *Plex's data in these tables is the same as at ...*. Slow tables
+(supplier returns: unchanged since 10-19) say this on ordinary days too; it is
+information, not a warning. Only while Plex is failing to connect (2+
+`ODBC connection failed` rows in `PlexOps.etl_dispatch_log` in the last
+`OUTAGE_NOTE_HOURS`, default 6) does the badge turn yellow. Then the
+`job_run_log.detail` of that clean run starts with `No new data:`, and the digest
+shows the row as NO NEW DATA and counts it in its headline. The run's status stays
+`success`, because the breaker and dispatcher read it and a working connect is
+healthy evidence for them. Test jobs never flag, because they have no dispatch log. Code:
+`no_new_data_info()` in `main.py`, `_data_age_note()` in `email_utils.py`;
+tests: `tests/test_no_new_data.py`. **Plex is really back** when a probe sees *new*
+data (a fingerprint change), not when a run connects.
 
 Since 2026-10-19:
 - **Times are Mountain,** and the subject's date is the Mountain date, so an
@@ -438,6 +476,24 @@ For known error signatures (e.g. a specific ODBC error code), the Errors section
 ---
 
 ## Change Probe
+
+**Changed tables only (since 2026-11-12).**
+- **What changed:** with `probe_mode: auto`, a probe run that finds changes re-extracts only the
+  tables whose probe value changed (`tables_to_extract` in `main.py`). The other tables stay as they
+  are in BigQuery, and every view is rebuilt as before. The run email lists those tables as
+  "unchanged, kept".
+- **Still extracts everything:**
+  - the 04:xx full run on weekdays;
+  - a changed config;
+  - a first run;
+  - the run after a failed or partial one.
+- **The trade-off:** a change the probe columns cannot see is picked up at the next full run, the
+  next morning, or Monday after a weekend. Turn it off with the job env `PROBE_PER_TABLE=0`.
+- **Why:** measured 11-12. part_routing re-extracted all 18 tables 28 times in a week (~8.5 min
+  each) while its big tables changed ~0.1% a day; one small table (`Part_v_Part`) changes daily.
+- **Flat_BOM's probe** in sales_orders now watches content (count, max component, part and level, sums
+  of quantity and level), not `Flat_BOM_Key`. Plex regenerates that key daily, so ~214k of
+  240k rows "changed" every day while the content changed in ~231.
 
 Every pipeline can start a run with a cheap question to Plex: has anything I
 read changed since my last clean run? If not, it skips the extraction.
@@ -544,13 +600,13 @@ and test YAML. Review the dry run first.
 
 Since **stage B of probe phase 2 (2026-10-19)**, prod ETL run times live in a
 **table**, not in Cloud Scheduler. There are no per-job prod schedulers and no
-prod retry. Test jobs keep their nightly scheduler and the 9:45 PM retry
+prod retry. Test jobs keep their nightly scheduler (Monday-Friday since 2026-11-12; the 9:45 PM retry was removed then)
 below. The dispatcher (`etl-dispatcher`, called every 5 minutes)
 starts whatever is due. Test jobs keep their own nightly schedulers.
 
 **See the schedule:**
 ```sql
-SELECT job_name, run_time, mode, enabled FROM `voxdatalake.PlexOps.etl_schedule`
+SELECT job_name, run_time, mode, days, enabled FROM `voxdatalake.PlexOps.etl_schedule`
 ORDER BY run_time, job_name;
 ```
 
@@ -570,7 +626,15 @@ WHERE job_name = 'plex-etl-sales-orders';
   extracts. Keep one `full` time a day per job: it catches edits the probe
   can't see.
 - **`run_time`:** America/Denver wall clock (`HH:MM`).
-- **A typo is reported, not ignored.** A bad `run_time` or `mode` appears in
+- **`days` (since 2026-11-12):** `all`, `weekdays` or `weekends`, America/Denver
+  dates; NULL means `all`. To save money, Saturday and Sunday run only two
+  probes per job: the 04:xx `weekends` probe rows and the 23:xx `all` rows.
+  The 13:xx and 18:xx probes and the 04:xx `full` run are `weekdays`, so
+  Monday 04:xx is a full run again and the full run comes back within 72 h.
+  Set up by `deploy/etl_dispatcher/weekend_schedule.sql`. Batch email roles
+  are counted among the rows that run that day, so the weekend 4 AM probe
+  batch has its own first and last job.
+- **A typo is reported, not ignored.** A bad `run_time`, `mode` or `days` appears in
   the dispatcher's `errors` (Cloud Logging, `etl-dispatcher`).
 
 **What happened today:**
@@ -618,6 +682,11 @@ over the batch's digest role, so the digest still goes out.
 When Plex stops answering ODBC, retrying every job is useless and mails a
 failure per job. The dispatcher stops instead.
 
+> **A long outage:** while ODBC was frozen from 2026-11-04, Label Design (and
+> live copies of Shipping Revenue and Shipper History) ran from Plex's own
+> screens through an hourly laptop task. See
+> [PLEX_SCREEN_EXTRACTION.md](PLEX_SCREEN_EXTRACTION.md) to rerun, check or retire it.
+
 1. **Opens:** the two newest finished runs that say anything about Plex both
    failed with `ODBC connection failed` (`OUTAGE_THRESHOLD`). A failure of
    another kind (bad SQL, a view) does not count either way.
@@ -657,13 +726,107 @@ log shows failures since the last good run, which closes the streak without a
 row every 15 minutes. Its Cloud Run `max_retries` is 0: the retry used to hit a
 down Plex twice per run, and the next 15-minute run is the retry.
 
+**A long outage mails "start the live screens"** (since 2026-11-09). The
+breaker mails once, when it opens, and a day-long outage then looks like a
+short one. So when a prod run fails to connect, `main.py`
+(`maybe_send_screens_alert`) also reads this log: if ODBC failed in **every one
+of the last 6 hours** (`SCREENS_ALERT_HOURS`) and fewer than a quarter of the
+runs reached Plex (`SCREENS_ALERT_MAX_UP_SHARE`), it sends one email with its own
+subject, `[Plex ETL] - ACTION NEEDED: Plex ODBC failing for 6 h, start the live
+screens — <date>`, with the PowerShell to start the task
+([PLEX_SCREEN_EXTRACTION.md](PLEX_SCREEN_EXTRACTION.md)).
+- "Failed" is `odbc_health`'s bad: `held-outage`, `lost`, a failed connect, or a
+  run Cloud Run killed. A share, not "breaker open for 6 h": on 11-06 a canary
+  connected now and then, closing the breaker, while almost every run failed.
+- At most once per 24 h (`SCREENS_ALERT_REPEAT_HOURS`): the email is logged here
+  as `reason = 'screens-alert'`, `outcome = 'alert'`, which nothing else reads
+  (no Plex evidence, no follow-up, never busy). The same inert shape is used by
+  `stale-alert` (main.py) and `login-alert` (the screens job's failed-login email,
+  one per cause per 24 h); each is read only by its own dedupe.
+- Not sent while the screens job has already switched a report to the screens
+  (`PlexOps.live_source.use_live`, since 2026-11-10), from test, or for failures of
+  another kind.
+- Backtest on this log (10-20 → 11-09): it would have fired 10-25 18:05 MT and
+  11-04 17:20 MT (then 11-05 18:40 MT), and on no normal day.
+
+**Stale data mails too** (since 2026-11-10). On 11-10 Plex's ODBC answered every
+login and query, but its data stopped at ~08:10 MT, caught up at ~12:50, and stalled
+again at 12:09 data. Every run succeeded, the Label Design probe saw no change, and
+order 675 reached Monday only after a hand run. So every prod run now reads, right
+after connecting, the newest order update (`Sales_v_PO.Update_Date`), production
+record (`Part_v_Production.Record_Date`) and shipper (`Sales_v_Shipper.Add_Date`)
+since 4 days ago, and logs `ODBC data freshness (MT): ...; lag N min`
+(`check_odbc_freshness`). On a weekday from 09:00 to 17:00 MT, when even the newest of
+the three is **2 h** old or more (`STALE_ALERT_MINUTES`), it sends `[Plex ETL] -
+ACTION NEEDED: Plex ODBC data is N h old — <date>`.
+- Backtest 10-20 → 11-10: the longest gap between 08:00 and 17:00 on a weekday is 48
+  min, so it never fires on a normal day. A holiday with no activity can fire it once;
+  the email says so.
+- At most once per 24 h, logged here as `reason = 'stale-alert'`, `outcome = 'alert'`
+  (inert, like the screens alert). Not sent while the screens already load, or from
+  test. Any error in the check is logged and the run carries on.
+- Three reads of about 0.3 s each.
+- To see the lag over a day:
+  `gcloud logging read 'textPayload:"ODBC data freshness"' --project=voxdatalake --freshness=1d`.
+
+### Watchdog and screen reconciliation
+
+**Since 2026-11-12:**
+- **Cadence:**
+  - Weekdays: the watchdog every 30 min, the screens job at 01/05/09/13/17/21:20 plus hourly
+    releases-only from 06:20 to 16:20.
+  - Weekends: the watchdog hourly (`plex-etl-watchdog-weekend-sync`), the screens at 05:20, 13:20 and
+    21:20 (`plex-live-screens-weekend-sync`).
+- **"ODBC behind" alerts:** they compare Plex's REST API with ODBC (`plex_api_lag.py`), so a quiet Plex
+  never looks behind. Rules: `docs/ODBC_VS_SCREENS.md`, "One measure for every alert".
+
+Since 2026-11-10 two jobs watch the ETL from outside it:
+
+- **`plex-live-screens`** (every 4 h): Plex screens (Label Design, revenue, shipments) vs
+  ODBC vs BigQuery, and the switch to the screens while ODBC is behind. Every Plex login
+  is logged (`PlexOps.plex_login_log`) and screenshotted; a failed one mails Emilio alone. Full description:
+  [PLEX_SCREEN_EXTRACTION.md, Reconciliation](PLEX_SCREEN_EXTRACTION.md#reconciliation-cloud-job).
+- **`plex-etl-watchdog`** (`watchdog.py`, every 30 min at :10/:40): checks that each part
+  ran. Results in `PlexOps.watchdog_log`; one email lists the problems new in 24 h.
+
+| Check | Fails when | Usual cause and fix |
+|---|---|---|
+| `freshness_facts` | `CALL PlexOps.refresh_data_freshness('PlexProd')` fails (since 12-02; it runs first every pass and returns after a metadata check when no input changed) | the routine or `data_freshness_facts` is missing or broken: `./scripts/deploy.sh`; until fixed the Data Source labels and ODBC alerts read the last stored facts. `docs/reports/data_freshness.md` |
+| `dispatch_missed` | a slot in `etl_schedule` older than 35 min has no dispatch row | the `etl-dispatcher` function or `plex-etl-dispatcher` scheduler is down; redeploy the function |
+| `dispatch_stuck` | a dispatch row still open after 150 min | the dispatcher is not ticking (it closes runs as lost at 120 min) |
+| `label_design_running` | weekdays 5:30-17:45, no Label Design log row for 40 min | runs killed by the timeout, or the scheduler stopped |
+| `label_design_pending` | lines in `label_design_report` not on Monday in two passes (since 12-02 the view is read only when a PlexProd `raw_*` / `live_*` table or the push log changed since a pass that found 0; logged as `info: 0 lines, inputs at <ms>`) | the push failed; `gcloud run jobs execute plex-etl-label-design-push` |
+| `screens_job` | no `screen_recon` row for 5 h, or a screen failed 2 runs running | the screens job, its login or a screen changed |
+| `odbc_connect` | weekdays 5:30-17:45, 3 of the last 4 Label Design runs got "ODBC connection failed" (since 2026-11-11) | Plex ODBC refusing sessions ("Session refused by service", 11-11 06:46-10:16); nothing to fix on our side, tell Plex support if it lasts (D33) |
+| `odbc_vs_plex` | Plex's REST API (`connect.plex.com/sales/v1/orders`, ~1 s, read-only) has order changes our ODBC copy lacks, the oldest over 6 h (`ODBC_PLEX_LAG_MIN`; ODBC refreshes about every 4 h, so 6 h is a missed refresh) | ODBC frozen or refusing (11-11: frozen at 11-10 16:10 MT until ~10:00 while Plex changed orders from 06:xx); tell Plex support (D33). If Plex's API cannot be read, the check is blind and says so: each read retries a 5xx or a network error 3 times, and the watchdog mails on the 3rd failing run in a row (a 401/403 key problem on the 2nd), since 12-11 (one hour of HTTP 500 had mailed) |
+| `label_design_coverage` | a Label Design line (release Label Design, order Pending Fulfillment) that Plex's REST API has had for over 75 min (5 h outside weekdays 6-18) is in neither ODBC nor the releases screen, two runs in a row (since 2026-11-20) | the screens job and ODBC are both missing it: check `plex-live-screens` and its login, then ODBC. `docs/PLEX_API_THIRD_SOURCE.md` |
+| `raw_freshness` | a `raw_*` table with rows not rewritten in 30 h (84 h over a weekend); a table only Label Design extracts passes while a clean Label Design probe ran inside that window (since 2026-12-14) | Plex returns 0 rows (the ETL keeps yesterday's, D3) or a pipeline stopped |
+| `msl_daily` | no `msl_demand_daily` row for today after 7:30 | the scheduled query failed |
+| `usage_monthly` | from the 2nd, no `part_usage_monthly` rows for last month | the scheduled query failed, or its guard refused a month with no production records; re-run the month (docs/reports/part_usage_monthly.md) |
+| `backups` | no full snapshot set (20+ tables with one `_YYYYMMDD` stamp, `live_*` backups not counted) in the last 8 days | `backup_snapshots_weekly` failed (it failed 10-27 to 11-09 for want of `deleteSnapshot`; fixed by the dataset grant 11-10, then run by hand: 32 tables dated 20261110); since 2026-12-01 also: a table listed in `backup_snapshots.sql` that exists but is not in the newest set: the job skipped it, read its run log (11-23 and 11-30 skipped 3 after a renamed Monday table, `docs/JOBS_AUDIT_2026-12-01.md`); since 12-03 the query finds every ordinary table in 8 datasets, so the check wants every such table created before the set plus the `required` list, and the daily `backup_definitions_daily` run (`Backups.object_definitions_runs`) within 50 h |
+| `dr_copy` | the weekly copy into the DR project (`<dr_project>.dr_meta.dr_copy_runs`) older than 9 days, missed tables, or unreadable (since 12-03; skipped while `dr_project` is empty) | scheduled query `dr_copy_weekly` in the DR project: its run history in the DR console; re-run `./scripts/dr/setup_dr.sh` (safe). `docs/DISASTER_RECOVERY.md`, "Off-project copies" |
+| `test_cascade` | fewer than 12 test jobs logged since 7 PM yesterday | a test scheduler paused or failing |
+| `schedulers` | a Cloud Scheduler job is not ENABLED, or failed in the last 2 h | someone paused it, or its target is broken |
+| `image_drift` | a job runs a different build than the rest | a failed Cloud Build deploy step |
+
+A check that errors reports `check broken: ...` and counts as a failure.
+
+**Who watches the watchdog:** Google Cloud Monitoring, which mails
+`local.ops_alert_email` (first of `report_to_emails`) directly, not through SendGrid:
+- no `watchdog heartbeat` log line for 90 min;
+- no `recon heartbeat` for 9 h;
+- any email send failure in a Plex job (`Failed to send`, SendGrid config/key);
+- more than 3 runs killed by their task timeout in an hour.
+
 **Is Plex down right now?**
 ```sql
 SELECT job_name, reason, outcome, dispatched_at, detail
 FROM `voxdatalake.PlexOps.etl_dispatch_log`
-WHERE reason IN ('canary', 'recovery') OR outcome = 'held-outage'
+WHERE reason IN ('canary', 'recovery', 'screens-alert', 'stale-alert') OR outcome = 'held-outage'
 ORDER BY dispatched_at DESC LIMIT 30;
 ```
+Or in one row: `SELECT * FROM voxdatalake.PlexOps.odbc_health`. To tell our
+side from Plex's, run the ODBC probe ([PLEX_ODBC_PROBE.md](PLEX_ODBC_PROBE.md)).
 
 **Connect deadline (the job side).** Each Plex connect gets 60 s wall-clock
 (`CONNECT_DEADLINE_SECONDS`), 3 attempts (`CONNECT_ATTEMPTS`), backoff 20 s
@@ -679,7 +842,13 @@ curl -s -H "Authorization: Bearer $(gcloud auth print-identity-token)" \
 
 ---
 
-## Failure Retry (9:45 PM Mountain) — TEST jobs only since 2026-10-19
+## Failure Retry (9:45 PM Mountain) — REMOVED 2026-11-12
+
+> **Removed 2026-11-12 (cost cuts, PR #147).** The 12 `plex-<pipeline>-sync-test-retry` schedulers
+> are gone: they started a container every night and, as the caution below found, never actually
+> retried anything. A failed test run now stays failed until the next weekday night; the watchdog's
+> `test_cascade` check reports it. The section below is kept as history.
+
 
 > **Prod no longer has this.** Since probe phase 2 stage B, prod jobs have no
 > `-retry` scheduler and `max_retries = 0`. A failed prod run gets one
@@ -791,7 +960,8 @@ Code is on GitHub (every branch pushed). Terraform state lives in `gs://voxdatal
 - **Restore one (to a new table, then compare before swapping):** `bq cp -f voxdatalake:Backups.PlexOps__etl_schedule_20261027 voxdatalake:PlexOps.etl_schedule_restored`
 - **Take a fresh one:** `bq cp --snapshot --expiration=7776000 voxdatalake:PlexProd.safety_incidents voxdatalake:Backups.PlexProd__safety_incidents_<YYYYMMDD>`
 - **Not covered:** the manual-data app's Google Sheet is the record for its tables (the BigQuery tables mirror it), and the three Apps Script projects hold their own deployed copies.
-- **Weekly:** scheduled query `backup_snapshots_weekly` takes a fresh snapshot of every covered table each Monday 06:00 UTC. The table list is `terraform/backup_snapshots.sql`; add a table there to cover it.
+- **Daily demand history:** scheduled query `msl_demand_daily` (every day 13:00 UTC) appends one row per part to `PlexProd.msl_demand_daily`: gross vs netted component demand, so the trend Jennilyn asked for exists. It can't be rebuilt from Plex, so it is in the backup list. Re-run by hand: run `terraform/msl_demand_daily.sql` as the ETL account; it replaces today's rows. **Re-run it the same day** the watchdog's `msl_daily` mails: the day cannot be rebuilt later (11-24 is a permanent gap; Google failed to start the job and does not retry).
+- **Weekly:** scheduled query `backup_snapshots_weekly` takes a fresh snapshot of every covered table each Monday 06:00 UTC. The table list is `terraform/backup_snapshots.sql`; add a table there to cover it. A table that is missing or fails is skipped and the rest are still taken; the run then fails naming each skipped table (since 2026-12-01; read it with `gcloud logging read 'resource.type="bigquery_dts_config" AND severity>=WARNING' --freshness=10d`). **Renaming or dropping a listed table means editing the list in the same change**, or the watchdog's `backups` check fails.
 
 ## Data Safety Guards
 
@@ -895,7 +1065,7 @@ echo -n 'SG.your-key-here' | \
 
 ```hcl
 sendgrid_enabled  = "true"
-report_from_email = "marketing@parasolgroupinc.com"
+report_from_email = "bizops@voxnutrition.com"   # since 2026-11-20 (was marketing@parasolgroupinc.com)
 report_to_emails  = "emilio.dominguez@parasolgroupinc.com,jennilyn.tockstein@parasolgroupinc.com"
 company_name      = "Vox Nutrition"
 ```

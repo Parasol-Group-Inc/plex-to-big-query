@@ -1,0 +1,488 @@
+Anthony Raitani  00:00
+Called this, I think. I think I know what it is, but please guide. Well, mostly
+
+Emilio Dominguez  00:07
+is just about you know getting all the context for the PCS software. Okay, great. Like you have like you have a lot of things like not like super prepared, but you told me that you have some things, some things to to show me, right?
+
+Anthony Raitani  00:28
+Some things to show you. Yeah. Okay, let me show you. Um. Okay. Just a minute. Let's go here. Okay, the the my goal here. This is a, in my opinion, a large. This, in my opinion, would be one of the most Unique things Parasol has done for a company in a very long time. Jennilyn knows has done many unique things and made many tools. This would be like a full-on. My the vision I have for this is this is the tool that PCS uses for a a disproportionate amount compared to other companies of their daily processes, because it's very unique. It's very repetitive. It's the same thing. Doesn't matter how much they scale. It's going to be the same concept. Like it can be. They can have something built that they use for their inventory to track their orders, to track their shipments, to track their production, their scheduling, their staff, like this actually can be made for PCS. I would not even dream of doing this for Vox or QSM. Like this, this can work for PCS. So, as Jennilyn can give more context into her past life here, there has been many iterations of forms of tools and spreadsheets made to do things for PCS. They've all been good in the moment in the scope they had. I'm just trying to expand this to let's take care of it all because we made a tool that scheduled machinery, scheduled jobs, tracked inventory, tracked orders, tracked quotes, all pricing. It built our pricing, tracked our SKUs, all this stuff. Then we hired a sweet soul that is an office manager at PCS named Tanya, and she just didn't follow it and made her own. I don't know their way to talk through. I just went truly rogue and did her own thing.
+
+Jennilyn Tockstein  02:52
+Kind of knew that would happen though. Like I was like, this is we did things to Google Sheets we knew would break.
+
+Anthony Raitani  03:02
+Yep, yep, yeah. I
+
+Jennilyn Tockstein  03:04
+advised us not to do them,
+
+Anthony Raitani  03:07
+and then and then did them. And then when someone had to work in it every second of every day, they said, "I'm either going to die or I'm going to make my own version the best I can." So she made her own version the best she can, and I would give it genuinely for the fact that she has extremely limited skills and what she did. Vibe coding, it's a it's a good tool, but it massively misses the mark in terms of how large of organization organization we are, the type of information we need, the security, the reliability of it. It's trash in those aspects. It's very bad. It's a vibe coded app script, essentially on steroids. So let me share with you what is here, so you can get an idea of some of these things that she has made. And the reason I think I know PCS is ready for an upgrade in six months is because Emilio, in one year, we will have a building five times as big for PCS. It will do a lot more production. It'll be a lot larger. We'll have more team members. Like I want to just build a warehouse management, manufacturing, sales order, CRM, hybrid thing just for them. Okay, so this is her tool that she has made. I don't know how to add you guys, so we're gonna look at mine real quick. Let me see. I actually could give you my login, so I don't give a crap. So one second. You could go there, select me, and use 3161. So I just messaged you the login, so you can play around too. So, okay, gonna go in here. Gonna go into this big, big old tool, and it takes a long time to load because it's an app script running off of Google Sheets.
+
+Emilio Dominguez  05:07
+All right,
+
+Anthony Raitani  05:08
+so give it a second. Okay, the team there uses this daily. They have connected printers to it. They use it like people have tablets. They're running stuff. They're using this with logins. It's feeding daily inventory out. Like this is a very actively everyday use tool for the past two and a half months at this company. I want to massively upgrade it and make it real and do it correctly because the sheet. This is running off of one Google sheet with I'm not joking like 120 tabs of a bunch of mess. What would be tables of just misery? Okay, it's just not right. So what happens here in this tool that we need to scope out is essentially everything in here plus additional things that we will not even have time to talk about today. But let's go to you know some operations category here for a second. Jennilyn, have you seen this?
+
+Jennilyn Tockstein  06:10
+I don't think so.
+
+Anthony Raitani  06:13
+Okay. Well, this is her version of the manufacturing job schedule, kind of. Yeah,
+
+Jennilyn Tockstein  06:22
+like a. it's just a interface.
+
+Anthony Raitani  06:26
+Yes, it's an it's an interface to a spread. It's an app script off of running off of a sheet that the sheet cannot be looked at because it's unused. It's you must look at it through this view.
+
+Emilio Dominguez  06:36
+Sure.
+
+Anthony Raitani  06:37
+And it doesn't do everything we need it to do. So there's a lot of holes and gaps because it's just very limited scope. So an example, like there's so much to go through here. This is an area that's got this is orders. So this is orders that are out there. So there's an order for this company, an order for Western Botanicals, an order for BioBottle H3 blah blah blah. It'll have orders, part numbers, quantity, what's available. There's that. Okay, so there's an area to view orders. There's an area that suggests what should be manufactured. Let's just wait for it. That can't possibly be right. Okay, great broken area. We're going to go to manufacturing schedule. So this is a big proponent to this tool. Is we have machines. So we've got
+
+Emilio Dominguez  07:32
+one
+
+Anthony Raitani  07:33
+machine, two machine, three machine. We know what they are currently running. This is a skew, a product skew. It's like we're running this right now. It's gonna estimated be going for 300 more hours. Here's our scheduled jobs for what products are running on it, so the team members know what to do. So this is all. I'm gonna Jennilyn made 98% of all of this, and
+
+Emilio Dominguez  07:59
+then she
+
+Anthony Raitani  08:00
+slaughtered it, put it into another sheet, and did this. So there's there's job schedules very important. Um, and we can go off of like a calendar view. These are all things they want. So this stuff are things that the owners, because Charlie owns it, and this Emilio is one company where the general manager, his name is Daniel.
+
+Emilio Dominguez  08:28
+The
+
+Anthony Raitani  08:28
+only other person, this is the only company that has an own. He's an owner as well. Every other company is all Charlie, but this is like he's another owner of 40%. So we have a lot of things that he wants to see in this form. This can all be replicated. This is all just we'd establish how we'd set up tables in the back end, and you can literally just copy this type of stuff, but just make it faster, quicker, more intuitive stuff like that. But like you don't need to like reinvent the wheel on these things. That you'll need to invent stuff when we add things that are not here, but you got all this stuff. So I mean, literally, you just need to kind of click around and like look what you see on these tabs because this is just would take me three hours to go through this whole tool.
+
+Emilio Dominguez  09:12
+Sure thing.
+
+Anthony Raitani  09:13
+They have shipments. They know they're scheduling like shipment IDs. They have PDF attachments. It connects to Google Drive, so there's those things. When they receive raw goods, I'm going to go to receiving. They've got like this intake form to receive a type of inventory. The partner. So if I went to bags, there's certain bags. Like this is just like it's a receiving inventory software, kind of. We'll call it. You fill in the information. It logs the inventory. Great. This all feeds to a live inventory sheet over here. Okay, so we've got total inventory. Search by like just all the stuff. I not all the stuff. You just need to kind of look at this for seriously like two hours. Sit on here and just click through tabs and see what's there. What what we need to do just to explain more of this the scope. This right now is helping them track inventory and it is helping them schedule jobs decently well. What this is missing that we need to consider is I want our properly created app to have very clean tables of data, so that we can manage the insane volume that there will be of the amount of SKUs
+
+Speaker 1  10:52
+we have.
+
+Anthony Raitani  10:52
+We have like 280 SKUs right now. There will be 1000s within a couple years of a different type of a bottle, a different color, different shape, different lid. I want a very. We need a very easy way to. This is where Jennilyn can talk for a second if she wants. There's this whole other sheet. This is Jennilyn's baby, and she did very well
+
+Jennilyn Tockstein  11:17
+on it. Very Well,
+
+Anthony Raitani  11:21
+sorry. This is this is her Frankenstein or something, or something she had to make was forced to make under duress. There you go. Yes, that's better. Not a baby. You don't love it. It was forced. Okay, so this is something that takes an insane amount of time to handle. We do quarterly price adjustments. We need to manage all of our inventory. We have a bunch of. There's just a way to manage inventory that syncs throughout the whole system because right now it does not. It's like you change it here, change it another sheet, then Hanya uploads it to her tool, and then it kind of works. Like it's just a very broken, messed up thing. Tons of opportunities for error, etc. But this sheet does a bunch of calculations to develop pricing tiers for the bottle. So far to go right here, we've got a part number, a description, and then you have 25 tiers of pricing, okay? That are based off of volume. Some things that don't exist now is like this is not automatic. We don't know what a customer's volume is. We have to run a report. We should be able to just click into a customer, see what tier they're on because it's referencing the proper tables that we can edit in an admin setting. That we have their total purchase history volume. We know what their pricing should be. We should be able to make them a make them not like a payable invoice, but like a quote from this, like what customer they are, their purchase volume. It should automatically apply the tiers they're on. We should be able to track that, you know, see all their order history really easily, etc., and they'd be buying bottles at certain tiers. But this one, this
+
+Emilio Dominguez  13:07
+one that you are showing, is not tied to the previous app, right? To the app script. No, no, that other one. Yep, they live separately, right?
+
+Anthony Raitani  13:14
+Yep, yep. Right now, her tool just manages inventory and what is being made, which is fine, except except it's not fine, but it's fine for right now. It's but there is a gap, right? There is a gap
+
+Emilio Dominguez  13:35
+customer versus what is the customer having? Yes,
+
+Anthony Raitani  13:40
+essentially want you to want yeah want you to. This is hard, Emilio. This I this is in my mind months. Okay, if you do it fast, you're great. Um, this is this is a longer project, and when we can do it right, there are no rush for this. I just want us to work on this because they will need it. They do need it, and I, you know, want it done before the end of the year, so we can have it ready for the new building.
+
+Emilio Dominguez  14:06
+And when is the new building happening?
+
+Anthony Raitani  14:09
+11 months, 10 months from now.
+
+Emilio Dominguez  14:12
+Right on.
+
+Anthony Raitani  14:12
+So, Jennilyn, I don't even want to explain this. There's just, it's like when you get to a certain point, we'll have to talk about it.
+
+Jennilyn Tockstein  14:23
+Yeah. So one part of it, and this is a part I can help with if needed. One part of it is going to be taking the costing calculator and throwing it in BigQuery because trying to do a costing calculator in Google Sheets is just dumb. Like you have to have all of these tables, and they have to be formatted exactly for the cells to reference each other, and it's just silly. But that's that's all this is. There's like three tabs of just costing calculator, and it's it would be simple to throw into BigQuery with like a little interface in your app, the goal is to be able to have an infinite number of costing calculation opportunities, so that they can say, if we add another line, but we change our efficiency to this and we change our hours to this, what would it cost? And if the color increased in price by 10%, but we decreased our commissions by 2%, what would the cost be? They want to be able to do that, like on the fly for these hundreds of SKUs. Doing that in a Google Sheet is, yeah,
+
+Emilio Dominguez  15:41
+yeah. But but I
+
+Jennilyn Tockstein  15:42
+think it's just going to be putting that those calculations into BigQuery, and then one part of the the software would be that costing calculator, like both the engine that runs all value of inventory, all sales cost of inventory, and then a place to hypothetically determine, and then all of it would have its own like manual overrides. So some of it might say that the cost is X, price is Y, and they might say, "Well, that's Q, but we're gonna do whatever anyway." So manual override areas as well,
+
+Anthony Raitani  16:31
+with like version histories of like what was that three months ago, six months ago, et cetera. Like we, it's a historical data tracking, which is like not. It's kind of possible here with just a bunch of different things, but like even to make a proper pricing sheet to send customers, it's just complicated. I think it's really, it's not intuitive for a customer. It causes friction, and I will add another another massive part to make this the forever tool. There's no reason we could not connect this inventory, this pricing sheet, customer information into our WooCommerce website and allow them to log in and see pricing on their tier. Like there's just that is absolutely possible. I know it is possible. I've built a wholesale site on WordPress before. Obviously, only 50 SKUs, not 1000 with 25 tiers. It had you know way less with five tiers, but it is absolutely possible to do. We have live inventory. We know what's being made. We have literal ETAs of when things are going to be done because they're scheduled. We have we have customer information. We have their purchase history. We have what they should buy at, and we can add ACH payment applications onto our WooCommerce store. We can log into a credit card and just like, hey, log in and place your order. Don't even bother talking to to us. Just buy your bottles like a normal human being should be able to do in 2026. So, anyways, it's creating a costing calculator. It's creating a product log, like a product organization where we are controlling our SKUs, what our products are, our naming. That's a lot kind of convention naming convention style. When there's like one table that has one product name that pushes everywhere, it it makes it impossible to have one table with a product SKU that's that's one way, one with another way. Pricing would be uniform, pushes through the whole system as opposed to right now multiple different tables, multiple different tools. I've literally dealt in the last 30 days with I think six pricing pricing discrepancies because someone was looking at a different tab, like the wrong version, a Q3. You know, it's not the live one, and and they did a quote for something wrong, which we've made things like Jennilyn made to prevent that. But that still, there's way too much human error that is allowed. We need to build something that is just a clean human error is almost impossible type situation because you know obviously user access levels could do different things, but needs to scale. Get out
+
+Jennilyn Tockstein  19:08
+of sheets.
+
+Anthony Raitani  19:10
+Get it out of sheets. Get it out of sheets. Proper data organization, better calculations, sync to the website, live inventory, customer logins.
+
+Jennilyn Tockstein  19:22
+Are you gonna want to ship to do the shipment tracking, the inventory location tracking, and purchase tracking, job tracking? Like it's gonna be like a full mini MES. It is.
+
+Anthony Raitani  19:39
+Yes, I didn't even show those.
+
+Jennilyn Tockstein  19:42
+And like each of those orders, shipments, costing, like all the way through, all of those prices and time spend change based on how they package the bottles. Like, is it in a box? Is it wrapped? Are they doing X, Y, Z? And so there's going to be multiple options throughout, not just from like the type of plastic and the type of color and the commission tier, but also based on how the finished good is kitted, so I think it shouldn't be an issue if we store the costing brain as just costs, and then add on each piece, right? Of like the the plastic in the boxes and the. I think where Anthony will need to maybe push back on Charlie a little bit is some of the if this person if that person plus this plastic gets separate costing, it might need to just be at the end instead of yeah, where you where you
+
+Anthony Raitani  21:05
+apply a discount at the end.
+
+Jennilyn Tockstein  21:06
+Because right now, like certain commissions are added in before certain production costs, and certain commissions are added in after. And I would say that when it gets cleaned up, you should probably just clean it all up so that it's really easy to. There's not if we threw what we had in there now into a calculator, it would not be visible because right now there's still like fractions of pennies off, and it's like why is this? And it's like oh because the the commission was applied at the box for this person, but not at this person at this level, and murky.
+
+Anthony Raitani  21:47
+Yep, exactly. We are just brain dumping, Emilio. Once again, yeah,
+
+Emilio Dominguez  21:52
+no worries. But I'm thinking those shipments are aligned to sales to just have a very like robust sale order tracking,
+
+Anthony Raitani  22:04
+yeah. Area, yeah. And here's here's things we don't need to do in this system, because it's it's in everything, but it's not everything. We do not need to create shipping labels. We don't need to connect shipping carriers. We just we're doing that outside. We up we have the documents created through here. That's fine. Yeah, we track that it's been shipped. You know, we don't need to. We're not like building every app in the world. We don't. So we don't need to take pay. Don't need to take payment. Don't need to.
+
+Jennilyn Tockstein  22:32
+You do track payment invoices and right. We actually would be able to with
+
+Anthony Raitani  22:38
+with QuickBooks, and we'd actually be able to track it, sync it up that it's been paid, so we don't need to like process the payment through this tool. But yes, connect to QuickBooks. They've been paid. Absolutely, there's an aspect to this. There's a whole other area that people in this company work in, or quality, and it is. Would this be PCS GYB? Oh, okay. So every single production run that happens. So every lot number, which is about once a week, or if it's a new color, it's a different thing. We have quality people that are checking bottle dimensions, thickness, bench strength, holes, etc., and we have to create C of A's for These, so there's these templates need to be filled in, you know they're manually typed in, whatever. It's like we need to. This also needs to be a feature of this tool. Of hey, I'm clicking into a a lot number. I'm going to go fill out the the fields to verify that it matches what it should be. We're going to generate a PDF. We're going to attach it to it. That PDF is going to follow that order all the way through. So when we do a shipment, it gets emailed to the customer, and they have this verification form that it's all checked, like stuff like that. Similar to Plex, kinda, but a way, way scaled down. This is this is as basic as it could get in terms of quality, and it will not change. Um, so we'll scope that part out as well, but that's a whole other area to be aware of. I would love to be able to we can connect Google Drive to show files would be great. So we need to like have a bunch of file storage in there. We just have storage through Google Drive connected to the app. Yeah, that's that's the very it's the highest. It's the broad view.
+
+Emilio Dominguez  24:51
+Sure thing. Yeah,
+
+Anthony Raitani  24:52
+I I know, and I told this to you, and I'm sorry it hasn't happened. I need to. I feel like I need to outline some areas that are not that don't have an example of like what we're hoping to have with this, but I need your brain to think about how to organize the tables of data we need to properly feed the information and then build the interface. It's more of like typical software development: start with the structure. Truly, a wireframe. We could use a wireframe feature inside of. I think would be actually pretty useful. We could do if you've seen. Just don't look at this. It's okay. Nothing bad for you guys. You know we have these cool whiteboard features.
+
+Emilio Dominguez  25:46
+We are only seeing the the quality the quality form right now. Yeah.
+
+Anthony Raitani  25:53
+I didn't know. I don't know. But I'm just saying for ClickUp that you have access
+
+Emilio Dominguez  25:58
+to. Okay.
+
+Anthony Raitani  25:58
+You can go in here, me and you, and we could whiteboard. Yeah, yeah.
+
+Emilio Dominguez  26:02
+Like the higher entities, like the the ones that are going to be commanding all the minor parts. So I'm thinking like costs, like the sales, like
+
+Anthony Raitani  26:16
+yes,
+
+Emilio Dominguez  26:16
+shipments, and and then everything starts to just get dumped into those big areas in things that need to be related, and how we are going to be relating those, even outside things like QuickBooks and things like that, right? But yeah, we can we can do that. Either you start that by a very rudimentary drawing on okay, these are the main parts, and then we narrow those parts or these big those big areas down. Or I do it also just exploring the app, getting what I'm seeing, you know, and then going to you and say, okay, this is what I have on the main parts, and then the the small ones. What else do we need to scope into this, like this big wireframe? Right.
+
+Anthony Raitani  27:16
+Yep. It needs a wireframe to start. So exactly what you're saying. I can give a very rudimentary some things that are new or we don't have something to to show of like features we need to add and then yeah you're going in there we can review it together we talk to Jennilyn ping ideas off her with it and we build this big beautiful app
+
+Emilio Dominguez  27:41
+yeah because then every one of those small parts get the business rules that we really don't know right now, or it's just okay. Maybe we do know by some of the algorithms on the app on these app scripts, but they are not documented, right? So yeah, getting all the document documentation first, and all the inner parts for for the system, and what does what on every you know what on every part. That's the you know the the biggest task on standardizing all those inner parts, right, and scaling, right, because you want that to scale, and as it said, infinitely scaling, but that's that part, right, scratching, scratching everything from the ground, right.
+
+Anthony Raitani  28:37
+Yep.
+
+Emilio Dominguez  28:38
+So yeah, I also wanted to just ask about the velocity, or what could be the the best way to handle that based on what I've been doing, like health and jenniling. So we get together once a week. We have more velocity into that, or because it really has a lot of things. Yes, this is a this is a
+
+Anthony Raitani  29:10
+low priority fill your this this is a low priority project that the more time goes on, just gets higher priority. Like deadline for this is, you know, a very good clean start to using this tool would be when they move into this building, which will be November, December, January of next year. Because we'll have to move all the inventory, we'll have to recount it, we'll have a downtime of a week, like it's like let's restart everything. We're starting fresh. It's a new year, etc. I I don't see a need to push for this right this second. That the only thing that brings urgency to this task is the very poor data and reporting that has that now has been caused because we're using this different tool, and so we have limited visibility as leadership to know what's happening because that was not thought through when the new thing was made. So that's where like some time stress urgency comes from, which I don't care if you and Jennilyn or something. What I think I don't even know. I do know actually. We need to see data, but it's like not your guys's problem that it died because it was there and now it's not, and it's not your fault, Jennilyn. And so there's frustration around that where I have communicated like, hey, I'd love to make this just all right, and you know, give Emilio six months, and we can make a tool that can just give us this data perfectly across the board. So I'm just rambling. I don't know. We need to figure out. We need to figure out a reporting type thing, which is where I need to like kind of connect Jennilyn and Hanya with, and struggle through that conversation, and then get some data, and then we'll be okay for a while, and then we build this app that will be like a
+
+Emilio Dominguez  31:09
+phase zero, right?
+
+Anthony Raitani  31:11
+It's it's a phase zero. We need information, which is more of
+
+Jennilyn Tockstein  31:16
+can can you have Hanya give Emilio and I the script. So, so when you go to
+
+Anthony Raitani  31:31
+show me, I don't even know what you're talking. I don't know how you even do that. Just so I can see.
+
+Jennilyn Tockstein  31:34
+Yeah. So right now, like this is what Emilio and I do sometimes with projects is I'm like, hey, I have this thing, right? Like,
+
+Anthony Raitani  31:45
+yeah,
+
+Jennilyn Tockstein  31:46
+does it a little web app made for the sales team to make parts in Plex, and I want to make sure somebody else can edit this so we can go into it. All of my pieces of code are attached to this project, so she likely just has one, and you can share it. So I gave Ernest editor access to this, so that if something needs to change urgently, I'm not there. Ernest has been in this enough that he should know where to fix things.
+
+Anthony Raitani  32:22
+Yeah.
+
+Jennilyn Tockstein  32:22
+So if you could have Hanya give Emilio and I access, we could look and see because I'm sure some of the reporting you want is being recorded somewhere, but without access into this, I don't know where it's going. Yeah. So having us start looking through her thing would probably be a great place to start. You can even
+
+Emilio Dominguez  32:48
+dump it to BigQuery, BigQuery, and just have that information there.
+
+Anthony Raitani  32:54
+And I know she's getting data because if you see, I'm gonna take over my screen real quick.
+
+Jennilyn Tockstein  33:00
+Yeah, let me get out of here.
+
+Anthony Raitani  33:01
+Um, she built on just this little whatever a little dashboard that shows some stuff. Let me go back. I guess last month. So a lot of this information is what we want. It's just Charlie, me, Justin are not going to come in here, log in, look at this dashboard, wait nine minutes for it to load to see stuff that's not exactly we want. So it's like the information is here. Need to pull it out, stick to the dashboard. It's like for example, bottles made. We have the number.
+
+Emilio Dominguez  33:36
+Bottles
+
+Anthony Raitani  33:36
+inventory. We have the number. We have machine information, usage information in low inventory, like this is like similar the stuff that we need. Like the information is there, is what I'm saying.
+
+Emilio Dominguez  33:48
+Right on. Yeah, the
+
+Jennilyn Tockstein  33:49
+band aid might be to right now. It's all writing into this Google sheet, and the band aid might be to either write it into BigQuery or pull it from BigQuery, and then we can just put it on a Data Studio dashboard for you with your QuickBooks stuff, and then that will get you by until
+
+Anthony Raitani  34:17
+exactly
+
+Jennilyn Tockstein  34:17
+until it's done.
+
+Anthony Raitani  34:20
+Yep, I think that would be very, very useful. Yeah, that would be very useful. What was I doing real quick? Oh, I was messaging Jania. Okay, I'll finish that. Okay, well, there's the things.
+
+Emilio Dominguez  34:38
+Right on.
+
+Anthony Raitani  34:39
+Bonnie says, "Good, it's job security, Emilio. Okay,
+
+Emilio Dominguez  34:47
+that's how
+
+Anthony Raitani  34:48
+you got to look at it. Okay,
+
+Emilio Dominguez  34:49
+yeah,
+
+Anthony Raitani  34:50
+so keeps you going. Um,
+
+Jennilyn Tockstein  34:52
+I think Emilio. I mean, could we get the band aid on now and then maybe start the new one next January, and then have like the goal of having it done in six months. That way, if it takes longer, or Charlie has very specific like, no, I wanted this in a table, and it's not in a table. Design requirements that don't appear until the last minute. We have time to to get through it, and either it gets implemented early or it's at least for sure ready on time.
+
+Emilio Dominguez  35:28
+Yeah, we can get some milestones there, like for the six months.
+
+Jennilyn Tockstein  35:32
+Yeah, and we could meet weekly, and I would say maybe just like an escalating amount of time spent on it, or it might start making up like 20% of your weekly hours, and then towards the end, more if if needed.
+
+Emilio Dominguez  35:49
+Right on.
+
+Jennilyn Tockstein  35:50
+Would that sound like what you're envisioning, Anthony?
+
+Anthony Raitani  35:53
+Yep, perfectly. Because yeah, you can't sprint on this with like full time, because we're not even ready to give you answers to some things yet. Because it's like we need to think through it, make it right. It can't be blitzed. Take your time. Yes.
+
+Emilio Dominguez  36:12
+Okay.
+
+Anthony Raitani  36:13
+Exactly.
+
+Emilio Dominguez  36:14
+Hey, zero. It is okay. Okay.
+
+Jennilyn Tockstein  36:18
+Yeah.
+
+Anthony Raitani  36:20
+Okay. I messaged Hania, so she will give you access to her and this app.
+
+Jennilyn Tockstein  36:31
+Correct. Yeah, that would be great.
+
+Anthony Raitani  36:37
+Okay, we'll be done there because there's too much, so it'd just be waste of time to talk more.
+
+Emilio Dominguez  36:47
+Yeah, I think we've made good progress.
+
+Anthony Raitani  36:49
+Emilio, do you have do you have a preferred wireframing tool, or do you care if I start it in ClickUp?
+
+Emilio Dominguez  36:57
+It's okay with ClickUp.
+
+Speaker 2  36:59
+Okay,
+
+Emilio Dominguez  37:00
+no worries. Yeah,
+
+Anthony Raitani  37:00
+we'll do a ClickUp whiteboard. I'm just familiar with it. It'll be a rough draft. Then you can make it another version. Start building the the roots for it.
+
+Emilio Dominguez  37:11
+Yeah, the good thing is that we can then just do the backlog there and create all the inner parts. Yeah, right. And actually, with
+
+Anthony Raitani  37:20
+it in ClickUp, we can actually attach you can attach tasks to whiteboard items.
+
+Emilio Dominguez  37:26
+Right on. So
+
+Anthony Raitani  37:27
+it actually could be a way better way to track the whole. Yeah,
+
+Emilio Dominguez  37:30
+definitely. Okay. Okay.
+
+Anthony Raitani  37:33
+Well, thanks for forcing me to have the call, guys. Appreciate it.
+
+Jennilyn Tockstein  37:37
+Yeah, and Emilio, do you have a few minutes speaking of wireframes, so I can show you. I mean, you can see too if you want, Anthony. It's a wireframe for the picking app.
+
+Emilio Dominguez  37:50
+Right on.
+
+Anthony Raitani  37:52
+You know, since I run Vox now, might as well check.
+
+Jennilyn Tockstein  37:55
+So I talked to Diego today for about an hour about how they currently do things, how they used to do things, how he wants to do things.
+
+Emilio Dominguez  38:08
+Okay, and
+
+Jennilyn Tockstein  38:08
+this is basically five pages of it, and this would be kind of like the the homepage for I call them the creators. It's it's going to be Diego and Alan. They want to be able to make the pick by typing in the job number. No, they don't want the
+
+Emilio Dominguez  38:33
+the long list, right? Yeah,
+
+Jennilyn Tockstein  38:35
+because because there's always going to be so many jobs, and yeah, need to know like, can this be picked yet? They they want to go off of their own scheduling tools. They don't want any integration with that. They just want to be able to say, "I want someone to pick this job," so they can type the job in. They want to name the pick. So that's right. Here's this pick name. The area they pick the destination or can change it. They want to assign it to a list. This list is going to be based off of a position name list from Plex that we can pull in. I suggested the priority and time and a note.
+
+Speaker 3  39:22
+Then
+
+Jennilyn Tockstein  39:23
+for each of the materials, it's just gonna let them know when they assign the pick if we don't have enough. And the rules are pretty simple. We don't include a list of locations I can provide, and the status has to be okay or released, and it can't be passed used by. So that would like we would deduct those from the inventory. They make a little pick,
+
+Emilio Dominguez  40:01
+but do we still have the ability to pick partial, like not the full in.
+
+Jennilyn Tockstein  40:06
+Yeah, they do partial sometimes. So that way, that way they can choose whether or not, like, if they didn't know it was a partial and they don't want to do it, they can click out.
+
+Emilio Dominguez  40:18
+But it's flagged, flagged as a partial. Yeah. Right. Okay.
+
+Jennilyn Tockstein  40:23
+And then when the picker, like one of the screens, they they want to be able to click on their name. So Diego wants to be able to say, "I'm going to give Marion this pick. I'm going to give Joe this pick." And and then the Pickers, when they come on their tablet, they can just click on their name and click on their name. They can see their list of picks, and then instead of listing like all the inventory down, collapsing the palettes, and then if they want to like uncollapse the palette, they can because. right now, yeah, right now having each container from each palette like listed out is is way too much scrolling.
+
+Emilio Dominguez  41:13
+Yeah, definitely. So
+
+Jennilyn Tockstein  41:14
+that way they can come in. It'll show them like as they click. Like, I want to take these ones, having it sum at the top.
+
+Emilio Dominguez  41:27
+Okay.
+
+Jennilyn Tockstein  41:29
+And
+
+Speaker 4  41:32
+then,
+
+Jennilyn Tockstein  41:32
+and then they can come in and look at this. So the the what they're gonna do. We don't want to move it in the app. This is just to make lists. So what they do or used to do in Data Ninja was they would make these pick lists. They would look at it and they'd be like, "Yeah, I'm gonna go to location 107 and I'm gonna take that palette over there, and I'm gonna go to this location and take that palette, and then they would go and they would move it in the system, and then they come back to their tablet and say, "Okay, now I'm going to move these two," or however it is they do it. But they would go back and forth, and they'll they'll move it in the system, which is great because it'll get their name stamp, their timestamp, like all of that will happen in Plex and record all that info so we know who moved what and when. The only thing we don't get is I was thinking we would add the job number to the note, but we can't. So instead, this would part would probably be the more time-consuming part is to keep track of when they mark their pick as done a list, so that way, if two jobs get picked for bottling line six and that stuff is all sitting there, they know that you know this material is for this job. So just having like a a last five business day list of everything that was picked, and they can kind of go to the area. So if I'm I'm a machine operator in labeling, I can just click on labeling on the line I'm working and be like, oh, okay, Joe brought me this for job two, and and have the detail. It'll also be helpful because right now it's even with allocation when they've wanted to audit their picks before, it's actually really difficult to audit the picks. We had to do a lot trace to figure out what containers were picked for an order, which was fine. I mean, we can do it in Plex, but this would be a really easy way for the manager of each area to track what was picked and why.
+
+Emilio Dominguez  43:56
+Right on. Okay, so no movements here, just some no
+
+Jennilyn Tockstein  44:00
+movements
+
+Emilio Dominguez  44:01
+Plex, and this is going to be the way to pick to create the lists and track also who created what and what the assignments are for the containers, right?
+
+Jennilyn Tockstein  44:16
+So it's like a middle ground, right? So we're just taking Plex's jobs and inventory, and saying, "Hey, we're going to put these inventory on these jobs," and like not doing anything with it besides making it look pretty and usable, so that the Pickers can pick and they'll do it all in Plex. But this just helps them know what to pick because when they when they allocate in Plex, the the manager of all the Pickers for all areas has to select each carton, like and allocate it, and then go back two steps and select the next box, which is why it takes hours when it used to take like a minute. Correct. So he just wants to assign jobs to his Pickers. His Pickers should be able to follow the rules of FIFO partials, and it would be nice to have the app do it as well. And I'll send you this and like the the base rules of locations to exclude an order of inventory to include, but I don't because it's not going to move anything, and all it's doing is interfacing with it. Like I don't feel like it's a big lift.
+
+Emilio Dominguez  45:35
+Sure. What about reversions? Do you have reversions there, or is every everything like staying only sync within the picking list and the creations, but if you have a misstep that you want to revert, will you be able to do that? Yeah, any of it, right?
+
+Jennilyn Tockstein  46:02
+Yeah. So if I came into here and I selected these containers, I physically go to move it and say these two containers don't exist because I haven't marked it as done yet. Then we should be able to come in here and say we'll pick these two, uncheck these two, and then they can like delete those containers themselves in Plex.
+
+Emilio Dominguez  46:29
+Okay. So most of the heavy lift is in Plex, right? Like doing that inside. Yeah,
+
+Jennilyn Tockstein  46:39
+it's mostly just allowing them to interface with the jobs plus inventory and communicate, and like Diego being able to see that he didn't send any pics to certain people would be really helpful for him. So he's like, okay, yeah, the next job I'm going to send to Eric. Eric has no picks yet. He's got 1010 Pickers that pick 30 to 50 jobs a day.
+
+Emilio Dominguez  47:15
+And that list comes from Plex, right? It's kind of like updated by the team. It's not you won't. have the ability here, like to to create a a picker, right? Like someone, a person, right? Yeah. Just the picking. And it's
+
+Jennilyn Tockstein  47:34
+nice because, like, instead of taking that massive list of jobs and all of the inventory for all the jobs, it's it's a little bit simpler where he's gonna type in the job number and then we pull the inventory for it.
+
+Emilio Dominguez  47:49
+Yeah, because the movements were the problem with this the demo app, like getting 26 ingredients thrown through the API and just waiting for that respond and get Blake also to verify that to say, okay, the the process was completed, right? Everything was moved, but yeah, right on.
+
+Jennilyn Tockstein  48:12
+Okay, I'll send this to you, and then we can set up a time to meet maybe later this week, and figure out how long it'll take and what half of it's
+
+Emilio Dominguez  48:29
+built, right? Half of it, like from the moment, yeah, yeah, the API and and the listing of everything. So just narrow it down to just the the job that you want. That's going to be quite easy because right now it's just pulling everything, right? And it's taking good numbers on because of cash and and things like that. But yeah, right on. So that's that. Sorry. Reversing
+
+Anthony Raitani  49:00
+back to PCS for a second, it is safe to assume. Just I'm asking you two to confirm the way code is written in Google App Scripts. Pretty much nothing there when we make the actual real software is going to be the same code, right? Like it would be. It
+
+Jennilyn Tockstein  49:20
+could be if you wanted to copy and paste it somewhere else. I mean, no, I'm just
+
+Anthony Raitani  49:25
+saying, like we're not even going to use the same tables. We're not using we're not using sheets. We're going to use tables. It's going to be structurally different. Like nothing in her app script that she wrote, almost nothing, will actually be used like code wise. But we might visually make some things look similar to things that are used to using. But like we can't, we're not gonna. There's like no time saving with the code you wrote. Is what I'm asking. Very little.
+
+Emilio Dominguez  49:50
+Maybe on the things that you wrote, Jennilyn, on the machines that I was looking at, like tracking of the jobs on the machines and the algorithms that handle that. Like, but then on just very complex things that she might do, wiring things up within that code will just get the idea.
+
+Anthony Raitani  50:14
+Yeah, it's the idea I'm trying to transform into yeah
+
+Emilio Dominguez  50:17
+the back end, the business rules, the code will be strictly different, and the stack will be quite different. Paper in mostly either Node or PHP for that. Yeah, yeah,
+
+Anthony Raitani  50:33
+yeah. Okay, that's what I thought. Just wanted to make sure I wasn't gonna say something. Yeah, it
+
+Emilio Dominguez  50:36
+will be like like a App Script 3.0 or reloaded. It will be just like a different a different software stack on that.
+
+Anthony Raitani  50:46
+Yeah. Okay.
+
+Emilio Dominguez  50:50
+Right on.
+
+Anthony Raitani  50:53
+Alrighty. Okay, guys. Thank you for
+
+Emilio Dominguez  50:57
+having me.
+
+Anthony Raitani  50:58
+Yep, yep. Thanks for being here. Have a good one. See you guys. Have a good one. Bye. Bye.
+
+
+Transcribed by https://otter.ai

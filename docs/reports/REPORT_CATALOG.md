@@ -50,11 +50,14 @@ Business-facing documentation for every deployed report in this pipeline — one
 | Orders Over $10k | Sales | ✅ Built | [sales_orders_over_10k_report.md](sales_orders_over_10k_report.md) |
 | Orders Over 10k Bottles | Sales | ✅ Built | [sales_orders_over_10k_bottles_report.md](sales_orders_over_10k_bottles_report.md) |
 | Customer List by Sales Rep | Sales | ✅ Built | [sales_customers_by_rep_report.md](sales_customers_by_rep_report.md) |
+| Customer Addresses (ship-to / bill-to) | Sales | 🔬 Built 2026-12-09, awaiting first run | [customer_addresses_report.md](customer_addresses_report.md) |
 | Revenue per Sales Rep | Sales | ✅ Built | [sales_revenue_by_rep_report.md](sales_revenue_by_rep_report.md) |
 | RUSH Open Sales Orders | Sales | ✅ Built | [sales_orders_rush_open_report.md](sales_orders_rush_open_report.md) |
 | Sales Order Allocation | Sales | ✅ Built | [sales_order_allocation_report.md](sales_order_allocation_report.md) |
 | Open Quotes | Sales | ✅ Built and deployed 2026-08-23 | [sales_quotes_open_report.md](sales_quotes_open_report.md) |
 | Open RMAs | Sales | ✅ Built and deployed 2026-08-23 | [sales_returns_open_report.md](sales_returns_open_report.md) |
+| Part Usage by Month (usage per part per month, daily average; plus `part_usage_month_to_date`) | Supply Chain | ✅ Scheduled query + month-to-date view, 2026-11-10 (October backfilled) | [part_usage_monthly.md](part_usage_monthly.md) |
+| Data Freshness (which source each report reads, how current) | Operations | ✅ Terraform view, 2026-11-10 | [data_freshness.md](data_freshness.md) |
 | Label Design Queue | Sales | ✅ Deployed; Monday push live in prod since the 2026-10-19 cutover (test push paused) | [label_design_report.md](label_design_report.md) |
 | Label Design Push Latency | Sales | 🛠 Built 2026-10-20, not deployed yet | [label_design_push_latency.md](label_design_push_latency.md) |
 | Work Orders | Production | ✅ Built | [work_orders_report.md](work_orders_report.md) |
@@ -63,6 +66,7 @@ Business-facing documentation for every deployed report in this pipeline — one
 | Printing Open Work Orders | Production | ✅ Built | [printing_open_work_orders_report.md](printing_open_work_orders_report.md) |
 | Encap Daily Report | Production | ✅ Built | [encap_daily_report.md](encap_daily_report.md) |
 | Blending Daily Report | Production | ✅ Built | [blending_daily_report.md](blending_daily_report.md) |
+| Work Center OEE (daily, Plex) | Production | 🛠 Draft 2026-12-14 | [workcenter_oee_daily_report.md](workcenter_oee_daily_report.md) |
 | Labeling Daily Report | Production | ✅ Built | [labeling_daily_report.md](labeling_daily_report.md) |
 | Packaging Daily Report | Production | ✅ Built | [packaging_daily_report.md](packaging_daily_report.md) |
 | Bottling Job Schedule | Production | ✅ Built | [bottling_job_schedule_report.md](bottling_job_schedule_report.md) |
@@ -71,12 +75,14 @@ Business-facing documentation for every deployed report in this pipeline — one
 | Purchasing Pending Requisitions | Supply Chain | ✅ Built | [purchasing_pending_requisitions_report.md](purchasing_pending_requisitions_report.md) |
 | Part Obsolescence | Supply Chain | ✅ Built | [part_obsolescence_report.md](part_obsolescence_report.md) |
 | Inventory Activity | Supply Chain | ✅ Built | [inventory_activity_report.md](inventory_activity_report.md) |
+| Raw Material Container Status Changes | Quality | ✅ Live 2026-12-02 (18,835 status changes since 10-14) | [raw_material_container_status_changes_report.md](raw_material_container_status_changes_report.md) |
 | Part On-Hand Inventory | Supply Chain | ✅ Built and verified against Plex’s Inventory Summary screen | [part_on_hand_inventory_report.md](part_on_hand_inventory_report.md) |
 | Inventory Risk Analysis | Supply Chain | ✅ Built | [inventory_risk_analysis_report.md](inventory_risk_analysis_report.md) |
 | MFG Job Schedule - Inventory Availability (partial) | Production | ✅ Built and deployed 2026-08-26 | [mfg_job_schedule_inventory_availability_report.md](mfg_job_schedule_inventory_availability_report.md) |
 | MFG Job Schedule - Success Metrics (Done/YTD List, unified) | Production | ✅ Built and deployed 2026-08-26 | [mfg_job_schedule_success_metrics_report.md](mfg_job_schedule_success_metrics_report.md) |
 | MFG Job Schedule - FG Testing Pending | Production | ✅ Built and deployed 2026-08-26 | [mfg_job_schedule_fg_testing_pending_report.md](mfg_job_schedule_fg_testing_pending_report.md) |
 | MFG Job Schedule - YTD Gate Stats | Production | ✅ Built and deployed 2026-08-26 | [mfg_job_schedule_gate_stats_report.md](mfg_job_schedule_gate_stats_report.md) |
+| Production records (current), `part_production_current` | Production | ✅ Built 2026-11-06: raw production plus Plex's screens while ODBC is frozen | [part_production_current.md](part_production_current.md) |
 | Weekly Production Update | Production | ✅ Built and deployed 2026-08-26 (partial) | [weekly_production_update_report.md](weekly_production_update_report.md) |
 | Quality Supplier Returns Pending | Supply Chain | ✅ Built and deployed 2026-08-23 | [quality_supplier_returns_pending_report.md](quality_supplier_returns_pending_report.md) |
 | Inventory Snapshot | Inventory | ✅ Built | [inventory_snapshot_report.md](inventory_snapshot_report.md) |
@@ -111,6 +117,7 @@ Business-facing documentation for every deployed report in this pipeline — one
 | Bottling \| Open Jobs with Sales Orders | Production | 🛠 In repo 2026-10-26, deploy pending | [bottling_job_open_with_orders_report.md](bottling_job_open_with_orders_report.md) |
 | Inventory \| Approaching MSL | Supply Chain | ✅ Live in PlexProd 2026-10-27; unit and coverage fix 2026-10-28 | [approaching_msl_report.md](approaching_msl_report.md) |
 | Vox Scorecard \| Inventory Value Total | Inventory | ✅ Deployed and verified 2026-09-01 — 0 rows (genuinely empty upstream) | [inventory_valuation_total_report.md](inventory_valuation_total_report.md) |
+| Vox \| Inventory by Lot with Best By | Inventory | ✅ Live in PlexProd 2026-10-30 — reconciles to the valuation total | [inventory_lot_detail_report.md](inventory_lot_detail_report.md) |
 | Vox Scorecard \| Avg Daily Usage | Supply Chain | 🔬 Deployed 2026-09-01, 0 rows, formula unverified against real data | [inventory_avg_daily_usage_report.md](inventory_avg_daily_usage_report.md) |
 | Vox Scorecard \| Top Quantity Ranking | Supply Chain | ✅ Deployed and verified 2026-09-01 — 0 rows (genuinely empty upstream) | [inventory_top_quantity_report.md](inventory_top_quantity_report.md) |
 | Vox Scorecard \| Cycle Count Accuracy | Supply Chain | ✅ Deployed 2026-09-11; date fix 2026-09-22; per-location accuracy fix deployed 2026-09-25 | [part_cycle_count_report.md](part_cycle_count_report.md) |

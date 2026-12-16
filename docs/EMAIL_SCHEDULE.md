@@ -57,19 +57,33 @@ page.
   **`[Plex ETL] - Sales: Label Design push — <date>`** only when something went
   wrong or it added a label to Design & QA, at most once a day per problem
   (since 2026-10-27).
-- **Every email goes to the same 3 people, prod and test alike** —
-  `emilio.dominguez@parasolgroupinc.com`, `jennilyn.tockstein@parasolgroupinc.com`,
-  `marketing@parasolgroupinc.com` (`report_to_emails` in `terraform.tfvars`).
-  No separate test-only recipient list exists — see "Worth deciding" below.
+- **Since 2026-12-01 every email goes to Emilio and BizOps only, prod and test alike** —
+  `emilio.dominguez@parasolgroupinc.com`, `bizops@voxnutrition.com` (`report_to_emails` in
+  `terraform.tfvars`; also `SENDGRID_RECIPIENTS` on `monday-to-bigquery-vox`, outside Terraform).
+  Before: the same 3 people (Emilio, Jennilyn, marketing@parasolgroupinc.com).
+- **Jennilyn gets one morning digest instead (since 2026-12-01, her request via Emilio).** Every
+  email any job sends is a row in `PlexOps.email_log` (`email_utils._send`, inside Cloud Run jobs
+  only). The watchdog's first pass at or after 7:00 AM MT, every day, sends
+  "[Plex ETL] - Morning Digest: N to check" (or "all clear") to `digest_to_emails`
+  (`terraform.tfvars`: Jennilyn, Emilio, BizOps). It lists the emails that needed action first
+  (ACTION NEEDED alerts, FAILED / PARTIAL reports) with their key lines, then the rest grouped by
+  subject, test-environment emails as one line, send failures, and when the Monday scorecards sync
+  last refreshed. It covers everything since the previous digest; a sent digest is a
+  `morning_digest` row in `watchdog_log`, so a missed 7:10 pass catches up at 7:40. Google
+  Monitoring alerts (heartbeats, failed sends) go to Emilio only and are not in the log.
+- **Sender: `bizops@voxnutrition.com`** for every ETL job since 2026-12-01 (`report_from_email`;
+  set on 11-20 but held for the ETL until 12-01, D43) and for `monday-to-bigquery-vox` since 11-20.
+  Both addresses are verified senders in SendGrid; voxnutrition.com has no SendGrid domain
+  authentication (DMARC `p=none`, so mail is delivered, and Gmail may show "via sendgrid.net").
 - **30 Cloud Scheduler jobs** back these jobs: the `plex-etl-dispatcher` (every
   5 minutes, starts all prod pipelines except Label Design), one nightly
   trigger per test pipeline plus a retry on 12 of them
   (`plex-<pipeline>-sync-test[-retry]`), and Label Design's `plex-label-design-sync`,
   `plex-label-design-sync-test` and `plex-label-design-push-sync` (live; the
   test push and its scheduler were removed 2026-10-27).
-  Prod pipelines have no `plex-<pipeline>-sync` scheduler any more. (Two *other* schedulers —
-  `monday-daily-sync` and `monday-daily-sync-VoxScorecardsLive` — also live in
-  this GCP project but belong to an unrelated Monday.com integration, not this
+  Prod pipelines have no `plex-<pipeline>-sync` scheduler any more. (One *other* scheduler —
+  `monday-daily-sync-VoxScorecardsLive` (the older `monday-daily-sync` was deleted 2026-11-19) — also lives in
+  this GCP project but belongs to an unrelated Monday.com integration, not this
   pipeline.)
 
 ## Full schedule

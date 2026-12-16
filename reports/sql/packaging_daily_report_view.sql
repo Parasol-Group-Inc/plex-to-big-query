@@ -35,11 +35,38 @@
 -- not the job's, so a record with no job is still judged.
 -- BULK CASES STAY COUNTED (Jennilyn, 2026-10-22): 9xxxx-BK parts ("BULK
 -- CASE", e.g. 93336-BKVOXNU-1) have no 5-part job, so they are exempt.
+-- CUTOVER 2026-11-01 (Jennilyn, 2026-10-30): "we want to track
+-- bottling/packaging totals for parts that start with 9 starting now." She
+-- removed the 5-part BOM from those 9-parts so the output is no longer made
+-- twice. The drop above applies only to records dated before 2026-11-01, so
+-- October and earlier keep their numbers; from November 9-parts count. About
+-- 14 in-use 9-parts still have a 5-part BOM; finishing that change is hers.
+-- 5/9 PARTS DROPPED AGAIN (Jennilyn, 2026-11-13, D27): "if we can drop those
+-- it'd be great. There are only 5 active parts ... still using this 5/9 double
+-- count setup. We are still phasing these out." So a Bottling 9-part record is
+-- also dropped, at ANY date, while its part still has an active BOM line to a
+-- 5-part: that output was already counted on the 5-part's job (checked
+-- 11-13: 93147-10, 93055-45 and 93334-01 each had their 5-part bottled the
+-- same week). Only 9-parts whose 5-part BOM is gone count from November.
+-- The rule reads the CURRENT BOM: once she removes a part's 5-part BOM, that
+-- part's earlier records count again. Pin the part list then if past months
+-- must not move (OPEN_ITEMS D27).
+-- bottling_9part_with_5_bom_qty: the good 9-part output that rule dropped
+-- from November, per day and workcenter. It is NOT in actual_qty. It goes to
+-- 0 when her phase-out is finished.
 --
 -- Not re-extracted — bq_view entry in reports/work_orders.yaml.
 -- PLACEHOLDERS: {gcp_project} and {dataset} are replaced at runtime.
 -- GRAIN: one row per workcenter per production date.
+--
+-- DATA SOURCE LABEL (2026-11-10): every row also carries data_source, data_as_of and data_label
+-- from PlexOps.data_freshness, report group 'production': 'odbc' or 'live' (Plex screens), and
+-- how current that data is (ODBC: newest change delivered; live: when the screens were
+-- read). Terraform defines that view. The query below is the report itself, unchanged;
+-- its ORDER BY no longer guarantees row order (sort in the reader).
 
+SELECT __b.*, __src.data_source, __src.data_as_of, __src.data_label
+FROM (
 WITH prod AS (
   SELECT
     p.Quantity,
@@ -54,9 +81,20 @@ WITH prod AS (
       NULLIF(SAFE_CAST(CAST(p.Record_Date AS STRING) AS DATE), DATE '1970-01-01'),
       NULLIF(DATE(SAFE_CAST(CAST(p.Record_Date AS STRING) AS TIMESTAMP)), DATE '1970-01-01')
     ) AS production_date
-  FROM `{gcp_project}.{dataset}.raw_Part_v_Production` p
-)
+  FROM `{gcp_project}.{dataset}.part_production_current` p
+),
 
+nine_with_five_bom AS (
+  -- 9-parts that still have an active BOM line to a 5-part (see CUTOVER).
+  SELECT DISTINCT SAFE_CAST(b.Part_Key AS INT64) AS part_key
+  FROM `{gcp_project}.{dataset}.raw_Part_v_BOM` b
+  JOIN `{gcp_project}.{dataset}.raw_Part_v_Part` c
+    ON SAFE_CAST(c.Part_Key AS INT64) = SAFE_CAST(b.Component_Part_Key AS INT64)
+  WHERE STARTS_WITH(TRIM(c.Part_No), '5')
+    AND COALESCE(SAFE_CAST(b.Active AS INT64), 1) != 0
+),
+
+totals AS (
 SELECT
 
   prod.production_date,
@@ -76,7 +114,13 @@ SELECT
   -- had already disproved (docs/CHEATSHEET.md, Booleans), and it counted no
   -- scrap at all. `!= 0` catches either value, so scrap is never dropped.
   SUM(IF(COALESCE(SAFE_CAST(prod.Rejected AS INT64), 0) = 0, SAFE_CAST(prod.Quantity AS FLOAT64), 0)) AS actual_qty,
-  SUM(IF(COALESCE(SAFE_CAST(prod.Rejected AS INT64), 0) != 0, SAFE_CAST(prod.Quantity AS FLOAT64), 0)) AS scrap_qty
+  SUM(IF(COALESCE(SAFE_CAST(prod.Rejected AS INT64), 0) != 0, SAFE_CAST(prod.Quantity AS FLOAT64), 0)) AS scrap_qty,
+
+  -- Added 2026-10-30 (CUTOVER above): good output on 9-parts (bulk cases
+  -- excluded) that is counted, i.e. whose part has no 5-part BOM line.
+  SUM(IF((STARTS_WITH(COALESCE(TRIM(prod_part.Part_No), ''), '9') AND NOT REGEXP_CONTAINS(COALESCE(TRIM(prod_part.Part_No), ''), r'^9[0-9]{4}-BK'))
+         AND COALESCE(SAFE_CAST(prod.Rejected AS INT64), 0) = 0,
+         SAFE_CAST(prod.Quantity AS FLOAT64), 0)) AS bottling_9part_qty
 
 FROM prod
 
@@ -100,9 +144,51 @@ LEFT JOIN `{gcp_project}.{dataset}.raw_Personnel_v_Employee` emp
 LEFT JOIN `{gcp_project}.{dataset}.raw_Part_v_Part` prod_part
   ON SAFE_CAST(prod.Part_Key AS INT64) = SAFE_CAST(prod_part.Part_Key AS INT64)
 
+LEFT JOIN nine_with_five_bom f5
+  ON f5.part_key = SAFE_CAST(prod.Part_Key AS INT64)
+
 WHERE wc.Workcenter_Group = 'Bottling'
   AND (NOT STARTS_WITH(COALESCE(TRIM(prod_part.Part_No), ''), '9')
-       OR REGEXP_CONTAINS(COALESCE(TRIM(prod_part.Part_No), ''), r'^9[0-9]{4}-BK'))
+       OR REGEXP_CONTAINS(COALESCE(TRIM(prod_part.Part_No), ''), r'^9[0-9]{4}-BK')
+       OR (prod.production_date >= DATE '2026-11-01' AND f5.part_key IS NULL))
 
 GROUP BY prod.production_date, workcenter, workcenter_group
-ORDER BY prod.production_date DESC, workcenter
+),
+
+-- The output the 5/9 rule dropped from November (see 5/9 PARTS DROPPED AGAIN).
+dropped_5_9 AS (
+  SELECT
+    prod.production_date,
+    wc.Name                                             AS workcenter,
+    SUM(IF(COALESCE(SAFE_CAST(prod.Rejected AS INT64), 0) = 0,
+           SAFE_CAST(prod.Quantity AS FLOAT64), 0))     AS qty
+  FROM prod
+  JOIN `{gcp_project}.{dataset}.raw_Part_v_Workcenter` wc
+    ON SAFE_CAST(prod.Workcenter_Key AS INT64) = wc.Workcenter_Key
+  JOIN `{gcp_project}.{dataset}.raw_Part_v_Part` prod_part
+    ON SAFE_CAST(prod.Part_Key AS INT64) = SAFE_CAST(prod_part.Part_Key AS INT64)
+  JOIN nine_with_five_bom f5
+    ON f5.part_key = SAFE_CAST(prod.Part_Key AS INT64)
+  WHERE wc.Workcenter_Group = 'Bottling'
+    AND STARTS_WITH(COALESCE(TRIM(prod_part.Part_No), ''), '9')
+    AND NOT REGEXP_CONTAINS(COALESCE(TRIM(prod_part.Part_No), ''), r'^9[0-9]{4}-BK')
+    AND prod.production_date >= DATE '2026-11-01'
+  GROUP BY prod.production_date, workcenter
+)
+
+-- A day and workcenter that ran ONLY dropped 5/9 output has no totals row,
+-- as before; its dropped quantity is not shown (the monthly report has it).
+SELECT
+  totals.*,
+  COALESCE(d.qty, 0)                                    AS bottling_9part_with_5_bom_qty
+FROM totals
+LEFT JOIN dropped_5_9 d
+  ON d.production_date = totals.production_date
+ AND d.workcenter = totals.workcenter
+ORDER BY totals.production_date DESC, totals.workcenter
+) AS __b
+LEFT JOIN (
+  SELECT f.data_source, f.data_as_of, f.data_label
+  FROM `{gcp_project}.PlexOps.data_freshness` AS f
+  WHERE f.dataset = '{dataset}' AND f.report_group = 'production'
+) AS __src ON TRUE

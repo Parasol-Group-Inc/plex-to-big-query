@@ -14,6 +14,2090 @@ infrastructure, or a deployed report gets a matching entry here, added in
 the same commit. Pure doc-typo fixes and this file's own housekeeping
 don't need an entry.
 
+## 2026-12-14 - Picking app: CR4 and CR5 on in production; Drop off button no longer wraps
+
+### Changed
+- **CR4 grouped blend picks and CR5 Blend schedule are on in the production app** (Emilio, 12-14: "both now", ahead of
+  the team's Tuesday test). `PICK_BLEND_PICKS` and `PICK_PLEX_WRITES` now default on in both apps (`=0` turns one off).
+  CR5 writes to Plex PROD only for someone with the `blend_scheduler` role on `picking-app-prod`'s Admin page, and nobody
+  has it yet. Ships with `PLEX_ENV_FOR_APP=both ./deploy/picking_tracker/deploy.sh`.
+
+### Fixed
+- **The tablet's Drop off button (CR3) wrapped one letter per line** (owner's course recording, 1280 px, live in
+  production): it shared a fixed 44 px column with the pallet button. The column now grows to fit its buttons.
+
+## 2026-12-14 - Work center OEE from Plex (draft) and the A&O ingest endpoint (built, not deployed)
+
+### Added
+- **`workcenter_oee_daily_report` (Work Orders pipeline, draft):** OEE per work center per Mountain day from Plex
+  alone. Availability = operating / planned hours, from the work center status log and each status's own Plex
+  flags. Performance = ideal hours (quantity / `Standard_Production_Rate` per hour) / operating hours. Quality =
+  good / all. It also splits the hours by kind and gives `flags_source` and `statuses`, so the first run can be
+  checked. Run on 12-14 against PlexProd with a stand-in status list: Encapsulation 7 came to OEE 0.63-0.87 in the
+  week of 12-07. Also new: business rule PROD-11, `docs/reports/workcenter_oee_daily_report.md` and OPEN_ITEMS D50.
+- **`Part_v_Workcenter_Status` extracted** (work_orders, prod and test): the status names and their OEE flags.
+- **A&O ingest endpoint `deploy/ao_ingest/` (NOT deployed):** a Cloud Run service for Conperio's A&O server to POST
+  machine status, counts and OEE as JSON into `PlexOps.ao_machine_events`. It uses an API key from secret
+  `ao-ingest-keys`, validates each batch all-or-nothing, and makes resends safe by `event_id`. 17 tests. Spec
+  for Conperio and the going-live steps: `docs/AO_INGEST.md`. It is deployed only after Conperio confirms
+  (Niklas offered "calling a web endpoint", 12-14). Ask first whether A&O can write statuses into Plex instead.
+
+## 2026-12-15 - Hooks: a commit check keeps other companies' people and systems out (scope check)
+
+### Added
+- **`scripts/scope_check.py` + `.scope.json`, pre-commit check 7.** Jennilyn's 12-15 answers to the PCS costing decisions
+  found Vox material in the PCS project: the 12-01 "PCS Sync" meeting was PCS software until 37:37 and the Vox picking app
+  after it, and the PCS docs had filed the picking half as PCS requirements and named Diego (Vox) as a PCS owner. The same
+  check now runs in every company repo on this Mac, each with its own `.scope.json`; the roster of who works where is
+  `~/.claude/company-roster.md`. Here it blocks PCS, QSM, Ship Central and SC Logistics staff, products and systems
+  (Kaya and other brands are Vox customers and pass). Deliberate mentions carry `[other company]`; the hub, CHANGELOG,
+  meeting transcripts and mapping files are allowed. Override: `SCOPE_OVERRIDE="<why>"`. CLAUDE.md "Scope" section;
+  `meetings-reference/dec-1/picking/README.md` says which minutes belong to which company.
+
+## 2026-12-14 - Data Hub: "Refresh monthly" button for the QuickBooks monthly tables
+
+### Added
+- **QuickBooks tab → "Refresh monthly" view** (`scripts/hub/qbo_refresh.py`, Jennilyn 12-10). After finance changes
+  something in QuickBooks Online, a button per company queues a re-pull of `ProfitAndLoss_monthly` and
+  `BalanceSheet_monthly`. The page calls `parasolpipelines.qbo_control.request_refresh('<client>')` through the
+  user's Google Cloud BigQuery connector (the hub now declares that `mcp` capability, `pending_tab.CAPABILITIES`).
+  Safeguards: the button is disabled while a request is in flight (no double click), one refresh per company per
+  15 minutes (enforced server-side by the procedure, mirrored by a countdown on the page), status polling only
+  while the page is visible, an activity log, and plain-language errors (connector not connected, no permission,
+  concurrent request). The queue is dispatched every 5 minutes (06:00-16:55 MT) by `qbo-refresh-dispatcher` in
+  quickbooks-to-biquery (PR #23, `docs/MANUAL_REFRESH.md` there). Tests: `tests/test_qbo_refresh.py` and the jsdom
+  harness `tests/js/qbo_refresh_page_test.js`.
+
+## 2026-12-14 - Watchdog: no false "raw tables not refreshed" alert for Label Design's own tables
+
+### Fixed
+- **`raw_freshness` mailed about six tables that were current** (Morning Digest 12-14, also 11-26/27).
+  `raw_Part_v_Attribute`, `raw_Part_v_Customer_Part`, `raw_Part_v_Part_Attribute`, `raw_Part_v_Priority`,
+  `raw_Sales_v_PO_Line_Note` and `raw_Sales_v_Release_Status` are extracted only by Label Design, which never runs a
+  full extraction: its probe re-extracts only when the Label Design queue changes. Over a quiet weekend they
+  rested from Fri 12-11 17:03 MT, and at 06:12 Monday (weekend allowance over) the check fired although every
+  probe that morning was clean. These tables (`watchdog.LABEL_DESIGN_ONLY_RAW`) now pass while Label Design's
+  newest clean probe (`skipped` / `applied` in `PlexProd.probe_log`) is inside the same 30 h / 84 h window; a
+  stopped Label Design job still alerts. `tests/test_watchdog_raw_freshness.py` keeps the set equal to the
+  tables only `reports/label_design.yaml` extracts. Ships with the ETL image (Cloud Build).
+
+## 2026-12-11 - Picking app: Jennilyn's change requests CR1-CR5 (12-10), on the test app
+
+### Fixed
+- **CR3: a pick could not be closed once its containers were moved.** A selected container at a line is "not
+  eligible" in the live read, and the picker view dropped it: "0 selected", "Nothing in Plex stock passes", Mark done
+  disabled (prod 12-11, job 2121: S036508/S036448/S036464 at Labeling 4; Isabel cancelled the pick). Selections are now
+  snapshotted when planned or ticked; coverage uses the snapshot; a selected container is never unticked by a live
+  read. At the destination it shows Delivered; somewhere unexpected, gone or a changed quantity is a warning that does
+  not block. New Drop off per pallet / container and "Drop off all selected"; the material closes by itself when every
+  selected container is dropped off or delivered and the need is covered (or approved short).
+- **CR2: PW locations ("PW - B10", "PW-B9") are never a source** (rule `exclude_prefixes`, any case, spaces ignored,
+  editable on Admin); they are destinations for Blending only (`area_destination_prefixes`).
+
+### Changed
+- **CR1: job set picks combine identical materials into one line** (need summed, each line keeps the jobs it covers;
+  Recently picked lists them all). A blend job's lines are dropped when its own weighing jobs make them: in Plex PROD
+  set 800 both list 12387-01VOXNU-1 (5.35 kg), so the old line-per-job pick asked for every material twice. Weighing
+  jobs = part revision starting "Weigh" (WeighRaw, WeighGrm, WeighMg). `PICK_JOBSET` now defaults to on in production.
+
+### Added
+- **CR4: Make a blend pick** (`/new/blend`): find a blend, tick its open job sets (default: not picked, due in the
+  window), sets whose materials differ or whose quantity is >10% off the median are flagged and left unticked; one line
+  per raw material over all of them; split materials into up to 4 groups, one pick per group; cancelling one cancels
+  the group. Tested on Plex TEST: 4 blends of 23049-00VOXNU-0, 44 jobs, 10 materials, in 11 s.
+- **CR5: Blend schedule** (`/schedule`, role blend_scheduler on the Admin page): set the weighing and blend workcenters
+  of chosen blends in one action, preview first, applied through Plex's REST API (`PUT
+  /scheduling/v1/jobs/{id}/operations` with `jobOperationId` + `workcenterId` only), each change read back, a log of
+  every change, Retry failed. The app's first write to Plex; `PICK_PLEX_WRITES` is on for TEST only. Found on TEST
+  12-11: Plex accepts a workcenter not approved for the operation and answers 201 to an id it ignores, so the app keeps
+  the approved list (Part_v_Approved_Workcenter) and trusts only the read-back. End to end on TEST: set 1054, 11 jobs
+  moved and moved back, 6 s each.
+- **What production gets (Emilio, 12-11):** CR1, CR2 and CR3. CR4 is hidden there (`PICK_BLEND_PICKS`, on for the test
+  app, Tuesday 12-15) and CR5's Plex updates are off (`PICK_PLEX_WRITES`); nobody has the blend scheduler role there.
+
+## 2026-12-11 - Watchdog: a Plex API outage mails on the 3rd failing run, reads retry
+
+### Changed
+- `plex_api_lag.plex_order_changes` retries a 5xx, 429 or network error twice (waits 2 s, 5 s) and
+  raises `PlexApiError` with a `kind`: `auth` (401/403, not retried), `server`, `network` or
+  `answer` (a short or odd body). Used by the watchdog, `main.py` and the screens job; the last two
+  already fall back when it raises.
+- Watchdog `odbc_vs_plex`: when Plex's API cannot be read, a Plex-side error (`server`/`network`)
+  mails only on the 3rd watchdog run in a row (90 min); a key problem (`auth`) or an odd answer on the
+  2nd. Pending runs say "run N of 3". The message now says whose side the error is on: 12-11 11:42 MT
+  mailed "check the plex-api-consumer secrets" for an HTTP 500 that cleared by 12:12.
+- Tests: `tests/test_plex_api_errors.py`.
+
+## 2026-12-11 - QBO Pipeline Atlas brought up to date (six clients, one project each)
+
+### Changed
+- **`docs/hub/qbo_atlas.html` reflects the fleet as of 2026-12-11:** twelve services (6 reports, 5 invoice syncs,
+  the monitor), six companies each in its own project, monitor at 23:00 MT in `parasolpipelines`, CI-only deploys,
+  token hardening (pre-refresh write check, ~2 min save retries, end-of-run retry, version pruning). Fleet diagram
+  redrawn with Ship Central and SC Logistics; their backfills and the 4Gi lesson added to Quirks. Old survey
+  figures kept but labelled with their 2026-09 date.
+
+### Fixed
+- Atlas naming-trap line overlapped itself (fixed x positions); now one flowing text line.
+- Hub README named the wrong Kaya views project (`marketing-dashboard-470415`; it is `-506920`).
+
+## 2026-12-11 - Hub QuickBooks tab: Ship Central and SC Logistics scorecards, per-project reads
+
+### Added
+- **Ship Central and SC Logistics scorecards** in the QuickBooks tab, each with a Looker Studio build sheet
+  (one per card), for the two QuickBooks companies onboarded today in `shipcdatalake` and
+  `sclogisticsdatalake` (quickbooks-to-biquery PRs #11-#15).
+- **Fleet health from live data:** `FLEET` lists the 11 pipelines with audit tables; the health view shows each
+  one's last run and status, read from its client's own project (a missing table counts as no runs).
+
+### Changed
+- **The tab reads each client's own project** instead of the old `parasoldatalake` datasets, which stop updating
+  after the 2026-11 move and are dropped from 2026-12-18. One `CLIENTS` entry per client and one
+  `client_board()` replace the Kaya- and ODF-specific boards.
+- **Reference view** rewritten for one project per client: six clients, CI deploys, Mountain Time schedules,
+  secrets per project, the new-client runbook (`docs/NEW_CLIENT.md`) and a link to the workflow page.
+
+### Fixed
+- Cash and Looker snapshot queries use `IFNULL(total_credit_cards, 0)`: a company with no credit-card accounts
+  returned NULL and broke the render.
+- **Pipeline atlas no longer collapses to a sliver.** Its iframe fitted its height once on load, while its
+  sub-tab was still hidden, so it measured ~0 px. It now re-fits when it becomes visible or its width changes
+  (`ATLAS_FIT`); checked in headless Chromium: 11,915 px tall, full atlas shown.
+
+## 2026-12-09 - BigQuery re-measured a week after the 12-02 cuts
+
+### Changed
+- **Hub Budget tab and `docs/COST_ANALYSIS.md` carry the measured after numbers** (`scripts/bq_cost_audit.py
+  --days 7`, 7 days to 12-10 02:10 UTC): 619 GiB a week, ~$10 a month (expected $4-8; 773 GiB / ~$15 the week
+  before). Measured per cut: hub 174 -> 13.5, `odbc_vs_plex` 45 -> 8.4, `label_design_pending` 36 -> 16.5 (short
+  of ~10: its skip rarely applies in work hours), dispatcher 80 -> 41, `data_freshness` 320 -> ~44 (1,306 reads at
+  ~20 MiB + 305 refreshes). Looker Studio rose 243 -> 327 GiB (2,231 tile queries, was 1,497), which is why the
+  total fell less. No code or deployed behavior changed.
+
+## 2026-12-09 - Customer addresses: inferred USA country and repaired address fields
+
+### Added
+- **`customer_addresses_report` gains `country_inferred` / `country_source`** (Emilio): USA where the address
+  proves it, from a US state code, a two-word state the import split into the city ("Jamaica New" + York -> NY,
+  zip-confirmed), or a real US zip whose city matches (`bigquery-public-data.geo_us_boundaries.zip_codes`). Never
+  from the zip alone: 88 of 754 foreign addresses have a valid US zip, 1 also matches the city. On PlexProd
+  12-09: 2,149 inferred from the state, 1,498 from zip and city, 1,005 from Plex, 3,549 none (2,479 placeholders).
+- `state_repaired`, `city_repaired`, `zip_repaired` (leading zero restored), `address_repairs` (what changed),
+  `is_placeholder_address`, `state_zip_mismatch`. The raw columns are unchanged; nothing is written to Plex.
+  Rule CUST-05; CUST-04 gets its measure. `docs/CUSTOMER_ADDRESSES.md`, "Repaired and inferred columns".
+- `reports/plex_sql/customer_addresses_view.sql`: the Plex SQL Developer version (flags, `address_types`, USA from
+  the state; not the zip + city rule, which needs BigQuery's US zip table). Not yet run in Plex. Rules CUST-04/05
+  measures fixed to the hub's one-row `value` + `detail` shape. Prod verified (`plex-etl-sales-orders-tccvc`):
+  same counts as test.
+
+## 2026-12-09 - Customer addresses report: fix the first run's view error
+
+### Fixed
+- **`customer_addresses_report` failed to create on its first TEST run** ("Invalid cast from INT64 to
+  TIMESTAMP"; the job still exited 0). Plex's `Last_Updated` lands as nanoseconds since 1970 in Mountain local
+  time, so the column is now `last_updated_mt` (DATETIME, Mountain), read like the other report SQL. The raw
+  extractions were fine (8,201 addresses, 266 countries, `31 extraction(s)`). The fixed SQL was run against
+  PlexTest and compared with Plex TEST's REST API: 303 addresses of 150 random customers identical.
+
+## 2026-12-09 - Customer addresses report (ship-to / bill-to)
+
+### Added
+- **`customer_addresses_report`** (Sales Orders pipeline, Jennilyn): every customer address with its
+  type. New extractions `Common_v_Customer_Address` and `Common_v_Country` in both `reports/sales_orders.yaml`
+  and `reports/test/sales_orders.yaml` (29 → 31). Plex gives the type as five 0/1 flags (Ship To, Bill To,
+  Remit To, Quote To, Sold To) and one address can carry several, so the view exposes them as booleans plus
+  a readable `address_types` label. Doc: `docs/reports/customer_addresses_report.md`.
+
+## 2026-12-07 - Picking app: connection fail-safes
+
+### Added
+- **Lost connection on the tablet:**
+  - a red bar shows at once;
+  - forms are held with "not sent, press it again" instead of the browser's error page;
+  - an unsaved tick is re-sent every 10 s and when the network returns;
+  - leaving the page with an unsaved tick asks first.
+- **Plex slow or down:** a Plex read gives up after 20 s (`PLEX_API_TIMEOUT`; it was 120 s per try, with 3 tries,
+  past Cloud Run's 120 s cut). Pages and tick saves say "Plex is not answering ... Nothing was lost" (503), not a
+  bare error.
+- The table "Connection fail-safes" in docs/PICKING_TRACKER.md lists every layer. Checked in WebKit offline/online.
+  53 tests pass (1 new); test_picking_app 35 pass.
+## 2026-12-07 - Picking test app: picks by job set (Blending / Pre-Weigh)
+
+### Added
+- **One pick per job set** (Jennilyn, 12-07; test app only, `PICK_JOBSET`, off in production). New pick takes a job set
+  number and makes one pick with a line per member job's material, each with its job number. Closed jobs are left out,
+  and one container is never suggested on two lines. Plex TEST, set 595: 17 jobs, 17 lines, 208 containers,
+  0 duplicates, about 7 s. 52 tests pass (1 new, including that production has it off).
+## 2026-12-07 - Picking app: Quality Released Staging picked from; safeguards from the first day of real use
+
+### Changed
+- **Quality Released Staging is picked from** (team, 12-07). Customer Returns stays excluded by name.
+- **Safeguards from production use on 12-07** (22 picks, 151 tick saves, 8 lines done):
+  - Reopen and Leave off take a second tap within 4 s. A picker reopened a line she had just finished, three times in
+    three minutes.
+  - A tap on a pallet row opens its containers instead of ticking or unticking the whole pallet. One picker flipped a
+    9-container pallet about 12 times in a minute.
+  - Every list shows "Job N · material" under the pick name. 17 of 22 picks shared one name.
+- 51 tests pass.
+## 2026-12-07 - Picking app: a double tap saves once; friendly errors; dark-mode contrast
+
+### Fixed
+- **A double tap saved twice** (audit with a Sonnet and a Haiku reviewer, reproduced on a local copy). Three taps on
+  Create pick made three picks, and two devices marking a line done at once wrote two events. Fixes:
+  - every POST form now sends a one-time token that the server keeps, and its buttons are disabled until the page
+    answers;
+  - checks for done, reopen, take, cancel and reopen run under the store's write lock (`store.add(guard=)`, `Refused`).
+
+  Verified: 4 simultaneous taps gave 1 pick, and 3 devices at once gave 1 done. Production had no duplicates (the
+  12-07 near-pairs were deliberate splits).
+- **Errors:**
+  - 400, 403, 404 and 500 show a page with a way back (they were bare server pages);
+  - a failed save no longer shows the raw database error;
+  - a tick save that gets a sign-in or error page says so, with a reload link;
+  - New pick keeps Create pick off while a line is re-read, and says so if Plex does not answer;
+  - a stuck submit gives up after 25 s with a "check before retrying" message;
+  - the iPad home-screen icon requests (the only errors in production) answer 204.
+- **Dark mode:** white text on buttons was 2.4:1 (accent) and 2.5:1 (green); it is now 5:1 or more. On phones, the
+  Admin page no longer scrolls sideways, and New pick inputs fit.
+- 50 tests pass (3 new).
+## 2026-12-07 - Picking app: 201-204 locations back in; full iPad and workflow pass
+
+### Fixed
+- **201-204 locations were never suggested.** In Plex they are location group Quality Holding (567 locations), which the
+  rules excluded, so the written rule "not 205*, 201-204 stay in" never took effect. The group is no longer excluded
+  (team, 12-07: "we want 201-204 locations, just avoid 205"); its two other named locations, Customer Returns and
+  Quality Released Staging, are excluded by name. 205 stays out (Quarantine group and the 205* pattern). Production has
+  no Admin override, so the new default applies at deploy.
+- **iPad pass** (two Haiku and two Sonnet reviewers, findings checked against the code and re-rendered in WebKit at
+  810-1194 px):
+  - on touch screens, inputs are 16 px (iOS no longer zooms the page) and controls are 44 px; board menu buttons 44 px;
+  - the page bottom stays clear of the "tap to refresh" bar and the toast;
+  - New pick under 1000 px shows each material as a block, so Suggested pick and Check are no longer off to the side;
+    "+N not eligible" opens its breakdown (it was a tooltip, unreachable by touch);
+  - the Destination list really drops other areas' lines on iOS (hidden optgroups showed anyway);
+  - "Other" on Who's picking opens full width (names were cut off);
+  - the picker rows also wrap on iPads older than iOS 16 (no container queries); Report a problem opens there too.
+- **Picker workflow:**
+  - another picker's pick says so at the top and cannot be ticked;
+  - a line left off by a creator redirects with a message (was a 404);
+  - a reported problem shows on the picker's line;
+  - "Not covered yet" gives the numbers;
+  - the sidebar says "in progress" instead of "not started";
+  - save errors show in red;
+  - a line with nothing eligible says to report a problem;
+  - Recently picked marks cancelled picks.
+- 47 tests pass.
+## 2026-12-07 - Picking tablet: rows fit the iPad, the plan stays visible
+
+### Fixed
+- **Picker view rows on iPad** (Diego, production): fixed column widths cut off the quantity and the pallet button
+  (▾) on wide screens and hid Lot / Best by under 900 px (Safari with the sidebar open). The row is now a grid sized
+  to the card: one line when it fits, two lines when it does not (Lot and Best by on the second line); nothing hidden or
+  cut. Checked in WebKit at 1194 and 810 px.
+- **"Nothing planned" after unticking** (Gary, job 4966): unticking every container emptied Recommended although the
+  pick had a plan. Planned units now stay in Recommended, unticked. Tests (44 pass; the plan test fails on the old code).
+## 2026-12-03 - Picking test app: test banner
+
+### Added
+- The test app shows a striped banner under the navigation bar on every screen (tablet included): "THIS IS A TEST
+  ENVIRONMENT CONNECTED TO PLEX TEST", practice picks only, with a link to the production app (`PICK_PROD_URL`).
+  Not shown on production. Test `test_test_app_shows_the_test_banner_on_every_screen` (42 pass).
+## 2026-12-03 - Picking: a test app and a production app, one build
+
+### Added
+- **Two Cloud Run services from one image:** `picking-app` stays the test app (Plex TEST: features and experiments
+  first); `picking-app-prod` is the production app (Plex PROD, started fresh). `deploy.sh` takes
+  `PLEX_ENV_FOR_APP=both` (build once, deploy both; the normal deploy), `test` or `prod`.
+- Watchdog `picking_apps`: mails when the two run different builds for more than 2 days (`tests/test_watchdog_picking_apps.py`).
+- Shift hours, the scaler's permission and the restart in `scripts/picking_admin.py` now target the production app;
+  the write-failure alert covers both. `scripts/picking_copy_config.py` is kept but optional (production starts fresh).
+- docs/PICKING_TRACKER.md "Two apps" and "Where the code lives" (stays a branch of this repo: it shares the Plex client,
+  the BigQuery copy, Terraform, backups and the watchdog).
+## 2026-12-03 - Picking: second audit, go-live tooling
+
+### Added
+- `docs/PICKING_AUDIT_2026-12-03.md`: the 12-03 decisions checked (84/84 lines against an independent version), the
+  agent's workflow run (24/26, one bug fixed), real use on TEST, two new data questions (placeholder lot dates, many lots).
+- `scripts/picking_copy_config.py`: copies the current TEST Admin settings (creators, pickers, rules) to production at
+  go-live (9 today); dry run by default.
+- Hub: second audit, new questions, go-live steps.
+## 2026-12-03 - Picking tracker: fail-safe (logs, daily backup, undo)
+
+### Added
+- **Undo for us, not in the app:** `scripts/picking_admin.py` (history / show / void / restore / restart). A `void`
+  event names earlier events; `tracker.active` makes the app (and `PlexOps.picks_done`) skip them; nothing is deleted.
+  Tests `test_admin_void_undoes_a_creator_action_and_keeps_the_rows`, `test_void_also_undoes_admin_config` (41 pass);
+  dry-run of `restore` on a real TEST pick (job 5777) shows the state before and after.
+- **A log line per change** (`pick event <kind>` with event id, pick, actor, picker) and the tick path now logs write
+  failures like the rest.
+- Terraform: `backup_pick_events_daily` (snapshot 00:30 MT, 35 days); log metric `picking_app_write_failures` +
+  alert "Picking app could not save a change" (ops email). `picks_done` skips voided events (same 13 rows today).
+- docs/PICKING_TRACKER.md "Fail-safe".
+## 2026-12-03 - Picking tracker: Plex PROD / TEST banner with the copy refresh time
+
+### Added
+- Header: "PLEX PROD" (green) or "PLEX TEST" (amber; the PROD badge used to be hidden), plus "Live from Plex · Copy
+  refreshed <time>": when our BigQuery copy of the reference data (location groups, job sets, workcenter groups) was
+  last rewritten (`copy_refreshed`, table metadata, cached 10 min). Tooltips say what is live and what comes from the
+  copy. Test `test_header_says_which_plex_and_when_the_copy_was_refreshed` (39 pass).
+## 2026-12-03 - Picking audit 12-03: fixes
+
+### Fixed
+- **A cancelled pick could still be ticked and marked done** on the tablet (audit agent, 12-03): tick, Done, Reopen and
+  Take now refuse ("… was cancelled. Ask a creator to reopen it"); opening a cancelled pick on the tablet goes back to
+  the picker's list instead of suggesting replacement containers. Test `test_audit_1203_nothing_changes_on_a_cancelled_pick`
+  (fails on the old code; 38 pass).
+- Hide on Admin says the person is still findable under Other.
+## 2026-12-03 - Picking shift hours: scaler permission on the service
+
+### Fixed
+- `picking-scaler` was denied `run.services.update` on every run: the project-level binding's `resource.name`
+  condition never matches for Cloud Run (no resource attributes reach the condition). The custom role is now granted on
+  the picking-app service (`google_cloud_run_v2_service_iam_member`); applied by an Owner with `./scripts/deploy.sh`.
+## 2026-12-03 - Picking tracker: Jennilyn's 12-03 decisions
+
+### Changed
+- **Suggestion order** (`tracker.suggest`, decisions 1, 3, 4): oldest lot first; a lot that cannot cover what is
+  still needed is used up whole (her "use up that two kilos first"); in the lot that covers the rest, the smallest
+  container or pallet that covers it, else the largest first. "Usual pallet" is gone (pallet sizes are not standard);
+  a pallet holding two lots is one unit per lot. Live on Plex TEST: job 3240's product line 9,159 → 1,801; job 127 lids
+  1,612 → 900.
+- **Excluded location groups** (decision 6): + Sample Room (Component Sample Room, Sample Room, SR-A/B …) and
+  Quarantine. Supply Crib, Subcontractor and Bottling Return stay.
+- **Create pick** (decisions 2, 3, 5): a short line starts undecided and Create pick stays disabled until each has
+  Pick partial or Leave off (the server refuses too); a line notes "No lot on N: expiry not checked" and warns "Uses N
+  lots" at 3 or more; an unticked line says "Left off", not "Covered".
+- **Shift hours** (decision 7, Terraform): `picking-app-shift-on` (weekdays 5:30-14:30 MT, hourly) and
+  `picking-app-shift-off` (15:30) set picking-app's service-level minimum instances to 1 / 0 through the Cloud Run API,
+  as the new `picking-scaler` account (custom role `pickingAppScaler`, conditional to picking-app, plus actAs on the
+  runtime account). About $4 a month; no new revision (tested 12-03 with minInstanceCount 0).
+- **Flagged items fixed:** the board's "…" menu opens over the table instead of being cut off; Leave off / put back
+  on and picker Hide / Show confirm; a job with no BOM explains why there is nothing to pick and Create pick is off.
+- Tests: the two tests of the old order replaced by `test_decision1/3/4/5/6_*`, plus `test_leave_off_and_hide_say_so`
+  (37 pass).
+## 2026-12-03 - Picking tracker: last-seen screens while the app starts
+
+### Added
+- `deploy/picking_tracker/sw.js` (service worker, served at `/sw.js`): during a cold start (app not answering within
+  1.5 s, or unreachable) the pick board, Who's picking and Recently picked show this device's last copy at once, greyed
+  out and read-only with an "as of" banner, and reload themselves when the app's warm-up is done. Working screens
+  (picker view, Create pick, pick pages, Admin) are never cached. Tests: `tests/picking_sw_test.mjs` (7 cases in node)
+  and 2 pytest tests (33 pass). Checked in Chrome against Plex TEST: copy shown while the app was down, live board
+  again ~9 s after it came back.
+## 2026-12-03 - Picking tracker: waking-up and loading messages
+
+### Added
+- `deploy/picking_tracker/`: a "waking up" toast while the background warm-up still loads Plex lists after a cold
+  start (then "Ready."), a progress bar and loading toast on every page change ("Still working…" after 5 s), and
+  "Can't reach the app" / "Back online" from the 10 s check. `/api/version` returns `warming`. Tests:
+  `test_waking_up_shows_until_the_warm_up_is_done`, `test_every_page_has_the_loader_and_toast` (31 pass).
+  Measured 12-03: a cold start is 6.3 s of blank page before the app can answer; only `--min-instances=1` removes it.
+## 2026-12-03 - Picking audit: one page, built from git
+
+### Added
+- `docs/picking_audit_site/`: the picking audit for people as ONE artifact (Picking Tracker App Hub,
+  https://claude.ai/artifact/CXF6aCCJk1SvDgwxSPzi3Z): Questions, Audit findings, Videos (player with full screen,
+  0.25x-1.5x, step by step, keyboard), Flagged items, and a knowledge base (what it is, rules, exceptions). Tabs are
+  markdown files, `build.py` makes the page. Replaces the Claude Doc "Picking tracker audit · 12-02" and the separate
+  player page, which had to be kept in step by hand. Docs only; nothing deployed.
+## 2026-12-03 - Backups survive losing the project
+
+### Added
+- **Off-project copies** (`scripts/dr/`): a DR project (`voxdatalake-dr`) pulls weekly full copies of every
+  hand-built table (scheduled query `dr_copy_weekly`, run there as `dr-backup@`, read-only on voxdatalake),
+  every secret (Cloud Function `dr-secret-mirror`) and four buckets (Storage Transfer). Deletion liens on
+  both projects. One-time setup by an Owner: `./scripts/dr/setup_dr.sh`. Watchdog check `dr_copy`
+  (Terraform variable `dr_project`, empty = skipped).
+- **`backup_definitions_daily`** (`terraform/backup_definitions.sql`): `Backups.object_definitions` keeps every
+  view / table / routine DDL in the project, a row each time it changes, no expiry. Replaces the laptop-only
+  `scripts/backup_custom_views.py` as the record of Jennilyn's console views.
+- **`terraform.tfvars` in Secret Manager** (secret `terraform-tfvars`): `./scripts/deploy.sh` copies it after
+  every run when it changed (`scripts/sync_tfvars_secret.py`, never blocks a deploy). Nothing is laptop-only now.
+- `docs/DR_VAULT.md`: what the recovery vault holds, outside Google.
+
+### Changed
+- **`backup_snapshots.sql` finds tables instead of listing them**: every BASE TABLE in 8 hand-built datasets
+  except `raw_*`, `live_*` and `data_freshness_facts`. The hand-kept list (33) had missed 131 tables,
+  `PlexOps.pick_events` (the picking tracker's only record) among them. The old list is now `required`
+  (+ `pick_events`): a missing required table fails the run. Every snapshot only reads its source.
+- Watchdog `backups`: checks every table that existed before the newest set, the required list, and the
+  daily definitions run.
+
+## 2026-12-03 - Label Design coverage: go-live orders are not missing
+
+### Fixed
+- **`plex_api_releases.label_design_lines`** skips orders dated before 2026-10-18 (`QUEUE_FLOOR`), the
+  same floor as `label_design_view.sql`. On 12-02 the watchdog's `label_design_coverage` mailed that 4,
+  then 1, lines of order 126 were in neither ODBC nor the screen. Order 126 was migrated at go-live (dated
+  10-15); the team works those by hand and the queue excludes them on purpose, so they were never going to
+  reach Monday. The API trigger also stops waiting for them. Test:
+  `test_go_live_order_is_not_a_label_design_line`. Ships with the next Cloud Build (watchdog and ETL image).
+
+## 2026-12-02 - Picking tracker audit: full flow on live Plex TEST, 12 fixes
+
+### Fixed
+- **Audit 12-02** (`docs/PICKING_AUDIT_2026-12-02.md`): three test agents ran the creator pages, the tablet and the
+  rules against live Plex TEST data. The deployed app had never had a pick created (`pick_events` empty).
+  Rules: 0 disagreements in 8,579 containers.
+- **Fixes:**
+  - One container on two open picks: reopen, put back on and reopen-a-line now check `reserved_serials`.
+  - Tick / Done accept only a container of that material, not one held by another pick.
+  - An empty Plex container answer is read again, not cached as "no stock" (two picks had been saved with an empty
+    plan).
+  - Only the assigned picker ticks or closes.
+  - An approved-short line with nothing in stock can be closed.
+  - 44 px touch targets; the whole row ticks.
+  - Overage shown on Create pick.
+  - Pallets kept on the pick page.
+  - Destination and at least one material required.
+  - Admin saves confirm.
+  - A bad line index is a 404, not a 500.
+- Tests: 9 `test_audit_*` (29 in all); each fails on the old code.
+- Docs: `docs/PICKING_TRACKER.md`, OPEN_ITEMS D46 (six questions for Jennilyn).
+- Deploy: `PLEX_ENV_FOR_APP=test ./deploy/picking_tracker/deploy.sh` (no Terraform).
+
+## 2026-12-02 - data_freshness reads stored facts (150 MiB -> 20 MiB per read)
+
+### Changed
+- **`PlexOps.data_freshness`** worked out its inputs on every read: the newest change in 4 raw tables per
+  dataset, their load times and the `live_*` read times, 15 tables at BigQuery's 10 MiB minimum = 150 MiB.
+  The 16 reports with the Data Source label carry it, so every Looker tile, push and check on them paid it:
+  2,185 reads in 7 days, ~320 GiB a week. The inputs now sit in **`PlexOps.data_freshness_facts`**, rebuilt by
+  the new procedure **`PlexOps.refresh_data_freshness(ds)`** (`terraform/refresh_data_freshness.sql`), which
+  returns after a metadata check when no input changed. The view reads facts + `live_source`: 20 MiB. Same
+  columns and rules; the time-dependent parts stay in the view. Checked on 12-02: all 6 rows equal to the
+  old view.
+- Callers: `main.py` after a run rewrote one of the 4 raw tables (`FRESHNESS_INPUTS`, before its views and
+  digest); `screen_recon.py` after a live load or empty, before it starts the push; the watchdog's new first
+  check **`freshness_facts`** every pass (PlexProd), which mails if the refresh fails. None of them fail a run.
+- `live_source.latest_verdicts` is ordered (it came back "history, revenue" or "revenue, history" at random).
+- Docs: `docs/reports/data_freshness.md` ("How it is kept current"), `CLAUDE.md`, `docs/OPERATIONS.md`,
+  `docs/COST_ANALYSIS.md`, Budget tab. Tests: `tests/test_freshness_facts.py`.
+- Deploy: `./scripts/deploy.sh` (facts table, routine, view, live_source), then
+  `CALL refresh_data_freshness` for PlexProd and PlexTest at once, then Cloud Build (main.py, screens, watchdog).
+
+## 2026-12-02 - Budget tab: the 12-02 BigQuery cuts
+
+### Changed
+- Budget tab and `docs/COST_ANALYSIS.md`: hub build, watchdog and dispatcher cuts listed as shipped (~260 GiB a week,
+  ~$7 a month expected; BigQuery now ~$8.5 a month projected); the Looker Studio scorecard kept as is by decision
+  (executives); new candidate: materialize `data_freshness` facts (every wrapped report read pays ~150 MiB).
+
+## 2026-12-02 - Watchdog: same checks, a fraction of the BigQuery bytes
+
+### Changed
+- **`odbc_vs_plex`** read the `PlexOps.data_freshness` view, which references ~15 tables (BigQuery bills 10 MiB
+  minimum each), ~150 MiB a pass and 45 GiB a week. It now computes the view's Label Design row from its two
+  sources (`raw_Sales_v_PO` newest `Update_Date`, its `__TABLES__` load time), same formulas; checked equal to
+  the view on 12-02 (19:08:18 / 20:03:25).
+- **`label_design_pending`** read `label_design_report` in full every 30 minutes (36 GiB a week). It now keeps an
+  input fingerprint (newest change of PlexProd `raw_*` / `live_*` tables and the push log, from `__TABLES__`):
+  when the last pass found 0 lines and the fingerprint is unchanged, the count cannot have risen, so the view
+  is not read. Pending lines are always re-checked. Logged as `info: 0 lines, inputs at <ms>`; the run loop
+  treats `info:` like `pending:` (kept in the detail) but never as pending. Two new tests.
+- Needs Cloud Build (the watchdog runs from the ETL image).
+
+## 2026-12-02 - Dispatcher reads its log once per tick (BigQuery minimum charges halved)
+
+### Changed
+- **`deploy/etl_dispatcher/main.py` `tick()`** read `PlexOps.etl_dispatch_log` three times every 5 minutes
+  (open runs, the last day, logged slots) plus the schedule: 4 queries, each billed BigQuery's 10 MiB minimum,
+  ~8,000 a week (80 GiB). It now reads the log once (two-day window) with SQL flags for the three windows and
+  derives them in Python; settled outcomes are applied to the in-memory rows so the breaker, follow-ups and
+  recovery see exactly what the old re-read returned. 2 queries a tick. New test
+  `test_one_log_read_per_tick_uses_the_window_flags`; 33 dispatcher tests pass. Deployed with the
+  `gcloud functions deploy etl-dispatcher` command in `terraform/main.tf`, not Cloud Build.
+
+## 2026-12-02 - Hub build: ~0 GiB instead of 50-62 GiB per build
+
+### Changed
+- **`scripts/hub/snapshot_data.py` no longer queries views** (each `SELECT * ... LIMIT 25` and `COUNT(*)` ran the
+  whole view, in both datasets): view columns come from table metadata, raw-table counts from `__TABLES__`.
+  Scorecard figures are measured in PlexProd only and carried over for 24 h; business-rule measures for 7 days;
+  every query is capped at 2 GiB billed; `--refresh` forces both. Measured: refresh run 18.6 GiB (was ~62), rebuild
+  within the TTLs 0.02 GiB. The page's Data tab shows view columns and the query to run ("not sampled"); the
+  Scorecard view offers only environments with figure values. Page 6.5 MB -> 5.7 MB.
+
+## 2026-12-02 - Budget: BigQuery queries measured (~$15-19 a month, the largest line)
+
+### Changed
+- **Budget tab and `docs/COST_ANALYSIS.md`:** BigQuery queries were assumed $0; measured with Cloud Monitoring
+  bytes billed and the BigQuery audit logs (new `scripts/bq_cost_audit.py`, read-only) they are 3.4-4.0 TiB a
+  month since 11-12 (2.1 TiB before), about $15-19 after the free TiB. By system (7 days): Looker Studio 243
+  GiB, hub builds 174 (50-62 GiB each), watchdog/screens 125, dispatcher 80 (all at the 10 MiB minimum),
+  Jennilyn 48, Label Design push 42. Four BigQuery levers ranked first (~$8-13 together). The Label Design
+  "skip before the container starts" item was dropped after measuring (~$2 a month in all; its skipped runs
+  still run the API trigger and feed the watchdog).
+
+## 2026-12-02 - Sales orders jobs get 1 GiB (headroom)
+
+### Changed
+- **`plex-etl-sales-orders` and `plex-etl-sales-orders-test` run with 1 GiB** (was the 512 MiB default). No
+  out-of-memory in 30 days, but it is the largest pipeline (29 extractions, 28 views; `raw_Part_v_Flat_BOM`
+  ~232K rows) and the inventory job was killed at 512 MiB today on a table of similar size. Full runs average
+  ~3 min of a 30-min timeout; no split needed yet (triggers: runs past ~10 min, one table's failure holding
+  back unrelated reports, or a report group needing another cadence).
+
+## 2026-12-02 - Raw material status history live and verified
+
+### Changed
+- Docs only: `raw_material_container_status_changes_report` verified on its first prod load (2 GiB jobs,
+  deploy `2026-12-02T1957Z`, execution `-sjd7c`): 251,471 raw rows, 35,104 containers, 567 parts; 18,835 status
+  changes plus 35,104 first records; no missing dates. Report doc, catalog and quality list marked live.
+- `reports/plex_sql/raw_material_container_status_changes_view.sql`: Plex SQL Developer copy (T-SQL `LAG`, which
+  SQL Developer supports and ODBC does not); not yet run in Plex.
+
+## 2026-12-02 - part_on_hand_inventory jobs get 2 GiB (out of memory on the new change history)
+
+### Fixed
+- **`plex-etl-part-on-hand-inventory` (and `-test`) now run with 2 GiB memory** (was the 512 MiB default). The
+  first full run with `raw_Part_v_Container_Change2` read all 13 pages (250,405 rows) and was then killed for
+  memory before the BigQuery write (execution `-2lm5v`, 18:59 UTC). No table was changed by the failed run.
+
+## 2026-12-02 - Raw material container status history (Jennilyn: raw material testing TAT)
+
+### Added
+- **`raw_Part_v_Container_Change2`** in `part_on_hand_inventory` (prod and test): Plex's container change
+  history, filtered in Plex to Raw Materials parts and `Change_Date >= 2026-10-14` (the conversion load), about
+  250K rows on 12-02. Paged on `Change_Key` (20,000 a page, ~6 s each), probed on `Change_Key`, so it refreshes
+  with the container extract, weekends included. `Part_v_Container_Change` is empty since go-live.
+- **`raw_material_container_status_changes_report`**: one row per status change (old <> new) per container,
+  plus each container's first row since 10-14 as its starting status; part, lot and user names joined. Old
+  status comes from the container's previous change row in BigQuery, because Plex's ODBC rejects `LAG ... OVER`
+  (tested 12-02) and has no old-status column. Doc: `docs/reports/raw_material_container_status_changes_report.md`.
+
+## 2026-12-02 - Hub Pending tab: every open item, grouped by project
+
+### Changed
+- **Pending tab groups and filters by project** (`scripts/hub/pending_tab.py`): items carry `project` (and an
+  optional `priority` tag); the tab shows a heading per project and a Project filter with open counts. The list
+  now holds every row of `docs/OPEN_ITEMS.md` plus this week's picking, revenue and email follow-ups (86
+  database documents); five items closed with evidence (API third source and trigger live since PR #159, meeting
+  notes committed, revenue recon compares 716 lines, bizops@ sender live). `OPEN_ITEMS.md`: D38 closed, D46
+  step 1 done, D47 added (revenue exception).
+
+## 2026-12-02 - Revenue: two re-dated invoices count in November (manual deviation, Jennilyn)
+
+### Changed
+- **`shipping_revenue_report` gains a manual revenue-date exception** (`revenue_date_deviation` CTE, rule
+  **REV-04**). Revenue stays dated by shipment (REV-02), but INV0000433 (SH00543, $107,530.00) and INV0000437
+  (SH00553, $89,705.12) shipped 12-01 and were re-dated by accounting to 11-30; Jennilyn asked to count them in
+  November while the team backdates the shippers. Their lines now carry `ship_date` 2026-11-30, and the new
+  column `revenue_date_deviation` says "Shipped 2026-12-01, counted 2026-11-30 ...". An exception only moves a
+  line earlier, so it goes inert once a shipper is backdated; then delete its entry. Flows into
+  `sales_revenue_summary_report`, `sales_revenue_run_rate_report`, `revenue_vs_goal_report` and the
+  VoxScorecardsLive revenue tile. Checked on PlexProd: December becomes 11 lines, $81,803.74, equal to Plex's
+  Shipping Revenue screen; November 16-30 gains $197,235.12. `shipping_daily_report` (physical shipments) is
+  unchanged.
+
+## 2026-12-01 - Picking tracker brought to Jennilyn's "Requirements v1"; part_routing extracts job sets and location groups
+
+Compared the first build with her requirements doc (15 gaps, 5 conflicts) and closed them. Traceability table:
+`docs/PICKING_TRACKER.md`, "Requirements → where they are".
+
+### Added
+- **Approved creators only** create, reassign, edit or cancel picks; everyone else views and uses the tablet.
+  The list is on the new **Admin page** (`/admin`), with the **pick rules** (no deploy to add a location) and
+  the pickers. Config is stored as events (`pick_events`, `pick_id` `_config`). `PICK_BOOTSTRAP_CREATORS`
+  (Emilio, Jennilyn) may always act.
+- **Rules from her doc**: location groups Retains and Quality Holding; the named locations (Receiving ...,
+  WIP - CSR, Pre-Weigh Returns); `R#-#`; expiry = the earlier of best-by and use-by; **lot lock** per line (a
+  lot, or expiring on/after); **unit mismatch** flagged instead of suggested; **stay on one lot** when it covers
+  the need after older partials; partial pallets first.
+- Create pick: job set, error on a closed job, area and destinations from the Plex **workcenter group**
+  (Blending gets Pre-Weigh Staging), needed-by today, include checkboxes, a kept short line is approved short in
+  the creator's name.
+- Picker view: mark done only when covered or approved short, then on to the next material; approved-short
+  banner; problem reasons; **Refresh** flags a moved or gone container and ticks a replacement; back to
+  "Who's picking" after 5 idle minutes. Tablet: area remembered, "Other" joins the picker list, Recently
+  picked link.
+- Board: priority-first sort, tiles follow the area and click through, area remembered, new pick highlighted,
+  ··· menu (reassign, priority, edit, containers, cancel), refreshed in place every 60 s and on any change.
+- Recently picked: every serial with quantity, lot and the location it came from.
+- **`reports/part_routing.yaml` + test copy (21 extractions each):** `Common_v_Location_Group`,
+  `Part_v_Job_Set`, `Part_v_Job_Set_Member` (raw tables only; no report view changes). The API has no location
+  groups or job sets. The three views were checked in Plex TEST's SQL screen.
+
+### Changed
+- Removed the extra exclusions of the first build (shipping, Component Sample Room) and the Encapsulation area:
+  not in her doc. Deploy against **Plex TEST** first (`PLEX_ENV_FOR_APP=test`), production for the pilot.
+- Plex reads: lots and part names in parallel with containers; one read per key while many tablets refresh;
+  containers cached 60 s.
+
+## 2026-12-01 - Picking tracker: assign and track picks, no moves (replaces the move app on `picking-app`)
+
+Jennilyn's wireframe ("Vox Picking App Wireframe", 5 screens) and the 12-01 meeting (second half,
+`meetings-reference/dec-1/picking/`): Diego's team wants to make pick lists by job number, give them to
+pickers, and see what was picked for which job. **Nobody wants moves in the app**: pickers move in Plex on
+the handheld, where Plex stamps who and when. Full write-up: `docs/PICKING_TRACKER.md`.
+
+### Added
+- **`deploy/picking_tracker/`** (Flask): Pick board, New pick (job number looked up live), pick detail,
+  Who's picking (shared tablet, no login), Picker view (pallets collapsed, running total, ticks saved as
+  they happen), Recently picked (last 5 business days per line/job). Screens re-check every 8 s and
+  refresh when a pick changed anywhere.
+- **Every Plex read is live, through the REST API only** (no Plex web login, no SQL screen, no Playwright):
+  jobs (all ~5,700 in 1 s), job operations, BOM by part (`/engineering/v1/boms?partId=`), parts,
+  employees with position (`/mdm/v1/employees`: the pickers), locations, containers, lots. Probed 12-01
+  in TEST and production, GET only.
+- **Rules** (`tracker.py`): status OK or Released, not past use-by, not at a line (work-center locations)
+  or in 205-*, R5-*, R and D, z**DO NOT USE**, Pre-Weigh Waste, shipping, the sample rooms
+  (`PICK_EXCLUDE_LOCATIONS` until Jennilyn's list), not on another open pick; first-expiring lot first,
+  partials first, whole pallets while the need is bigger than the pallet, then containers off a pallet.
+- **`PlexOps.pick_events`** (Terraform, partitioned, append-only): every change to a pick. The app (one
+  Cloud Run instance) folds it into state in memory and writes before applying. Measured 12-01: a write
+  130 ms median (max 350), a full read about 1 s, so BigQuery stays; Firestore only if that changes.
+- **`PlexOps.picks_done`** (view): one row per material marked done or short, with job, destination,
+  picker and containers, for reporting (Data Studio).
+- Tests: `tests/test_picking_tracker.py` (rules, suggestion, folding, the screens against a fake API).
+- **Deploy:** `deploy/picking_tracker/deploy.sh` (+ `cloudbuild.yaml`, `Dockerfile`: slim Python, 307 MB, no
+  browser) to the existing Cloud Run service `picking-app` (same URL and IAP access), one instance, 512 MiB.
+  Rollback to the move app: revision `picking-app-00005-jc7`. Docs: `docs/PICKING_TRACKER.md`, OPEN_ITEMS D46
+  (D42 superseded), CLAUDE.md.
+
+## 2026-12-01 - Emails: Jennilyn gets one morning digest; everything else to Emilio and BizOps
+
+### Changed
+- **Recipients:** every ETL, screens, watchdog and Monday-sync email now goes to
+  emilio.dominguez@ and bizops@voxnutrition.com only (`report_to_emails`; `SENDGRID_RECIPIENTS` on
+  `monday-to-bigquery-vox`). Jennilyn and marketing@parasolgroupinc.com are off the stream.
+- **Sender:** `report_from_email` is bizops@voxnutrition.com for all ETL jobs (held since 11-20, D43;
+  Emilio decided 12-01 to flip without waiting for SendGrid domain authentication).
+
+### Added
+- **`PlexOps.email_log`** (Terraform, 180 days): one row per email any job sends (time, job, prod/test,
+  kind, subject, needs-action flag, recipients, SendGrid status or error, plain-text body). Written by
+  `email_utils._send` inside Cloud Run jobs only; best effort, never blocks a send.
+- **Morning digest** (`watchdog.py`): the first watchdog pass at or after 7:00 AM MT sends one email
+  to `digest_to_emails` (Jennilyn, Emilio, BizOps): emails that needed action first with their key
+  lines, the rest grouped by subject, test emails as one line, send failures, and the Monday
+  scorecards sync's last refresh. Once a day (a `morning_digest` row in `watchdog_log`); a missed pass
+  catches up. Tests: `tests/test_morning_digest.py`.
+
+## 2026-12-01 - Screens: Shipper History no longer fails at a month boundary
+
+### Fixed
+- **`plex-live-screens` history screen failed from 12-01 09:21 MT** ("Shipper History: line 35685436
+  returned twice", watchdog `screens_job` and the screens digest mailed ACTION NEEDED). Plex treats
+  the screen's `ShipDateEnd` as an inclusive date, so November's window (end 12-01) also returned
+  12-01's shipments (512 -> 514 -> 531 lines through the day) and December's window returned them
+  again. 11-01 was a Sunday with nothing shipped, so the first boundary passed unnoticed.
+  `fetch_history` now keeps the first copy of a line that an earlier window already read (the rule
+  Shipping Revenue has had since 11-13) and still fails on a line repeated inside one window.
+  Nothing was loaded wrong: the read failed whole, and the history screen only feeds the
+  reconciliation, not a report. Test: `tests/test_screen_history_windows.py`. Ships with Cloud Build.
+
+### Deployed
+- The 12-01 weekly-backup fix: `backup_snapshots_weekly` updated by `./scripts/deploy.sh`
+  (tag `deploy/2026-12-01T2057Z`); watchdog image by Cloud Build from `2311895`.
+
+## 2026-12-01 - Jobs audit; weekly backup no longer stops at a missing table
+
+Audit of 11-23 to 12-01: `docs/JOBS_AUDIT_2026-12-01.md`. ETL healthy; all 28 failed prod runs were
+Plex refusing ODBC logins (D20 windows), each recovered by the breaker. No Terraform drift.
+
+### Fixed
+- **`backup_snapshots_weekly` skipped its last 3 tables on 11-23 and 11-30**: the renamed Monday
+  table `stalled_win_lost_18409621334` no longer exists and stopped the loop, so
+  `stalled_won_lost_18409621334`, `part_usage_monthly` and `manual_data_access` were not backed up.
+  `terraform/backup_snapshots.sql`: old name removed; each snapshot in its own `BEGIN ... EXCEPTION`, so
+  a missing table is skipped, the rest are taken, and the run fails naming every skipped table (D44).
+- **Watchdog `backups` check** also requires every listed table that exists to be in the newest full
+  set (it only counted 20+ tables, and 30 of 32 passed). `backup_snapshots.sql` is copied into the
+  ETL image (`Dockerfile`). Tests: `tests/test_watchdog_backups.py`.
+
+### Found (no code change)
+- `msl_demand_daily` has no row for 11-24 (Google failed to start the scheduled query; cannot be
+  rebuilt). OPERATIONS: re-run the same day.
+- Two people refused BigQuery queries since 11-02 (D45).
+
+### Not deployed
+- After merge: `./scripts/deploy.sh` (1 change: `google_bigquery_data_transfer_config.backup_snapshots_weekly`),
+  then Cloud Build for the watchdog image (`watchdog.py`, `Dockerfile`).
+
+## 2026-11-23 (late night) - Picking app: fixes for the three Opus audits
+
+Findings and status: `docs/PICKING_AUDIT_2026-11-23.md` (evidence SQL and repro tests in `docs/picking_audit_2026-11-23/`).
+
+### Fixed
+- **Allocations** (audit 2 #1): containers Plex allocated to the line's job are picked first or count as there (any of
+  the line's destinations); allocated to another job = reserved; Allocated with no row in Plex's copy = blocked. The
+  default target is where the job's allocated containers already are. `Part_v_Job_Allocation` via the SQL screen.
+- **Demand netting** (audit 2 #2): each ingredient's lines in sets due within 30 days are served in due order; what
+  earlier sets use is "reserved" on later ones (sets 756-763 no longer share one receipt).
+- **Pallets** (audit 1 #1, #2): a pallet is sent whole only when exactly the reviewed containers are on it (read live,
+  any part); re-checked on Approve; undo sends a pallet back only when every container on it qualifies.
+- **Logging** (audit 1 #3, #6): each move logged when Plex answers (`sent`), then after the read-back (`move`); a
+  Plex-confirmed move stays undoable; file-log errors never cut a batch short; refused gate attempts logged.
+- **Security** (audit 1 #4, audit 3): escaped 404 page, CSRF tokens on every POST, CSP and no framing, IAP JWT verified
+  when `PICKING_IAP_REQUIRED=1`, only the reviewer approves, serial must belong to the part, encoded API paths,
+  bounded parameters, locked plan store, capped result messages, our "Remove from Master Unit" not outside activity.
+- **Ops**: `deploy.sh` requires `PLEX_ENV_FOR_APP` and refuses until the log table has `batch_id`; uses
+  `picking-app-sa` / `picking-app-secret` once an admin creates them (commands printed); pinned dependencies; the
+  container runs as `pwuser`; the move log joins the daily milestone backups.
+- **Docs**: time saving recomputed from Plex's full history (17,631 screen moves / 30 days; ~147 h a month at 1 min,
+  to be timed); the "PW bins are a stocked buffer / no per-job staging" conclusion withdrawn; counts corrected; the
+  service's state after these fixes is **Plex TEST** (`PLEX_ENV_FOR_APP=test`).
+
+### Not deployed
+- After merge: `./scripts/deploy.sh` (the log columns, reviewed: 1 change), then `PLEX_ENV_FOR_APP=test ./deploy/picking_app/deploy.sh`.
+
+## 2026-11-23 (night) - Picking app: undo on the Move log with a limit; new demo videos; old ones withdrawn
+
+### Added
+- Move log page: one row per batch with **Undo…** (30 min, `PICKING_UNDO_MINUTES`) or **Activity**. Undo reads Plex
+  first and puts back only containers exactly as we left them (live record equal to right after the move, no Plex
+  history since but our move); for the rest it shows the activity since the move from `Part_v_Container_Change2`
+  (time, action, location, quantity, status, LP, who). Approve re-reads live. Logged as `undo-review` / `restore`.
+  Evidence for the limit: after a move, 37% (Bottling) and 49% (Labeling) of containers change again within 1 h.
+  `deploy/picking_app/undo.py`; `restore_moves.py` stays as Claude's admin tool.
+- Second take of the demo videos (targets from history, review dialog, undo and its limit), on the hub tab, in
+  GCS `picking-app/videos/2026-11-23-v2/` and Downloads. Recorder `record_demo.py` (local or deployed).
+
+### Removed
+- The first-take videos (moves to Staging locations) from the hub, GCS and Downloads (Trash), and the 11-20 demo.
+
+### Changed
+- Pick list labels: "there" (at the chosen target) and "other target" instead of "staged".
+
+### Not deployed
+- After merge: `./scripts/deploy.sh` (log columns from #166) and `./deploy/picking_app/deploy.sh` on Plex TEST.
+
+## 2026-11-23 (late) - Picking app: real targets from Plex history, review dialog, full move log, restore tool
+
+### Changed
+- Targets: no longer the four "... Staging" locations. Each pick line offers where material used at its work
+  center was moved before use in the last 45 days (Plex `Part_v_Container_Change2` via the SQL screen, cached 6 h):
+  PW bins for Pre-Weigh, the line for Bottling / Labeling, machine or CSR rack for Encapsulation. Staging stays last.
+  The server accepts only a listed target.
+- Moving: "Review move…" opens a dialog with every container, from, to and what happens (pallet / single / not
+  moved and why); Approve or Cancel. Approve re-reads live and skips anything changed since the review.
+
+### Added
+- `PlexOps.picking_move_log` columns (Terraform): event, batch_id, part, before/after records, the exact Plex
+  request and raw response, status, timing, user agent, revision. Events: preview, cancelled, move, refused, restore.
+- `deploy/picking_app/restore_moves.py`: puts a batch (or serials) back, dry run by default; tested on Plex TEST.
+
+### Not deployed
+- Needs `./scripts/deploy.sh` (Terraform: the new columns) and `./deploy/picking_app/deploy.sh` with
+  `PLEX_ENV_FOR_APP=prod` (moves stay off) after merge.
+
+## 2026-11-23 (evening) - Picking app on Plex production, moves off
+
+### Deployed
+- `picking-app-00004-29z` (71794da) with `PLEX_ENV=prod`; `PICKING_ALLOW_PROD_MOVES` not set. Checked through IAP:
+  "PLEX PROD · moves off", 104 job sets, set 221 live in 5.4 s, Move buttons disabled, a forced move refused.
+  Before moves go on: staging target per area, one supervised single move and one pallet move in production
+  (`docs/PICKING_STAGING_APP.md`, "Production, moves off").
+
+## 2026-11-23 (afternoon) - Picking app: demo videos, time-saved evidence, hub videos
+
+### Added
+- Three captioned demo videos of the deployed app (Plex TEST) plus a combined one, on the hub's Picking &
+  staging tab (`scripts/hub/picking_tab.py`, files under `videos/`), in GCS
+  (`picking-app/videos/2026-11-23/`) and Emilio's Downloads. Recorder: `deploy/picking_app/record_demo.py`.
+- `docs/PICKING_STAGING_APP.md`: "Where the team's time goes" (production: 2,061 single-container moves and
+  13,508 pallet-moved containers in 30 days, lower bounds; 7 containers in 5.8 s with one click in the app),
+  "Demo videos", and the live tests on revision 00003.
+
+### Deployed
+- `picking-app-00003-qhl` (71794da, PR #164) by Emilio; live tests passed.
+
+## 2026-11-23 - Picking app: live audit and tests; Move log page and queueing fixed
+
+### Fixed
+- `/log` read BigQuery with `ORDER BY at` (`at` is reserved), failed, and showed only the instance's own
+  file. Now `` `at` `` (`LOG_SQL`).
+- Cloud Run `--concurrency` 8 → 40 and gunicorn 40 threads: a page left mid-load no longer makes the next
+  page wait about 10 s. Plex API calls stay capped at 16 per instance (`PICKING_API_PARALLEL`).
+- `/favicon.ico` answers 204 instead of 404.
+
+### Added
+- `deploy/picking_app/live_test.py`: live tests of the deployed app through IAP in a real Chrome
+  (`--login`, `--move` moves one TEST container and puts it back). Results of the 11-23 run:
+  `docs/PICKING_STAGING_APP.md`, "Live audit and tests".
+
+### Not deployed
+- Needs `./deploy/picking_app/deploy.sh` after merge (the concurrency flag is in it).
+
+## 2026-11-20 (evening) - Picking app: pick list opens at once with loaders; pooled API connections
+
+### Changed
+- `deploy/picking_app`: `/set/<no>` opens at once with a loader per ingredient; each ingredient's live
+  containers load from the new `/set/<no>/line/<part_id>` fragment as Plex answers (`?all=1` = old one-go
+  page). Live data only (Emilio: old data is not acceptable), so the SQL-screen shortcut was measured and
+  set aside: in production it reads the ODBC copy.
+- `plex_api.py`: one pooled `requests.Session` instead of urllib per call (about 20% faster).
+- Dockerfile: gunicorn 12 threads (was 8).
+- Measured, not used: 32 threads, API filters (all ignored), SQL screen. SQL screen writes refused (TEST).
+  `docs/PICKING_STAGING_APP.md`, "Speed (third pass)".
+
+### Not deployed
+- Needs `./deploy/picking_app/deploy.sh` after merge.
+
+## 2026-11-20 - Picking app deployed to Cloud Run (Plex TEST); keep-warm ping parked; sender stays marketing@
+
+### Deployed
+- Terraform (3 changes): `iap.googleapis.com`, `PlexOps.picking_move_log`, and Label Design's
+  `API_SCREENS_TRIGGER=1` from #159. ETL image a339ae8 built (Cloud Build) for #159's code.
+- `picking-app` revision 00001 (a339ae8): https://picking-app-651304971296.us-central1.run.app, open to Emilio and
+  Jennilyn (IAP). Emilio's first page: 200 in 18 s (cold, fresh Plex login).
+
+### Changed
+- `deploy/picking_app/deploy.sh`: prints the IAM steps claude-operator may not do (IAP agent invoker, IAP
+  access) for an admin, and creates the keep-warm scheduler only with `WARM_AUDIENCE` (a custom IAP OAuth
+  client). The scheduler got HTTP 401 from IAP and was deleted the same evening.
+
+### Not deployed
+- #159's sender change to bizops@voxnutrition.com is held for the 32 ETL jobs (`report_from_email` stays
+  marketing@ in terraform.tfvars): the SendGrid test was delivered to Google but not found in the mailbox. The
+  same evening the Monday sync's "Vox Scorecards Live" mail from bizops@ did land in the inbox, so the test was
+  likely filtered on its own. voxnutrition.com is not authenticated in SendGrid (no DKIM; SPF lacks SendGrid;
+  DMARC p=none), so its mail fails DMARC (OPEN_ITEMS D43).
+
+## 2026-11-20 - Picking app: faster, saved Plex login, Cloud Run behind IAP (pay per use)
+
+Terraform (`./scripts/deploy.sh`): enables `iap.googleapis.com`, creates `PlexOps.picking_move_log`. The service
+itself: `deploy/picking_app/deploy.sh` (gcloud: build, `run deploy --iap`, access, keep-warm scheduler).
+
+### Added
+- Cloud Run service `picking-app` (Plex TEST): company Google sign-in (IAP), runs as `plex-etl-sa`, Plex login
+  and API key from Secret Manager, request-based billing, scaled to zero, max 1 instance; scheduler
+  `picking-app-warm` calls `/warm` every 10 min on weekdays 6:00-17:50 MT. About $1 a month (options and numbers in
+  `docs/PICKING_STAGING_APP.md`, "Cost").
+- `PlexOps.picking_move_log` (Terraform): every move attempt with who asked; the app's `/log` reads it.
+- `/warm`: checks the Plex session and refreshes the default job-set list.
+
+### Changed
+- A job set opens in 6-10 s cold (was 24-36 s) and in 0.02-0.05 s when cached: containers and lots for every
+  ingredient fetched in parallel; job sets cached 10 min (found in any cached list), lots and location groups
+  1 h, containers 60 s for display only.
+- The Plex login is saved (GCS in Cloud Run, `etl-manual/` locally) and reused by the next instance after a
+  `SELECT 1` check: about 1 s instead of about 10 s.
+- Moves read the part's containers once before and once after (not per container): about 0.5 s per container.
+- gunicorn 8 threads; moves stay one at a time.
+
+## 2026-11-20 - Picking & staging app (draft): job sets, live containers, moves through Plex's screen
+
+Nothing deploys: a new app under `deploy/picking_app/`, run locally against Plex TEST. Docs:
+`docs/PICKING_STAGING_APP.md`; OPEN_ITEMS D42.
+
+### Added
+- `deploy/picking_app/` (Flask): job sets due in N days from Plex's SQL screen (blend job + one Pre-Weigh job per
+  ingredient; per-job BOM), pick lines per set, live containers from the REST API with suggestions (status OK,
+  Warehouse location group, not "R and D" or "DO NOT USE", first-expiring lot first), and "Move to staging".
+- `plex_web.PlexWeb`: one Playwright login, then the Move Container screen's own request
+  (`POST /inventory/MoveContainer/ContainerMove?sourceActionKey=11984`) and SQL reads with the same cookies; logs in
+  again on HTTP 419. The REST API has no move (scrap and retire only) and ODBC refuses writes (tested 11-20).
+- Moves read each container live first (only status OK; Plex itself moves Hold containers without asking), move an
+  LP whole when all its containers are ticked (a container moved alone leaves its pallet), read it again after, and
+  log who asked (`PICKING_LOG`, optional `PlexOps.picking_move_log`). `PLEX_ENV=test` by default; production moves
+  need `PICKING_ALLOW_PROD_MOVES=1`.
+- `deploy/picking_app/move_cli.py`: verified moves by serial or LP with an undo file.
+- `tests/test_picking_app.py` (10 tests); hub tab "Picking & staging" (`scripts/hub/picking_tab.py`, Business tools);
+  git hooks know the new project (`ptbq-picking` / `dev-picking`).
+
+### Tested in Plex TEST (all moved back)
+- Screen, direct request, app and CLI moves; bad serial and bad location answers; Hold container; LP-087265 and
+  LP-079411 as pallets. LP-087265's containers, moved back one by one before the pallet rule existed, are no longer
+  on the LP in TEST.
+## 2026-11-20 - Plex's REST API is Label Design's third source; emails send from bizops@voxnutrition.com
+
+Ships with Cloud Build (main.py, watchdog.py, plex_api_releases.py, Dockerfile) and
+`./scripts/deploy.sh` (Terraform: `API_SCREENS_TRIGGER` on the prod Label Design job, and the new
+`report_from_email` in `terraform.tfvars`).
+
+### Added
+- `plex_api_releases.py`: reads the Pending Fulfillment orders and Label Design releases from Plex's
+  REST API (status filters, ~2 s each; retries a 5xx or cut-off answer twice) and compares them with
+  our ODBC copy (via `Resource_ID`, which equals the API's UUIDs) and the last releases screen read.
+- Trigger: every prod Label Design run (`API_SCREENS_TRIGGER=1`, weekdays 5:00 AM-5:50 PM MT, before
+  ODBC is touched) starts `plex-live-screens` with `RECON_ONLY=releases` when a Label Design line is
+  in neither ODBC nor the last screen read and changed after it. Not while a read runs (a screens login
+  in the last 12 min), not from :08 to :19 (the hourly read is due), at most every 20 min. Decisions
+  go to the new `PlexOps.api_trigger_log`. Never raises.
+- Watchdog check `label_design_coverage`: a Label Design line Plex has had for over 75 min (5 h
+  off-hours) that is in neither ODBC nor the screens; emails on two runs in a row.
+- `docs/PLEX_API_THIRD_SOURCE.md` (all angles: endpoints, mapping, the rule, why no direct push,
+  failure matrix, runbook) and the hub tab "API third source" that renders it
+  (`scripts/hub/api_source_tab.py`). Tests: `tests/test_plex_api_releases.py` (12).
+
+### Changed
+- Every email's sender is `bizops@voxnutrition.com` (was `marketing@parasolgroupinc.com`): all 33 jobs
+  through `report_from_email` in `terraform.tfvars`, and the Monday Scorecards service
+  `monday-to-bigquery-vox` (`SENDGRID_FROM_EMAIL`, set by hand 2026-11-20, revision 00023). Verified
+  sender in SendGrid; a test send was delivered.
+- Business rule LBL-01 lists `plex_api_releases.py` as enforcing it too.
+
+## 2026-11-18 - Every Plex credential is the company user gcp.odbc.vox (test ODBC, API, local scripts)
+
+Ships with Cloud Build (main.py, screen_recon.py) and `./scripts/deploy.sh` (Terraform).
+
+### Changed
+- The 15 test jobs connect as `gcp.odbc.vox` too: all 31 ODBC jobs read `var.plex_odbc_user_gcp`
+  and secret `plex-access-token-prod` (renamed in Terraform from `*_prod` to `*_gcp`; a `moved`
+  block keeps the secret, whose ID is unchanged). The test host accepts the user since 11-18.
+- REST API secrets `plex-api-consumer-key` / `-secret` hold the key of the `gcp.odbc.vox` Developer
+  Portal app (version 2, 2026-11-18); no deploy needed.
+- Local runs prefer the `.env` pairs `PLEX_GCP_ODBC_USER` + `_TOKEN` (ODBC: `main.local_odbc_env()`,
+  `extract_schema_catalog.py`, `screen_recon.py`, `plex_odbc_probe.py`), `PLEX_GCP_ODBC_USER` +
+  `_PASSWORD` (web login, `plex_web_export.creds`) and `PLEX_GCP_API_CONSUMER_*`
+  (`plex_customer_notes_bulk.py`), falling back to the older names. `dev_setup.sh` writes
+  `gcp.odbc.vox` and its token into a new laptop's `.env`.
+
+### Deprecated
+- Secret `plex-access-token` and `var.plex_odbc_user` / `var.secret_access_token` (edominguez.parasol):
+  read by nothing, kept as a rollback. `docs/PLEX_CREDENTIALS.md` rewritten as the full map.
+
+## 2026-11-17 - Prod runs on the company Plex user gcp.odbc.vox (ODBC and screens)
+
+Ships with `./scripts/deploy.sh` (Terraform); the screens login is a secret version, no deploy.
+
+### Changed
+- The 16 prod ODBC jobs (every job on `var.plex_host`, including `plex-live-screens`' live ODBC
+  comparison) connect as `gcp.odbc.vox` (`var.plex_odbc_user_prod`) with the token in the new
+  secret `plex-access-token-prod`. The 15 test jobs keep `edominguez.parasol` and
+  `plex-access-token`: `vox.test.odbc.plex.com` refuses `gcp.odbc.vox`.
+- The screens job logs into Plex as `gcp.odbc.vox` (`plex-portal-username` / `-password` version
+  2, added 2026-11-17 18:28 MT; verified in Cloud Run: login 5.9 s, all three screens read).
+- The secret was created by hand with its first version before the deploy; an `import` block in
+  `terraform/main.tf` adopts it.
+
+### Added
+- `docs/PLEX_CREDENTIALS.md`: which Plex login each part uses, rotation and rollback.
+
+## 2026-11-16 - Part on-hand inventory: include Allocated and Released in on-hand status list
+
+### Changed
+- `part_on_hand_inventory_report` now treats container statuses `ALLOCATED` and `RELEASED` as on-hand, in addition to `OK`, `HOLD`, `INSPECTION REQUIRED`, and `HOLD FOR DESIGN ORDER`.
+- Updated both SQL sources: `reports/sql/part_on_hand_inventory_view.sql` (deployed BigQuery view) and `reports/plex_sql/part_on_hand_inventory_view.sql` (Plex SQL mirror).
+
+### Fixed
+- Corrects downstream demand/availability math that depends on `PlexProd.part_on_hand_inventory_report` by including inventory in `ALLOCATED` and `RELEASED` containers.
+
+## 2026-11-13 - Screens job: capped revenue windows split; a returning value no longer "diverges"
+
+Ships with the screens image (Cloud Build), not `deploy.sh`.
+
+### Fixed
+- **Revenue screen failed at its row cap** (13:21 MT, `screens_failed`). Nov 1-14 came back at 520
+  rows, the screen's cut-off; read whole, it was 558.
+  - **Fix:** `plex_live_screens.read_windows` reads any window at the cap again in halves, down to
+    one day, and never uses a capped answer. Only a single capped day fails the screen
+    (`ScreenCapError`).
+  - **Limits:** a runaway is bounded at 200 requests, and an answer without `Data.Rows` is an
+    error, not 0 rows.
+  - **Checked live** (dry run, nothing written): 458 lines, 14 s.
+- **False `diverged` on Label Design releases** (15:21 and 16:21 MT; one "ODBC is behind or
+  disagrees" email).
+  - **Case:** release 132398307 showed status 3016 on 11-11, then 3020, then 3016 again on 11-13.
+  - **Cause:** `first_seen_map` dated the current value from its first sighting in 3 days (11-11),
+    so ODBC's 11-11 update looked newer than the screen. ODBC was only 3 h behind.
+  - **Fix:** it now dates the value from when it last began (`current_run_start`: the first
+    snapshot with the current hash after the last snapshot with another). Checked live: the line
+    now dates from 11-13 22:21 UTC.
+- **Tests:** `tests/test_screen_windows.py` (8) and 5 new in `tests/test_screen_recon.py`, including
+  a replay of 132398307.
+
+## 2026-11-13 - D27: Jennilyn's list of the 5/9 parts (docs only)
+
+- **Her list (11-13):** 93323-10REDRO-0, 93323-11REDRO-0, 93325-10REDRO-0, 93334-01VOXNU-0 and
+  93055-45VOXNU-0, each with a -1 replacement part. The old BOMs stay; the -0 parts go Obsolete.
+- **No code change:** all 5 already have an active 5-part BOM line, so the rule drops them.
+- **History stays put:** because the BOMs are not removed, past months do not move. Rule PROD-06 is
+  no longer an open decision.
+- **To confirm:** 93147-10VOXNU-0 (5,000 units on 11-05) is dropped but not on her list.
+- OPEN_ITEMS D27, business rules PROD-03 and PROD-06, and `docs/BUSINESS_RULES.md` updated.
+
+## 2026-11-13 - Hub: Business rules tab with live numbers; grouped tab bar
+
+### Added
+- **Business rules tab** (`scripts/hub/rules_tab.py`, data in `docs/hub/business_rules.json`,
+  readable copy `docs/BUSINESS_RULES.md`). 92 rules across revenue, sales, production, inventory,
+  Label Design, goals, operations, data sources and customers.
+  - **How it was built:** two Sonnet agents collected the rules from the report docs, SQL headers,
+    CLAUDE.md, OPEN_ITEMS, CHANGELOG and the Field Manual, and checked each against `reports/sql/`.
+    A third wrote a read-only measure query for each. Claude reviewed and spot-checked them.
+  - **Live numbers:** 88 rules have a number, re-run by `snapshot_data.py` on every hub build
+    (`rule_measures` in the snapshot; a failing query is recorded, never fatal).
+  - **Findings:** 14 findings and 11 docs-vs-code disagreements. Examples:
+    - The MFG job success 84-day gate never passes (no job has a testing-released date).
+    - Every job reads Stock (Plex's job distribution view is empty).
+    - "Pending approval" has three definitions ($272,861 / $348,869 / $621,730).
+    - FPY includes 9-part Bottling the production reports drop (323,904 units in October).
+    - customers-by-rep differs from the rep chain for 31 of 282 customers.
+- **Milestone to-do:** asks for a `business_rules.json` update when `reports/sql/` changed.
+
+### Changed
+- **Hub tab bar:** 19 tabs in one sideways-scrolling row became 5 groups (Data, Scorecard,
+  Operations, Business tools, Project) with the chosen group's tabs below. Both rows wrap, and each
+  group remembers its last tab. A new tab not in `TAB_GROUPS` lands in "More".
+- **CLAUDE.md:** the screens tolerance is 300 min in Terraform (the text said 120, the code default).
+
+## 2026-11-13 - Milestone backups work from a read-only shell
+
+### Fixed
+- **`scripts/milestone_sync.sh` skipped its daily BigQuery backups** (`etl_schedule`,
+  `manual_data_access`) on the 11-13 merge: `bq` ignores `CLOUDSDK_AUTH_IMPERSONATE_SERVICE_ACCOUNT`.
+  It now falls back to a BigQuery REST copy job with an impersonated `claude-operator` token. The
+  11-13 copies were taken by hand (70 and 26 rows).
+
+## 2026-11-13 - Production: 5/9 parts dropped again; weekly report missed records; D40 and D32 decided
+
+Jennilyn answered the 11-12 audit questions on 11-13.
+
+### Changed
+- **Bottling 9-parts that still have an active 5-part BOM line are dropped again, at any date**
+  (Jennilyn: "if we can drop those it'd be great. There are only 5 active parts currently in the
+  system that we are still using with this 5/9 double count setup"; OPEN_ITEMS D27).
+  - **Reports:** `packaging_daily_report`, `production_monthly_by_workcenter_group_report`,
+    `weekly_production_update_report`, and so `production_vs_goal_report`.
+  - **Effect on 11-13:** Bottling November falls by 11,500 units (702,261 to 690,761 in the monthly
+    report). They are on 3 parts: 93147-10VOXNU-0 (5,000), 93055-45VOXNU-0 (4,000) and
+    93334-01VOXNU-0 (2,500). Each of their 5-parts was bottled the same week. October is unchanged.
+  - **Columns:** `*_9part_with_5_bom_qty` now shows the quantity dropped, not possible double credit.
+    `*_9part_qty` counts only the 9-part output that is kept. In `packaging_daily_report`, a day and
+    line that ran only those parts no longer has a row.
+  - **Caveat:** the rule reads the current BOM. When Jennilyn removes a part's 5-part BOM, that
+    part's earlier records count again.
+  - **Plex SQL copies:** the same rule is in the three `reports/plex_sql/` copies (untested in Plex).
+
+### Fixed
+- **`weekly_production_update_report` left out production records.** It found the department
+  through `Part_v_Job_Op`, and that lookup misses records whose operation is not extracted.
+  - **Missed:** 2,575 November records: Labeling 283,763 units (MTD read 41,093 instead of 324,206),
+    Printing 12,701 and Bottling 2,501.
+  - **Fix:** it now uses the record's own `Workcenter_Key`, as the monthly report has since
+    2026-09-04. Its MTD equals the monthly report for all four departments. Also fixed in the
+    `reports/plex_sql/` copy.
+
+### Decided (no change)
+- **D40, invoice date basis: closed.** October is closed, and revenue is reported by shipment, not by
+  invoice, so the one invoice whose date basis differs does not move revenue.
+- **D32, revenue valuation: closed.** Revenue stays shipped quantity × price; invoicing lags and is
+  not the measure. The rest of D32 (the empty views) stays open.
+
+## 2026-11-12 - Numbers audit: revenue, shipping, production (docs only)
+
+### Added
+- **`docs/ETL_AUDIT_2026-11-12.md`.** Two Sonnet agents (data rebuild and Plex screens) and Claude
+  checked revenue, shipping and production.
+  - **Result:** the reports match their raw data exactly, and Plex's screens through 11-11; ODBC lag
+    explains today.
+  - **New finding:** the revenue report dates invoices by `Shipper_AR_Invoice.Add_Date`. One invoice
+    ($19,982.20) is in November in the report and in October in Plex (OPEN_ITEMS D40; fix proposed,
+    not made).
+  - **D32 gap:** $21.9K for November.
+- **Hub Reliability tab:** a "Latest numbers audit" block.
+
+## 2026-11-12 - Fix: a config change runs every table again
+
+### Fixed
+- **A config change now re-extracts every table.** `tables_to_extract` was handed the changed-sources
+  list with the config entry already removed. So a probe run after a config or SQL change re-extracted
+  only the changed tables instead of every table.
+- **Seen:** 11-12 13:01, the first sales_orders run after its Flat_BOM probe change.
+- **Harmless that time:** Flat_BOM's own value changed, so it was re-extracted, and views are always
+  rebuilt.
+- **Fix:** pass the full list. Test: `tests/test_probe.py`
+  (`test_main_passes_the_config_entry_to_tables_to_extract`).
+- **First per-table probe runs (11-12 13:00):**
+
+  | Pipeline | Tables re-extracted | Time (avg this week) |
+  |---|---|---|
+  | part_on_hand_inventory | 1 of 4 | 38 s (404 s) |
+  | inventory_snapshot | 1 of 4 | |
+  | purchasing_open_orders | 3 of 6 | |
+  | work_orders | 7 of 15 | |
+  | sales_orders | 18 of 29 | 140 s (478 s) |
+
+## 2026-11-12 - Hub builds in one command on any machine (tab store)
+
+### Changed
+- **`scripts/hub/tab_store.py`.** The four tabs whose inputs live on one machine save their render to
+  `gs://voxdatalake-plex-screenshots/hub-tabs/` whenever a build can render them. A build without the
+  inputs uses the stored copy instead of dropping the tab:
+  - QuickBooks (Emilio's login);
+  - Audit (`audit.json`);
+  - Screen extraction (the Windows laptop's screenshots);
+  - Customer notes (the primary folder's `etl-manual`).
+- **`build_hub.py`:** uses the store for those tabs. A missing QuickBooks login now falls back to the
+  stored tab instead of stopping the build, and a page with no QuickBooks tab at all is still
+  refused.
+- **The published page is the build output, never patched by hand.** Seeded from hub v53; the first
+  full build from this Mac matched v53 outside the data, QuickBooks (fresh figures) and Customer notes
+  (timestamps).
+- Docs: `docs/hub/README.md` "One build, any machine"; CLAUDE.md; the milestone to-do points at the
+  one command.
+
+## 2026-11-12 - Milestone trigger (backups + docs to-do on every merge), hub refresh, DR and onboarding tabs
+
+### Added
+- **`.githooks/post-merge` + `scripts/milestone_sync.sh`.** When main moves in a folder (`git pull`
+  of a merged PR), a background task:
+  - makes a verified git bundle of every branch in `~/plex-monitor/backups/` (keeps 10);
+  - takes dated BigQuery copies of the hand-edited ops tables (`etl_schedule`,
+    `manual_data_access`) once a day;
+  - writes a docs/deploy to-do for the range to `~/plex-monitor/milestones/<sha>.md` and
+    `milestones.log`.
+  It never deploys, merges or emails, and it never blocks the pull. Skip once with
+  `SKIP_MILESTONE=1`.
+- **`scripts/hub/refresh_live_data.py`:** splices fresh repo data and the BigQuery snapshot into the
+  published hub page and leaves the hand-built tabs byte-identical.
+- **Hub tabs "Disaster recovery" (`dr_tab.py`) and "New developer" (`onboarding_tab.py`),** built
+  from `docs/DISASTER_RECOVERY.md` and `docs/ONBOARDING.md`. Both docs were reviewed and corrected on
+  11-12 (backups table, Terraform state versioning, git bundles, the dispatcher, `etl_schedule.days`,
+  six worktrees, first tasks).
+- **Budget tab:** what a billing admin must enable or grant for actual costs. The Cloud Billing API
+  is disabled and there is no export.
+- **ODBC_VS_SCREENS.md:** the Order Line Manager cross-check (11-12).
+
+### Changed
+- **Hub text corrected after a fact-check** (Sonnet). `platform.json`, `reliability_tab.py`,
+  `budget_tab.py` and `screens_tab.py` now reflect:
+  - test runs Monday-Friday with no retry schedulers;
+  - weekend probes;
+  - Label Design every 15 min, with the test paused;
+  - screens and watchdog weekend cadences;
+  - costs before and after;
+  - the laptop screens task disabled.
+- **Hub data refreshed:** snapshot 11-05 to 11-12, 78 reports.
+
+## 2026-11-12 - Probe runs re-extract only the tables that changed; Flat_BOM probe watches content
+
+### Changed
+- **Auto-probed pipelines re-extract only the tables whose probe value changed;** the rest are kept
+  and the views rebuilt (`tables_to_extract` in `main.py`).
+  - Full runs (04:xx weekdays), a changed config, a first run and the run after a failed or partial
+    one still extract everything.
+  - The run email marks kept tables "unchanged, kept".
+  - Switch: job env `PROBE_PER_TABLE=0`.
+  - Why: part_routing re-extracted 18 tables 28 times a week while its big tables changed ~0.1% a
+    day (BigQuery time-travel comparison, 11-12).
+- **sales_orders' `raw_Part_v_Flat_BOM` probe watches content** (`Component_Part_Key`, `Part_Key`, `BOM_Level`,
+  `sum:Quantity`, `sum:BOM_Level`) instead of `Flat_BOM_Key`, which Plex regenerates daily. Both
+  YAMLs. The config change makes the next probe run of sales_orders a full run once.
+- **A Sonnet review found no blockers** (`docs/reviews/2026-11-12_alerts_weekend_cost.md`, part 2):
+  - The Flat_BOM probe now also watches `Part_Key` and `sum:BOM_Level`. `Lead_Time_Days` is always 0
+    and was dropped.
+  - The watchdog allows raw tables 84 h over a weekend (was 80), since only full runs touch kept
+    tables.
+- Measured saving (Sonnet, from `probe_log`): ~$0.10-1.0/month. The main gain is less Plex load and
+  shorter probe runs.
+- Tests: `tests/test_probe.py` (5 new). Docs: OPERATIONS.md and PROBE_BUILD_PLAN.md, "Change Probe";
+  CLAUDE.md.
+- Backups: `Backups.PlexOps__etl_schedule_before_weekend_20261112` (56 rows),
+  `Backups.PlexOps__etl_schedule_20261112` (70) and `Backups.PlexProd__probe_log_20261112` (2,006).
+
+## 2026-11-12 - Review fixes (two independent reviews) and the hub "Budget" tab
+
+### Fixed
+- **A Plex API outage is visible.** The watchdog's `odbc_vs_plex` used to log "skipped" and pass.
+  It now reports "API could not be read, the check is blind": pending first, then mailed.
+  `plex_order_changes` treats a short answer (under 100 orders) as unreadable instead of "nothing
+  missing".
+- **No overnight `odbc_vs_plex` emails.** It mails only on weekdays 06:00-18:00 MT and logs
+  `pending:` outside those hours. ODBC's overnight refresh time is known from one night only, and a
+  freeze that lasts into the morning is caught at 06:10, once the Label Design probes read ODBC again.
+- **Breaker-held runs no longer count as "we asked ODBC".** Label Design runs logged "Held — Plex
+  outage breaker" never read ODBC.
+- **The stale-data email calls Plex's API only inside its window** (weekdays 9-5), not on every prod
+  run.
+- The test-cascade message says "expect 14".
+- The Terraform output `test_scheduler_job_name` prints the real Monday-Friday cron, not the tfvars value.
+
+### Changed
+- **Tests:** the freeze replay is honest about the threshold. A freeze past 6 h alerts. The real
+  11-10 freeze of 4.5 h is quiet by design, because ODBC's normal lag is 1-5 h; Label Design is
+  covered by the screens.
+- **Docs:**
+  - `plex_api_lag.py` and `docs/ODBC_VS_SCREENS.md` state the limits: the measure covers sales orders
+    only, and freezes under 6 h are not mailed.
+  - The test retry history in OPERATIONS.md is marked removed.
+  - The cost doc gains a projection by service.
+
+### Added
+- **Hub tab "Budget"** (`scripts/hub/budget_tab.py`, chained in `build_hub.py`). It shows the monthly
+  cost by service before and after the 11-12 cuts (~$19 to ~$12, estimate), the cuts, where Cloud
+  Run time goes, and the next cuts (~$6-10).
+
+## 2026-11-12 - Weekends: probes only, 4 AM and 11 PM; lighter weekend checks (Emilio: save money)
+
+### Changed
+- **`PlexOps.etl_schedule` gets a `days` column** (`all` | `weekdays` | `weekends`, Mountain dates,
+  NULL = all; Terraform adds it). The dispatcher skips rows that do not run that day and counts the
+  batch email roles among the rows that do.
+- **`deploy/etl_dispatcher/weekend_schedule.sql`** (run once) changes the schedule:
+  - the 04:xx full run and the 13:xx/18:xx probes become weekdays only;
+  - the 23:xx probes run every day;
+  - a new 04:xx probe runs per job on weekends.
+  Saturday and Sunday therefore run 2 probes per job (was 3 probes and a full run), and Monday 04:xx
+  is full again. Weekend prod job starts drop from 112 to 56.
+- **The test cascade runs Monday-Friday only.** Terraform `local.test_cron_weekdays` keeps the tfvars
+  minute and hour; the 13 hard-coded test crons now end in `1-5`. (The retries were removed; see below.)
+- **Screens job on weekends: 05:20, 13:20, 21:20** (new scheduler `plex-live-screens-weekend-sync`);
+  weekdays keep 6 runs a day.
+- **Watchdog on weekends: hourly** (new `plex-etl-watchdog-weekend-sync`); weekdays every 30 min.
+- **The watchdog follows the new schedule.** `dispatch_missed` honours `days`. `raw_freshness`
+  allows 80 h over the weekend (Saturday, Sunday, Monday before 06:00). `screens_job` allows 9 h on
+  weekends. `test_cascade` is not checked on Sunday and Monday mornings. `previous_state` looks back
+  80 min.
+- Tests: `tests/test_dispatcher.py` (7 new), `tests/test_watchdog_odbc.py` (weekend window).
+
+### Removed (cost analysis 11-12: the project costs about $18-24 a month; these three save ~$5.5 of the ~$7.3 cut that day)
+- **The 12 `*_test_retry` schedulers.** Each started a container every night that did nothing
+  unless a test run had failed (~$1.75 a month).
+- **Cloud Build's E2_HIGHCPU_8 machine.** Builds use the default machine, inside the 2,500 free
+  minutes, and the timeout goes from 1800 s to 3600 s (~$3.1 a month).
+- **`plex-label-design-sync-test` is paused.** It ran about 10 times a weekday against the prod
+  view; run it by hand when testing (~$0.6). The watchdog lists it in `PAUSED_OK`.
+
+## 2026-11-12 - Alerts: one measure (Plex changes ODBC lacks), no false positives
+
+### Fixed
+- **False "ODBC behind" alarms after quiet hours.** Three checks measured the age of ODBC's newest
+  change, which also grows when nobody works in Plex:
+  - the watchdog's `odbc_vs_plex` fired 6.1-7.6 h on 11-12 02:11-03:41, because we do not load
+    between 23:00 and 04:00;
+  - the screens job mailed a problem digest at 07:21, "554 min behind", for 4 Label Design lines
+    under an hour old.
+  New `plex_api_lag.py` asks Plex's REST API for every order's `modifiedDate` and counts only
+  changes ODBC lacks. The watchdog measures at the last time we asked ODBC (a load or a "skipped"
+  Label Design probe). The stale-data email (`main.py`) and the screens `behind` verdict compare
+  with ODBC read live. Each falls back to the old age if the API cannot be read.
+
+### Changed
+- **Watchdog `odbc_vs_plex` mails only on two failing runs in a row**; the first is logged `pending:`.
+- **The stale-data email is skipped when the watchdog mailed `odbc_vs_plex` in the last 24 h**
+  (one owner per incident).
+- Dockerfile copies `plex_api_lag.py`. Tests: `tests/test_plex_api_lag.py` replays 11-10 to 11-12;
+  `tests/test_stale_alert.py` never calls Plex. Docs: `docs/ODBC_VS_SCREENS.md`, "One measure for
+  every alert".
+
+## 2026-11-11 - Wrap-up: record page, hub tabs, meeting notes, where customer notes show
+
+### Added
+- **`scripts/build_record.py`** builds "Plex ETL Record", one page for every CHANGELOG entry since
+  2026-05-15. It has a calendar of active days and a searchable list, and is published as a private
+  artifact.
+- **Hub "Label Design API" tab:** `scripts/hub/label_api_tab.py` and `docs/hub/label_api_survey.json`, a
+  GET-only survey with contact examples hidden. It covers the architecture, the three sources, every
+  Monday column against the API, the measured calls, and fields by endpoint.
+- **Hub "Customer notes" tab: "Where the note shows in Plex",** with screenshots. The note is on the
+  customer profile only, not on any order screen (`docs/CUSTOMER_NOTES_BULK.md`).
+- **`meetings-reference/nov-11/`:** the Otter and Gemini transcripts, a Whisper transcript of the audio,
+  and `analysis.md`.
+
+## 2026-11-11 - Jennilyn's VoxScorecardsLive views backed up into the repo
+
+### Added
+- **`custom_views/VoxScorecardsLive/`:** all 85 objects of Jennilyn's hand-built dataset, which
+  was never in git before.
+  - 60 views: their SQL exactly as BigQuery stores it.
+  - 14 tables: the statement that last built each one, from job history.
+  - 11 tables: columns only (`.schema.json`), because another process loads them or they predate
+    the 180 days of job history.
+
+  The README lists every object with its rows, last change, author, the tables it reads and its
+  columns. Re-run with `scripts/backup_custom_views.py <dataset>`. The 25 tables' data is copied to
+  `Backups.VoxScorecardsLive__<table>_20261111`, with no expiry.
+
+### Fixed
+- **`deploy/manual_data_app_v2/Code.gs`:** the CSV upload strips a byte-order mark written as
+  `\uFEFF`, not as the invisible character. The copy of the live editor code taken on 11-11 had
+  lost that character, which turns CSVs saved by Excel into "Need a part_no column".
+
+## 2026-11-11 - ODBC refreshes about every 4 h: alert lines and screen times follow
+
+Plex's champion told Jennilyn that ODBC runs up to 4 h behind. Our 114 prod-run freshness lines
+show its newest data jumping forward at about 09:00, 13:00 and 17:00 MT, each time to data about
+1 h old, and not moving in between. A 1-5 h lag is therefore normal.
+
+### Changed
+- **Stale-data email (`main.py` `STALE_ALERT_MINUTES`):** 120 → 360. The threshold is now passed
+  at call time.
+- **Watchdog `odbc_vs_plex` (`ODBC_PLEX_LAG_MIN`):** 120 → 360. 6 h means a missed refresh.
+- **Screens `RECON_LAG_TOLERANCE_MIN`:** 120 → 300 (Terraform). A normal pre-refresh lag is no
+  longer `behind`.
+- **Full screens check:** `20 1,5,9,13,17,21`, just after each refresh (was `20 */4`, just before
+  one). The weekday hourly releases read moves to `20 6,7,8,10,11,12,14,15,16`.
+- **Screens digest hours:** 9, 13, 17 (were 8, 12, 16).
+- **False `diverged` from hourly reads (fixed):** records ODBC has and the screen lacks now count
+  as disagreement only if an earlier run at least `RECON_LAG_TOLERANCE_MIN` ago had them too. It
+  used to be the previous run, which is one hour back since the hourly reads (11-11 14:21: two
+  releases ODBC still showed in Label Design were a normal pre-refresh lag).
+
+## 2026-11-11 - Test MSL tables get prod's schema; OPEN_ITEMS cleanup
+
+### Fixed
+- **`PlexTest.msl_rules` and `PlexTest.msl_item_inputs`:** both existed since 10-27 with no columns,
+  so the nightly `approaching_msl_report` in the test sales-orders run failed ("does not have a
+  schema") and every night ended PARTIAL (D29). Both now carry prod's schema (6 and 11 columns),
+  empty. A dry run of the view against PlexTest passes.
+
+### Closed (OPEN_ITEMS)
+- **D12 and D16:** deployed long ago. Batch digests have run since 10-22 (107 batches). The probe
+  retry is in the image, and the dispatcher is covered by the watchdog's `dispatch_missed` and
+  `dispatch_stuck` checks.
+- **D23:** the Mac's operator access is used daily (builds, job runs, BigQuery writes).
+- **D29:** fixed above.
+
+## 2026-11-11 - ODBC alerts that would have caught this morning
+
+Evidence (11-11): ODBC served data frozen at 11-10 16:10 MT from 05:01 until ~10:00. Every Label
+Design run logged "lag 760-985 min", but those runs were before 9 AM. From 06:46 to 10:16 ODBC
+also refused 7 sessions ("Session refused by service"). Meanwhile Plex's REST API showed 7 order
+changes at 06:xx and more every hour. **No email went out:**
+- the stale-data alert only looks 9-5, inside a run that connected;
+- the outage alert waits for 6 h of failures;
+- since this morning, Label Design's always-on screens also silenced both.
+
+### Added
+- **Watchdog `odbc_connect`:** on weekdays, 3 of the last 4 Label Design runs could not connect.
+  On today's runs it would have mailed at about 9:40.
+- **Watchdog `odbc_vs_plex`:** Plex's REST API (`GET connect.plex.com/sales/v1/orders`, ~1 s,
+  read-only, the existing `plex-api-consumer-*` secrets) shows order changes our ODBC copy lacks,
+  the oldest over 2 h (`ODBC_PLEX_LAG_MIN`). It runs at any hour; Plex is quiet at night, so it
+  fires only when work happened. On today's data it would have mailed at about 8:30. An API
+  outage skips the check instead of failing it.
+
+### Fixed
+- `main.py` `_screens_in_use`: Label Design's screens no longer silence the stale-data and
+  outage alerts, since every other report still reads ODBC.
+
+## 2026-11-11 - `scripts/ops_snapshot.py`: one read-only snapshot of the ETL and the screens
+
+### Added
+- `python scripts/ops_snapshot.py [--log DIR]` prints the big picture and the details in one place.
+  - **Prod and ODBC:** today's prod runs; failed runs and outage holds in the last 2 h; the Label
+    Design ETL's last 3 h (ODBC health); each report group's source label.
+  - **Screens:** the screens checks of the last 5 h; `live_source`; Plex web logins in 24 h.
+  - **Label Design:** the queue by source and what is not on Monday yet.
+  - **Watchdog:** the latest run.
+
+  It ends with a FLAGS line. BigQuery reads only. Claude runs it hourly in a session, logging to
+  `~/plex-monitor/YYYY-MM-DD.log`.
+
+## 2026-11-11 - Label Design: screens and ODBC work together; revenue stays on ODBC
+
+The switch between ODBC and the screens is replaced with a combination
+(docs/ODBC_VS_SCREENS.md, the rules in one page).
+
+### Changed
+- **`label_design_report`**: ODBC's Label Design lines **plus** the lines only the releases
+  screen has, while a screen read is under 3 h old (PlexProd only). Each row says its source:
+  `data_source` `live` with `data_label` "Plex screens, read ...", or the ODBC label. Checked
+  against the live view: identical 64 rows today. A simulated screen-only line resolved its
+  customer, BDM, email, label part, bottle and priority from the ODBC copy.
+- **`plex-live-screens`** reads the releases screen hourly on weekdays 6:20 AM-5:20 PM MT. The
+  new scheduler is `plex-live-screens-releases-sync` with `RECON_ONLY=releases`; the 4-hourly
+  run of all three screens stays. Every read loads `live_order_releases`. The job starts the
+  push when the view has a screen line.
+- **Label Design push**: items created from a screen line get their empty cells filled once
+  ODBC has the line: Customer Name, Description, Customer PO, Email, Phone, Sales Rep, Inside
+  Sales Rep, Priority, Bottle Material, plus the label fields as before. Their Data Source
+  becomes "...; confirmed by ODBC <time> MT". The rules:
+  - empty cells only, once per item and field, never over the team's values;
+  - one write per cell;
+  - a column Monday refuses for our account is logged as refused and settled, not retried
+    every run.
+- **Revenue and shipments never switch** (Jennilyn: not time critical, the data comes daily).
+  `live_source.use_live` is FALSE for revenue, and its live tables are kept empty.
+  `live_source` gains `odbc_behind`, the old switch, which main.py's alert silencer now reads.
+- **Emails**: "Plex ODBC is behind or disagrees with the screens" per group, once a day. It
+  fires when releases are over 6 h behind, shipments/revenue over 12 h (new
+  `RECON_REVENUE_ALERT_LAG_MIN`: ODBC missed its overnight catch-up), or a verdict is not a
+  delay. "Caught up" goes once, only after such a mail; this replaces the live-on/live-off
+  mails. Problem digests outside 8:20/12:20/16:20 go out at most once per 4 h. The digest
+  lists the Label Design lines only the screens have.
+- `data_freshness`: Label Design is `odbc`, with "; new lines from Plex screens, read ..."
+  while such a read exists (`screens_fill_in`).
+
+## 2026-11-11 - Screens alerts: a delay under 6 h switches quietly
+
+Measured on 11-10/11: ODBC ran 2.5 to 5.5 h behind the screens all afternoon and was
+current again at the 00:20 and 04:20 MT checks (after the 4 AM full run), so the 20:21
+"ACTION NEEDED: 3 to check" digest was a normal delay plus two false "diverged" verdicts.
+
+### Changed
+- **`plex-live-screens`**: a lag over `RECON_LAG_TOLERANCE_MIN` (120) still switches the
+  reports to the screens, but mails nothing. Only a lag over the new `RECON_ALERT_LAG_MIN`
+  (360, Terraform env) or a non-delay verdict (diverged, odbc_unreachable, pipeline_behind,
+  screens_failed) sends the live-on mail, makes the digest say ACTION NEEDED, or sends a
+  digest outside 8:20/12:20/16:20. The "back on ODBC" mail goes only after a live-on mail.
+  A quiet lag shows in the digest as "ODBC catching up" (info).
+
+### Fixed
+- **False `diverged` (history):** a screen record at the same minute as ODBC's newest was a
+  "hole"; it is lag (ODBC stopped there). Same-minute now counts as `missing_tail`.
+- **False `diverged` (releases):** records ODBC has and the screen lacks in two runs no
+  longer count while ODBC's own newest change is older than the tolerance (11-10's five
+  "Pending Fulfillment" releases were ODBC lagging, and cleared overnight).
+- The daytime stale-data alert (`STALE_ALERT_MINUTES`, newest record age) is unchanged.
+
+## 2026-11-10 - The live manual-data app is v2; D34 was a false alarm
+
+- **Audit of the live app (Code.gs + Index.html from the editor):** every table it writes has the columns
+  its INSERTs use. It read `v2_scorecard_goals_resolved`, an orphan of the 09-22 rename that still exists
+  in BigQuery (with three `v2_*_vs_goal_report` views); its rows equal `scorecard_goals_resolved` (0
+  differences). The repo copy now reads `scorecard_goals_resolved`, so the orphans can be dropped after
+  the app is redeployed. `manual_data_access` (26 rows, BigQuery-only) added to the weekly backup. The Part
+  usage tab's text now says entered usage holds until Plex has 6 months of history (it said "ahead of Plex"
+  for ever; Jennilyn's own description of the rule is the hand-off the report does).
+
+- **Found:** the deployed manual-data app is v2 ("Vox Goals", database-direct): saves write to BigQuery
+  directly, append-only, with an access list (`PlexProd.manual_data_access`) and no hourly push. Its
+  `Code.gs` is now in `deploy/manual_data_app_v2/` (with the 183-day MSL rule applied);
+  `deploy/manual_data_app/` is marked superseded. OPEN_ITEMS D36 tracks Index.html, the `v2_*` views
+  and `manual_data_access` DDL, and a wording question for Jennilyn.
+- **Fixed:** D34 ("hourly push broken") was wrong: v2 has no hourly push, and its tables change only on
+  saves. The watchdog's `manual_data` check is removed (12 checks), D34 closed, hub corrected.
+
+## 2026-11-10 - MSL: NetSuite usage held for 6 months; monthly usage table (Jennilyn)
+
+- **Fixed (watchdog `backups`):** it looked only for last Monday's stamp, so the hand-run backup of 11-10
+  (32 tables) still read as "2 snapshots" until 11-16. It now accepts any full set (20+ tables) dated in
+  the last 8 days. Cloud Build bb31644d put every job on 63d5b30 (login hardening, `usage_monthly` check);
+  a watchdog run then passed 11 of 13 checks (`manual_data`, D34, is real).
+
+- **Deployed 2026-11-10 22:24 UTC** (tag `deploy/2026-11-10T2224Z`): routine `part_usage_for_month`, view
+  `part_usage_month_to_date` (335 parts, Nov 1-9, checked), scheduled query `part_usage_monthly`.
+  `approaching_msl_report` rebuilt with `usage_min_days` 183 by a hand run of plex-etl-sales-orders
+  (22:26 UTC, success; view definition checked).
+- **Docs:** PLEX_SCREEN_EXTRACTION.md "What ODBC is behind is measured against": the screens job queries
+  ODBC live, so its verdict does not depend on our extraction schedule.
+
+- **Added: month-to-date usage** `PlexProd.part_usage_month_to_date` (view): the current month so far,
+  through yesterday. The measurement moved into one table function, `PlexProd.part_usage_for_month(month)`
+  (`terraform/part_usage_for_month.sql`), used by both the view and the monthly scheduled query, so they
+  cannot drift (checked: October from the function equals the stored month on all 265 parts).
+
+- **Audited (two Sonnet agents):** the monthly query now refuses to record a month with no production
+  records (ASSERT; the watchdog's new 13th check, `usage_monthly`, reports a month not recorded by the
+  2nd); join, unit and month-to-date notes in the doc; the table is last in the backup list.
+
+- **Changed (`approaching_msl_report`):** `usage_min_days` default 30 → 183 (about 6 months), and Plex
+  usage is averaged over `GREATEST(90, usage_min_days)` days (it was capped at 90, so 183 could never be
+  met). Plex takes over from NetSuite around 2027-04-18 instead of ~11-16, when 240 parts would have
+  switched on 3 weeks of production (182 of them more than 25% away from NetSuite). Today's figures
+  are unchanged (Plex has 23 days). The manual-data app's "MSL rules" default and help text say 183
+  (needs a clasp push of deploy/manual_data_app).
+- **Added: `PlexProd.part_usage_monthly`**, scheduled query `part_usage_monthly` (1st of the month,
+  13:30 UTC, previous month; `terraform/part_usage_monthly.sql`): usage per part per month with the
+  daily average, by the MSL report's own method (reconciles on 506/506 parts), production dated by its
+  Mountain record date. October 2026 backfilled (265 parts, 13 of 31 days). In the weekly backup list.
+  Doc: `docs/reports/part_usage_monthly.md`. Designed by an Opus agent, impact checked by a Sonnet agent.
+
+## 2026-11-10 - Plex login failures diagnosed; manual-data push flagged broken
+
+- **Changed:** a failed Plex web login is classified (wrong credentials, password change, MFA,
+  locked, Plex down, network, timeout, timeout on the sign-in page, unknown): credential causes from
+  the page text, transport causes from the error, with word boundaries. Only Plex-down, network and a
+  timeout off the sign-in page are retried (once, 60 s); anything else is not, and suspends logins for
+  24 h so repetition can never lock the user (`--force-login` after fixing). The password is masked out
+  of every error and page text; non-retryable failures raise `LoginFailed`, so the fetchers' own
+  retries stop too. The email to Emilio alone names the cause, quotes what Plex showed, gives the fix,
+  the streak and the last good login, once per cause per 24 h (`login-alert: sent` rows). Two Sonnet
+  audits; tests added (171).
+- **Flagged:** OPEN_ITEMS D34: the manual-data app's hourly push trigger is not running (form saves
+  still push; the hourly retry is missing), also on the hub's Reliability tab.
+
+## 2026-11-10 - Fourth pass after deploy (two Sonnet audits)
+
+- **Fixed:** `pipeline_behind` fired during normal ODBC lag (a record ODBC delivered after our load);
+  it now needs the record to predate our load by more than the lag tolerance. A screen whose row count
+  drops for real no longer fails "short read" for 3 days: a second short read of the same size is
+  accepted. The digest's failure line matches the "emails failing" Google alert. `docs/reference/`
+  is now in `.gitignore` (it was only excluded locally).
+- **Docs:** leftover "hourly / four screens / 3 h" wording from the first design corrected (report
+  docs, OPEN_ITEMS D35, OPERATIONS screens-alert rule, runbook dry-run command, Terraform comments,
+  part_production_current header); the first reconciliation entry below is marked superseded.
+- **Seen live:** the stale-data alert fired at 14:16 MT (ODBC frozen again since ~12:09 MT).
+
+## 2026-11-10 - Every report says where its data came from; screens digest
+
+- **Fixed before deploy (two audits, Opus and Sonnet):** `live_source` used the reserved word `groups`
+  (the apply would have failed); `Dockerfile.screens` did not copy `screen_recon.py`; the portal secrets
+  are now read at run time (a secret with no version blocked job creation); `data_freshness` casts via
+  STRING (a TIMESTAMP-typed raw table could not stop every report compiling) and its label shows both
+  "loaded" and "newest change"; a release/revenue record first seen that ODBC lacks counts at once when
+  ODBC's newest change is already 2 h+ old; the "ODBC has it, screen lacks it twice" check now looks back
+  9 h; switch alerts deduped 8 h; login URLs stored without query strings; Monday items keep their order
+  (the push sorts); `approaching_msl_report` left unlabeled; Cloud Build timeout 1800 s.
+
+- **Added: `PlexOps.data_freshness`** (Terraform view): per dataset and report group, `data_source`
+  (odbc | live), `data_as_of` (ODBC: newest change delivered; live: when the screens were read) and
+  `data_label` ("ODBC, loaded 11-10 13:01, newest change 11-10 11:56 MT"). Same rule as the views' switch.
+- **Changed: 16 report views** built on `label_design_report`, `shipping_revenue_report` or
+  `part_production_current` (and those three) now end with `data_source`, `data_as_of`, `data_label`
+  from that view (a wrapper around each unchanged query; `mfg_job_schedule_fg_testing_pending_report`
+  inherits them; `approaching_msl_report` is not labeled: its inputs are inventory and orders, so the
+  production group's time would mislead). Dry-run against PlexProd: all valid, no duplicate columns. Row order from a view's
+  `ORDER BY` is no longer guaranteed.
+- **Added: Monday "Data Source"** text column on Plex Import Test (`text_mm8z1nze`) and Design & QA
+  (`text_mm8z55hw`); the push fills it with `data_label`.
+- **Added: screens digest** (`send_screens_digest`): the screens job mails REPORT_TO_EMAILS (Emilio,
+  Jennilyn, marketing) at its 8:20 / 12:20 / 16:20 MT runs (`RECON_DIGEST_HOURS`) and on any run with a
+  problem. The ETL batch digest's health section now lists a report group on the screens, or on ODBC
+  data 2 h+ old in work hours.
+- Docs: each of the 17 reports' docs ("Where the data came from"), `docs/reports/data_freshness.md`.
+
+## 2026-11-10 - Screens vs ODBC reconciliation (cloud job) and a watchdog
+
+> Superseded in part the same day: every 4 h (not hourly), three screens (production dropped), back
+> to ODBC after 2 clean runs, 5-hour view backstop. See the "Scope and cadence" bullet below and the
+> entries above.
+
+- **Added: `plex-live-screens`** (Cloud Run, hourly, `scripts/screen_recon.py`, `Dockerfile.screens`).
+  Reads the four Plex screens, compares them with ODBC and the raw tables, records a verdict per
+  screen (`PlexOps.screen_recon`, `screen_recon_diff`, `screen_snapshot`), and switches Label Design,
+  revenue and production to the screens only while ODBC is behind (> 120 min) or disagrees
+  (`PlexOps.live_source`), emptying the live tables after 3 clean runs. Replaces the laptop task.
+  Design by an Opus audit tested on 11-10's dumps. Emails on each switch and on divergence.
+- **Changed:** the three views' `live_switch` now follow `PlexOps.live_source` (plus the 3-hour
+  freshness backstop) instead of "live table fresh" / `odbc_health` + completeness, which a shipper
+  deleted in Plex could never satisfy (D30). `main.py`'s screens and stale alerts stand down while
+  `live_source` has a group live. The Label Design push skips its "ETL reached Plex" gate in live mode
+  (on 11-10 a successful run on frozen data blocked it). Revenue screen read in half-month windows
+  (the 500-row cap would be reached mid-November).
+- **Scope and cadence (Emilio, same day):** every 4 h, three screens only (Label Design releases, revenue,
+  shipments); production stays on ODBC. Back to ODBC after 2 clean runs; views' freshness backstop 5 h.
+  Every Plex login is logged to `PlexOps.plex_login_log` (ok/failed, seconds, page, screenshot) and a
+  failed one is emailed to Emilio alone; screenshots of each login and screen read go to
+  `gs://voxdatalake-plex-screenshots/plex-screens/YYYY/MM/DD/HHMM-MT_<run>/` (365 days).
+- **Added: `plex-etl-watchdog`** (`watchdog.py`, every 30 min, `PlexOps.watchdog_log`): 12 checks
+  from a second Opus audit (missed/stuck dispatches, Label Design running and reaching Monday, the
+  screens job, raw freshness, MSL history, backups, manual data, test cascade, schedulers, image drift).
+- **Added: Google Cloud Monitoring** alerts mailed by Google, not SendGrid: watchdog or recon heartbeat
+  missing, email send failures, more than 3 task-timeout kills an hour.
+- **Fixed:** `backup_snapshots_weekly` had failed every week since 10-27 (no `bigquery.tables.deleteSnapshot`
+  on `Backups`); the ETL service account now owns that dataset. It also gets `cloudscheduler.viewer` and
+  `run.viewer` for the watchdog.
+- **Found, not fixed here:** the manual-data app's hourly push has not loaded `safety_incidents` since
+  10-19 or `scorecard_goals_app` since 11-05 (OPEN_ITEMS D34).
+- Tests: `tests/test_screen_recon.py`. Docs: PLEX_SCREEN_EXTRACTION.md "Reconciliation (cloud job)",
+  OPERATIONS.md "Watchdog and screen reconciliation", CLAUDE.md, label_design_report.md.
+
+## 2026-11-10 - Stale ODBC data alert (Label Design missed order 675)
+
+- **Found:** Kelli reported Monday had received nothing. Plex's prod ODBC answered normally but
+  its data froze at ~08:10 MT and caught up at ~12:50 (then stalled again at 12:09 data). Order
+  675 (SALU1, Pending Fulfillment at 09:35) was invisible to ODBC, the Label Design probe reported
+  "unchanged" for 4.5 h, and every run succeeded. A hand run at 12:58 MT pushed its 4 lines to
+  "Plex Import Test"; the board then held all 63 Label Design lines on the screen. Nothing new had
+  entered Label Design between 11-06 and 11-10 otherwise.
+- **Added:** `check_odbc_freshness` in `main.py`. Every prod run logs how old the newest order
+  update, production record and shipper in ODBC are. On weekdays from 09:00 to 17:00 MT, 2 h or
+  more sends `[Plex ETL] - ACTION NEEDED: Plex ODBC data is N h old` (once per 24 h, `reason =
+  'stale-alert'` in `etl_dispatch_log`, not while the screens load). Template
+  `templates/odbc_stale_alert.html`, tests `tests/test_stale_alert.py`. Backtest: the longest normal
+  weekday gap is 48 min. Docs: OPERATIONS.md, PLEX_SCREEN_EXTRACTION.md, CLAUDE.md.
+
+## 2026-11-10 (docs) - ETL audit after the ODBC recovery
+
+- **Docs:** `docs/ETL_AUDIT_2026-11-10.md`. Runs, logs and data were checked by two independent
+  agents and against Plex's live screens. Healthy: 112/112 prod dispatches, 0 prod errors, every
+  rebuilt figure equals its view, and shippers, production, releases and invoiced revenue equal
+  Plex's screens. One divergence: the revenue report (quantity × price) is $1,898.08 above Plex's
+  invoiced November revenue. Proposed fixes in OPEN_ITEMS D32; nothing changed.
+
+## 2026-11-10 - D30 closed: live screen tables backed up and emptied
+
+- **Fixed (data, no code):** `shipping_revenue_report` (and the scorecard Revenue tile) had gone back
+  to the frozen screen copy from 11-06: shipper SH00206 was removed in Plex, so the rule "ODBC holds
+  every screen shipper" could not pass with the task disabled. `part_production_current` still merged
+  5,788 screen records. The four `PlexProd.live_*` tables were copied to
+  `Backups.PlexProd__live_*_20261110` and truncated; all three reports read `odbc` (revenue through
+  11-09). Screens read live the same evening matched ODBC apart from timing and SH00206.
+- **Docs:** incident doc "Check, 2026-11-10", screen runbook (empty the tables when retiring),
+  CLAUDE.md, OPEN_ITEMS D30 removed.
+
+## 2026-11-09 (dev) - Bulk customer Notes from CustomerNotesResults9.csv, verified in batches
+
+- **Added** `scripts/plex_customer_notes_bulk.py` (plan / run / verify / log / resume / status):
+  writes each matched customer's comment to the Note on the Customer Details screen, in
+  batches. Exact matches only (code and name identical); Inactive, name-differs, not-in-Plex and
+  no-code rows are flagged, not written; a customer that already has a note gets the comment
+  appended on a new line (also flagged). Backup of all customers first. Per write: the screen's
+  Name and Code must be the planned customer and its Note the backed-up one; after Apply the
+  screen is reloaded and must hold the planned text. Per batch: `verify` reads all customers
+  through the API (written ones hold their note, no other note changed); Claude reviews and logs
+  before the next batch. Anything odd writes BULK_STOPPED.txt and stops until `resume --reason`.
+  Every step goes to bulk_actions.jsonl.
+- **Added** the hub's **Customer notes** tab (`scripts/hub/customer_notes_tab.py`, live page
+  only): every row with a state pill and its log history, the run log, the four checks.
+- **Pilot 2026-11-09:** 5 customers written and verified (SUPP7, NUT67, ADRI2, ALLNA, ASQU1). The
+  first run stopped at ADRI2 on a false alarm (title parsing cut "… - rotulo-hgcg"); the guard
+  now compares the screen's Name and Code fields.
+- **Standalone `loop`:** batches of 50 back to back, each verified through the API; transient
+  errors retried (3 tries per customer with a fresh login, 4 for API reads); guards still stop at
+  once. Started 2026-11-09 after the pilot, detached on the Mac.
+- **Result:** 1,542 notes written (1,532 new, 10 appended), 34 batches all verified; final check
+  of all 4,110 customers through the API and 13 on screen: exact. Flagged rows not written.
+- **Docs:** `docs/CUSTOMER_NOTES_BULK.md` (new). Not deployed; runs by hand on the Mac.
+- **Backups:** `scripts/backup_to_bucket.ps1` now zips `etl-manual/` (customer-notes backup, plan,
+  log). The customer-notes folder is already in
+  `gs://voxdatalake-terraform-state/plex-to-big-query/backups/customer-notes/2026-11-10T032245Z/`.
+  The Mac's `.env` gained `PLEX_PORTAL_USERNAME` / `PLEX_PORTAL_PASSWORD`; the backup script
+  uploads `.env` as before. OPEN_ITEMS D31 tracks the flagged rows.
+
+## 2026-11-09 (dev) - Write a customer's Note through the Plex screen
+
+- **Added** `scripts/plex_customer_note.py`: reads or sets a customer's Note on the
+  Customer Details screen with the screen task's Playwright login and lock, reloads and
+  reads the value back, and refuses to replace a non-empty note without `--overwrite`.
+  The REST Customers API ignores `note` on update (test tenant, AEREL: 200, note still
+  empty). First use: production, 101 Via Imports (808258), `PLACEHOLDER`, verified.
+  Not deployed; run by hand. Docs: PLEX_SCREEN_EXTRACTION.md, "Related: writing a
+  customer note".
+
+## 2026-11-09 - "Start the live screens" alert after 6 h of failing ODBC
+
+- **Added** a distinct email, `[Plex ETL] - ACTION NEEDED: Plex ODBC failing for 6 h,
+  start the live screens — <date>` (`maybe_send_screens_alert` in `main.py`,
+  `render_screens_alert` in `email_utils.py`, `templates/odbc_screens_alert.html`).
+  A prod run that fails to connect reads `PlexOps.etl_dispatch_log`: when ODBC failed in
+  every one of the last 6 hours (`odbc_health`'s bad: held, lost, failed connect, killed
+  run) and fewer than a quarter of runs reached Plex, it mails the steps to start the
+  laptop task, with the counts, the last good run and when the screens last loaded.
+  At most once per 24 h, recorded as an inert log row (`reason = 'screens-alert'`,
+  `outcome = 'alert'`); not sent while the screens already load (under 2 h), from test,
+  or for failures of another kind. Never raises. Backtest on the log: 10-25 18:05 MT and
+  11-04 17:20 MT, no normal day. Tunable: `SCREENS_ALERT_HOURS`,
+  `SCREENS_ALERT_MAX_UP_SHARE`, `SCREENS_ALERT_REPEAT_HOURS`.
+- **Changed** `scripts/plex_live_screens.py`: gate 2's decision is `etl_reached_plex()`,
+  now tested.
+- **Tests:** `tests/test_screens_alert.py` (14). Full suite 134 passed.
+- **Docs:** OPERATIONS.md (breaker section), PLEX_SCREEN_EXTRACTION.md ("Starting it for
+  an outage", disabling from PowerShell, status: retired), incident doc, CLAUDE.md,
+  OPEN_ITEMS D30. Ships with Cloud Build (code), no Terraform change.
+
+## 2026-11-09 (dev) - ODBC recovered; screen stopgap retiring; probe documented
+
+- **Fixed** `scripts/plex_live_screens.py`, push gate 2: a `skipped` Label Design run
+  (its change probe found nothing new) now counts as the ETL reaching Plex, unless its
+  detail starts "Held" (held by the outage breaker). Before, only `success`/`partial`
+  counted, so after ODBC recovered the laptop task kept starting
+  `plex-etl-label-design-push` every hour (05:02, 06:04, 07:04 MT on 11-09; all found
+  nothing new). Reaches the laptop only after merge and `git pull` in the primary folder.
+- **Docs:** `docs/PLEX_ODBC_PROBE.md` (new) explains the ODBC probe: steps, deadlines,
+  why each runs on a thread, how to read and run it, and the two SQL Development checks.
+  The incident doc has a "Recovery" section (prod back 11-08 ~04:45 MT; Label Design
+  identical on ODBC and the screens). Runbook, OPEN_ITEMS D20/D30 and CLAUDE.md updated.
+
+## 2026-11-06 (dev) - Plex ODBC probe for the D20 case
+
+- **Added** `scripts/plex_odbc_probe.py`: per host (prod, test) it times DNS, a bare
+  TCP handshake to port 19995, the ODBC login and two tiny reads, each under its own
+  deadline, and prints a table for the Plex case. Read-only; runs in the ETL image or,
+  with `scripts/plex_odbc_probe_run.sh` and the driver, on plain Amazon Linux (AWS
+  CloudShell). First results (Mac, 11-06): TCP to prod 0.2 s, ODBC login 52 s or no
+  answer in 90 s. Write-up in `docs/PLEX_PROD_ODBC_INCIDENT_2026-11-04.md`. Nothing deployed.
+
+## 2026-11-06 (dev) - Production reports count Plex's screens while ODBC is frozen
+
+- **Added** a `production` screen to `scripts/plex_live_screens.py` (the hourly laptop task):
+  Plex's Job Production report (VisionPlex 6571) plus Production History for full employee
+  names, into `PlexProd.live_production`, every record since 2026-11-01. Days capped at
+  1,000 rows are re-read per workcenter; days are read with overlap and kept by each record's
+  own date. Full reload on the first run of each day, last 3 days after. Also `--dump DIR`.
+  First load 4,828 records; on the 2,100 ODBC also holds, every record matched.
+- **Added** view `part_production_current` (first `bq_view` in `work_orders.yaml`, test and
+  prod; SQL uploaded by Terraform): `raw_Part_v_Production`'s columns, plus in PlexProd the
+  live records with keys resolved from the raw master tables, until `PlexOps.odbc_health` is
+  stable and ODBC holds every live record over 3 h old. Part_Operation_Key falls back to the
+  part routing for jobs made after the freeze (agreed on all 4,596 records with both).
+- **Changed** the 9 reports that read `raw_Part_v_Production` to read the view: blending,
+  encap, labeling and packaging daily, weekly production update, production by work center
+  group, FPY by area, MFG job schedule success metrics, approaching MSL. Checked against the
+  deployed views: earlier rows unchanged (float rounding aside), November rows added.
+  Known gap: records on jobs created after the freeze (232) have no Job_Op_Key.
+- View definitions in PlexProd and PlexTest backed up first (`etl-manual/view_backups/2026-11-06/`).
+
+## 2026-11-06 (dev) - Revenue switches back to ODBC only after 6 h of stable runs
+
+- **Added** `PlexOps.odbc_health` (Terraform view over `etl_dispatch_log`): one row,
+  `odbc_stable` = 2+ clean runs (success/skipped) since the last connect failure, held
+  slot, dead or 2 h-open run, the first of them 6+ h ago. Backtested: false every hour
+  since 11-04 13:00 MT.
+- **Changed** `shipping_revenue_report`'s `live_switch`: live (when loaded) until
+  `odbc_stable` AND ODBC holds every screen shipper. Checked against prod with the
+  health query inlined: live 281 / $1,801,612.62 now; forced stable alone, still live
+  (32 shippers missing); stable and caught up, `odbc`; PlexTest always `odbc`.
+
+## 2026-11-06 (dev) - Revenue stays on the live screens until ODBC catches up
+
+- **Changed** the `live_switch` in `shipping_revenue_report`: live while
+  `live_shipper_history` holds a shipper missing from `raw_Sales_v_Shipper`, instead of
+  while the screens loaded within 3 h. A frozen ODBC run still succeeds, so the test is
+  the data, not the run status. Closes the nightly fallback to the frozen numbers after
+  the 7 PM load; the report returns to ODBC by itself once a `sales_orders` run brings
+  the missing shippers. Checked on 11-06: 32 live shippers missing from ODBC (newest
+  SH00225 vs SH00188), output identical to the deployed view (281 lines,
+  $1,801,612.62); PlexTest stays `odbc`. `label_design_report` keeps its 3 h rule.
+
+## 2026-11-05 (dev) - Revenue from live Plex screens; duplicate invoice link fixed
+
+- **Changed** `shipping_revenue_report` (and so `sales_revenue_summary_report` and the
+  scorecard Revenue tile) to read `PlexProd.live_shipper_history` +
+  `live_shipping_revenue` while the screens loaded within 3 h, the same `live_switch`
+  as `label_design_report` (D30). New last column `data_source` (`live`/`odbc`).
+  PlexTest is unchanged. Live price/revenue are the invoiced net price/amount.
+  Checked as a query on 11-05: prod live 281 lines, Oct $1,157,609.45, Nov
+  $644,003.17 (frozen ODBC: Nov $302,158.49), all lines with invoice, part name and
+  customer; PlexTest stays `odbc`.
+- **Fixed** a doubled line: `raw_Sales_v_Shipper_AR_Invoice` holds the
+  (Shipper_Line_Key 35546883, Invoice_Link 6218089) row twice (SH00105), which
+  doubled that line in the ODBC branch. One row per line and link is kept now.
+  The remaining October gap to the screens ($189.75) is that line's price:
+  `Shipper_Line.Price` 2.53, invoiced at 1.265.
+- Deploys like any report SQL (`./scripts/deploy.sh`). While the breaker holds
+  `sales_orders`, no run recreates views, so the view must be created once by hand
+  from the deployed SQL, as for Label Design.
+
+## 2026-11-05 (dev) - Run emails say when Plex returned no new data
+
+- **Added** a "no new data" check to every probed run (`main.no_new_data_info`).
+  During the ODBC outage some runs got through (Supplier Returns at 14:26 MT) and
+  emailed a plain SUCCESS, which read as "Plex is back" while Plex was serving the
+  copy frozen at 11-04 ~18:56 MT. Now, when the probe sees exactly the Plex data of
+  the probes before it, the email's "why it ran" line says since when. If 2+ runs
+  also failed to connect in the last 6 h, the badge reads **SUCCESS · NO NEW DATA**
+  (yellow) and says the run does not show Plex is current. The run's
+  `job_run_log.detail` starts with `No new data:`, and the digest marks the row NO NEW
+  DATA and counts it in its headline. Status stays `success` (breaker and dispatcher
+  untouched); any BigQuery trouble in the check is logged and skipped. Replayed on the
+  real 14:26 run: flagged (15 connect failures in the 6 h before; data unchanged
+  since 2026-10-19). New `tests/test_no_new_data.py`; suite 120 passed. Ships with
+  the next image build (Cloud Build), not `terraform apply`. Docs: `docs/OPERATIONS.md`
+  § Email Status Levels.
+
+## 2026-11-05 (dev) - Label Design from live Plex screens; screen loader hardened
+
+- **Deployed** 2026-11-05 as tag `deploy/2026-11-05T2156Z` (main `14aa601`, 1 change:
+  `sql/label_design_view.sql`). The breaker holds `label_design`, so no run creates
+  views; `PlexProd.label_design_report` was created by hand from the deployed GCS SQL
+  (~22:15 UTC, as claude-operator; the old definition is backed up in
+  `etl-manual/view_backups/`). It returned 72 rows, all `data_source = live`. A releases
+  reload then started `plex-etl-label-design-push-mgwnl`, which created 10 Monday items
+  and filled 10 (orders 399, 404, 559, 561, 570, 587, 604, 615, 616). The 16:00 task run
+  before the view existed exited 1 with `Unrecognized name: data_source`; expected once.
+  `deploy.sh` then hung on its final `git push` of the tag (hidden credential prompt);
+  the apply was already done and the tag was pushed separately.
+
+- **Added** a third screen to `scripts/plex_live_screens.py`: `releases` ->
+  `PlexProd.live_order_releases`, one row per release of every Pending Fulfillment
+  order dated 2026-10-18 or later. It runs the Sales Orders (Order Entry) search one
+  month at a time, then reads each order's Rapid Entry line page, whose embedded grid
+  holds the release status key, priority key, due date, part, customer part and Job
+  Note (the Line Items page has no Job Note). Status names come from
+  `raw_Sales_v_Release_Status`; an unknown key fails the screen. First load
+  2026-11-05: 160 orders, 362 releases, 71 in Label Design, about 3 min. Checked against
+  Jennilyn's screenshot (587, 604 lines 2-3, 615, 616 in Label Design; 610 Open) and
+  against the frozen `label_design_report`: 65 lines in both, 64 with the same Job
+  Note (16668960 was edited 5 -> 4 after the freeze), 6 new since the freeze, 1 since
+  moved off Label Design. The Line Items page agreed with Rapid Entry on all 362.
+- **Changed** `plex_live_screens.py` safety: each screen loads or fails on its own (a
+  failed screen keeps its previous table, the run exits 1); requests retry 3 times and
+  log in again when Plex returns the login page; a table that would shrink under 90%
+  (revenue, history) or 50% (releases) is not replaced without `--force`; the first
+  load of each Denver day copies the table to `Backups.PlexProd__<table>_<yyyymmdd>`
+  (7 days); `--only` runs a subset. **Added** `run_lock()` in `plex_web_export.py`, a
+  lock both scripts share, so the hourly task never starts a second browser. It is an
+  operating-system lock (msvcrt on Windows, flock elsewhere) on
+  `etl-manual/plex_web.lock` **in the primary folder**, so a manual run from a project
+  worktree and the task wait for each other. A killed run releases it with its process
+  (no stale-lock timeout); a held lock exits 75 and logs the holder's pid. Tested: a
+  second run while held exits 75, the next run after the holder is killed starts.
+- **Fixed** `releases`: an order whose Rapid Entry grid is empty (a line with no
+  release yet) now contributes nothing instead of failing the screen after 3 retries;
+  only a page with no grid model at all is retried and then fails.
+- **Changed** the Windows task "Plex live screens": runs on battery, starts a missed run
+  when the laptop wakes, never runs two at once, and is killed after 50 min.
+- **Changed** `reports/sql/label_design_view.sql`: the release rows now come from one
+  of two sources. `odbc_lines` is the old query, unchanged. `live_lines` builds the
+  same columns from `PlexProd.live_order_releases`, using the raw tables only for
+  lookups by key (customer, users, part, customer part, BOM, attributes), with the
+  screen's own text as fallback. `live_switch` picks live when the dataset is PlexProd
+  AND the live table loaded in the last 3 hours, else ODBC, so PlexTest never changes
+  and prod falls back by itself if the laptop task stops. New column `data_source`
+  (`live` / `odbc`); the push ignores it. Tested before merge: with ODBC forced, the
+  new SQL equals the deployed prod view (66 rows, 0 differences both ways), and the
+  PlexTest build equals the deployed PlexTest view. The live build gives 71 lines:
+  65 shared with ODBC, 6 new since the freeze, 1 gone (341). The shared lines differ
+  only where Plex changed after the freeze (10 customer POs "N/A" -> a number, 1 Job
+  Note and due date). 9 lines are not in the push log yet, so a push would create at
+  most 9 items. That is 6 new lines plus 570, 561 and 399, which reached the frozen
+  copy after the last push ran.
+- **Added** to `plex_live_screens.py`: after a good releases load, start
+  `plex-etl-label-design-push`. The ETL normally starts it, but it is held by the
+  outage breaker. The start is gated:
+  - Mon-Fri 05:00-17:50 MT only; the 6:05 PM sweep is separate.
+  - The newest `label_design` ETL run in the last 40 min must not be success/partial,
+    so the ETL pushes once it is back.
+  - The view's `data_source` must be `live`.
+  - No push execution may still be running.
+
+  `--no-push` turns it off.
+- **Deploy note:** while the breaker holds the `label_design` job, it creates no
+  views. The new view is created once by hand from the deployed SQL (the same
+  substitution `main.py` does); the job recreates it identically once ODBC is back.
+- Runbook: `docs/PLEX_SCREEN_EXTRACTION.md`.
+- **Added** the hub tab "Screen extraction" (`scripts/hub/screens_tab.py`, live page only):
+  why and how the screens are read, a screenshot of each screen, safeguards, why it
+  cannot collide with the ETL, live status (table sizes and freshness, releases by
+  status, which source Label Design reads, today's push outcomes, the ETL's newest
+  Label Design runs, the task log's recent runs) and how to retire it.
+  `python scripts/hub/screens_tab.py --refresh` writes the status; screenshots and
+  status live in `docs/hub/screens/` (gitignored, customer data). **Fixed** the hub's
+  summary row, which stayed visible on the QuickBooks, Audit and new tab because
+  `.stats { display: grid }` overrode `hidden`.
+
+## 2026-11-05 (dev) - Live Plex screens: shipping revenue and shipper history
+
+- **Added** `scripts/plex_live_screens.py` (+ `plex_live_screens.cmd` for Windows Task
+  Scheduler). ODBC and the SQL Development Environment are frozen at 2026-11-04 ~18:56,
+  but Plex's own screens are live. It logs into Plex headless and calls each screen's
+  Search request, then replaces two BigQuery tables (go-live 2026-10-01 to today, one
+  month per request; the ETL never touches them):
+  - `PlexProd.live_shipping_revenue` from Shipping Revenue by Part Group, one row per
+    invoiced line. The screen returns a row per line per GL account with Revenue
+    repeated (October lines also post $0 to 41000-01-01), so rows are collapsed and the
+    account amounts kept in `gl_amounts`. A long date range is capped at 500 rows and
+    repeats lines, so a month at the cap fails the run.
+  - `PlexProd.live_shipper_history` from Shipper History, one row per shipped line.
+- First load: 250 lines each, through INV0000158 / SH00208. October $1,157,609.45 vs
+  `shipping_revenue_report` $1,158,178.69: the only difference is INV0000068
+  (93105-00KAYAN-0), which the report counts twice ($379.50 x 2) because Plex links it
+  to the invoice twice; Plex books it at net $189.75 (40200 $379.50, 41000 -$189.75).
+  November MTD $490,911.02 (report on the frozen data: $302,158.49).
+- Found: Bookings by Day is empty for Sep-Nov (Vox does not use Plex bookings), and
+  Customer Shipping's open shipper lines carry quantities but no prices.
+
+## 2026-11-05 (dev) - Plex web export: raw tables via the SQL Development Environment
+
+- **Added** `scripts/plex_web_export.py`: logs into Plex with headless Chromium
+  (Playwright, `PLEX_PORTAL_USERNAME` / `PLEX_PORTAL_PASSWORD` from `.env`) and posts
+  `SELECT x.* FROM <view> AS x` to the page's own "Download Results As CSV" request
+  for the 21 raw tables the revenue, shipping, sales-MTD and AR invoice reports read.
+  Each file must match a `COUNT(*)` run the same way. Without `--swap` it only stages
+  and compares; with `--swap` it backs each raw table up (7-day expiry), skips any
+  table the ETL wrote during the run or a file under 90% of current rows, and
+  replaces the rest. First run: 21/21 exported and matched, 3 min.
+- **Changed** `scripts/load_plex_csv_dump.py`: the per-file work is now
+  `load_file()`, shared by both scripts; the CLI behaves as before.
+- **Found:** that page reads the same stale copy as ODBC. On 2026-11-05 its newest
+  rows were from 2026-11-04 ~18:56 Plex time (last shipper SH00188), while the live
+  Shipping Revenue by Part Group screen already showed SH00189-SH00208. So the
+  script cannot get newer data than the ETL would until Plex's copy catches up.
+
+## 2026-11-05 - D28 paged reads deployed
+
+- PR #113 shipped: Cloud Build `a50baee9` put `etl:d1901eb` on all 31 Cloud Run jobs
+  (run as `claude-operator`); `./scripts/deploy_as_claude.sh` applied the six
+  `sales_orders` / `part_on_hand_inventory` / `part_routing` YAMLs (prod + test), tag
+  `deploy/2026-11-05T1813Z`. GCS checked: 29 / 4 / 18 `page_key` lines in each, as in git.
+- The manually loaded raw tables (entries below) need nothing when Plex returns:
+  every `sales_orders` extraction is unfiltered and written with `WRITE_TRUNCATE`,
+  so the first clean run replaces them whole with live rows, and the YAML change
+  alone moves the probe fingerprint, so that first run is a full one.
+
+## 2026-11-05 (dev) - Sales MTD, AR GL lines and shipper containers loaded from exports
+
+The first manual load (below) left Sales MTD flat, because the sale date comes from
+`Sales_v_PO_Change`. Emilio exported three more views from Plex SQL Developer
+(`etl-manual/nov-5/`, now gitignored) and they were loaded ~17:54 UTC.
+
+### Changed
+- `scripts/load_plex_csv_dump.py`: `DATETIME` columns (e.g.
+  `Sales_v_Shipper_Container.Loaded_Date`) get the same wall-time + UTC-offset shift
+  as integer dates, stored as a naive datetime (checked on `6EE8GC-0001`: CSV
+  4:38:22 PM, table 10:38:22); keys can be several columns; keys added for
+  `Sales_v_Shipper_Container` and `Accounting_v_AR_Invoice_Dist`
+  (`Invoice_Link`, `Line_Item_No`).
+
+### Changed (data only, PlexProd)
+- Backed up `raw_Sales_v_PO_Change`, `raw_Sales_v_Shipper_Container` and
+  `raw_Accounting_v_AR_Invoice_Dist` to `Backups.PlexProd__raw_<view>_20261105b`
+  (90-day expiry, verified row for row), then replaced them: `Sales_v_PO_Change`
+  1,984 → 2,035, `Sales_v_Shipper_Container` 6,914 → 7,313,
+  `Accounting_v_AR_Invoice_Dist` 358 → 371. Every existing row matched exactly,
+  except that AR GL line dates lose their milliseconds.
+- Sales November to date (`sales_vs_goal_report`): $530,147 / 47 orders →
+  $759,519 / 58 orders; October unchanged. `ar_invoice_lines_report` 223 → 230 rows.
+  All 87 PlexProd views still query.
+- The next successful ETL run overwrites these tables with live Plex data.
+
+## 2026-11-05 (dev) - LF pin for terraform/*.sql; etl-manual/ ignored
+
+- `.gitattributes`: `terraform/*.sql text eol=lf`. A Windows checkout wrote
+  `backup_snapshots.sql` and `msl_demand_daily.sql` as CRLF, so a plan from this
+  laptop showed both scheduled queries as "update" with identical text (the Mac
+  deploy had uploaded LF). Same fix as the 2026-09-24 one for `reports/**`.
+- `.gitignore`: `etl-manual/` (Plex SQL Developer exports hold customer data),
+  next to `manual-dumps/`.
+- `docs/CLAUDE_CODE_IAM.md`: `gcloud builds submit` works as `claude-operator`;
+  PR #113 shipped as `etl:d1901eb` on all 31 jobs.
+
+## 2026-11-05 (dev) - Revenue and shipping refreshed from Plex SQL Developer exports
+
+Plex prod ODBC is still down (incident doc). Ad-hoc reruns of sales-orders
+(16:17 UTC) and part-on-hand-inventory (16:48 UTC) each connected on the third
+attempt and then hung until Cloud Run killed them (`Sales_v_PO`, `Part_v_Container`).
+Revenue and shipping were the most-asked reports, so Emilio exported the 9 raw
+views they read from Plex SQL Developer, and they were loaded by hand.
+
+### Added
+- `scripts/load_plex_csv_dump.py`: loads `SELECT * FROM <view>` CSV exports into
+  `Backups.stage_raw_<view>_<tag>` with the raw table's exact schema, compares
+  every matched row with the current table, and with `--swap` replaces
+  `PlexProd.raw_<view>`. Measured format rules: `NULL` → NULL, `True`/`False` → 1/0,
+  dates are Plex local wall time and are stored as that time plus its UTC offset
+  (-6 h MDT, -7 h MST), in integer nanoseconds. 14,834 dates checked; the CSV drops
+  milliseconds (under 1 s).
+- `.gitignore`: `manual-dumps/` (the exports hold customer data).
+
+### Changed (data only, PlexProd, ~17:20 UTC)
+- Backed up 13 raw tables to `Backups.PlexProd__raw_<view>_20261105` (plain copies,
+  90-day expiry; the operator account cannot create snapshots there), every one
+  verified row for row.
+- Replaced 9 raw tables from the `manual-dumps/nov-5` exports: `Sales_v_PO` (570),
+  `Sales_v_PO_Line`, `Sales_v_Release`, `Sales_v_Price` (1,182 each), `Sales_v_Shipper`
+  (143), `Sales_v_Shipper_Line`, `Sales_v_Shipper_Line_Release` (233 each),
+  `Sales_v_Shipper_AR_Invoice` (231), `Accounting_v_AR_Invoice` (140). Every column
+  matched by name and count. Rows unchanged in Plex came out identical cell for cell,
+  except sub-second date precision. The differences were real Plex edits: 11 order and
+  13 release status changes, and 7 releases newly fully shipped.
+- All 87 PlexProd views still query. Revenue MTD $291,553 → $302,158 (4 Nov
+  shipments); Total in Shipping $8.79 → $149,877; WIP $5.81M → $6.03M; pipeline
+  $934K → $805K. **Sales MTD did not move:** the sale date comes from
+  `Sales_v_PO_Change`, which was not exported.
+- The next successful ETL run overwrites these tables with live Plex data; nothing to undo.
+
+## 2026-11-05 (dev) - Plex reads in bounded, retried pages (D28)
+
+Plex prod ODBC has been degraded since 2026-11-02 and down since 11-04 19:19 UTC
+(`docs/PLEX_PROD_ODBC_INCIDENT_2026-11-04.md`). Reads hung on views of every
+size (`Sales_v_PO`, ~500 rows, 18 times), so paging alone could not help: each
+page had to be bounded and survivable. Not deployed.
+
+### Changed
+- `main.py`: every read of an extraction with `page_key` (count, pages, boundary groups, NULL keys, and the single pull of a view that fits one page) goes through `guarded_read()`. A read is abandoned after 150 s (`PLEX_QUERY_TIMEOUT_SECONDS` 120 + `PLEX_QUERY_GRACE_SECONDS` 30) on a wall clock, its cursor cancelled and its connection dropped in the background. A hang, a driver timeout (`HYTxx`) or a connection error (`08xxx`) gets a new connection and the same page again, up to `PLEX_PAGE_ATTEMPTS` (3) sends, 10 s then 20 s apart, resuming from the last key. After `PLEX_MAX_HUNG_QUERIES` (4) hangs in a run, the remaining paged extractions fail at once (`PlexUnresponsive`), so the run ends partial with its outcome written instead of being killed. A table whose page still fails keeps yesterday's rows; the others carry on. Retries and hangs show as warnings in the run email. The run's connection lives in a `PlexSession`; unpaged extractions keep their old behaviour (unbounded, one reconnect on `08S01`).
+- `validate_extraction()` accepts `date_col` with `page_key`; `date_col` then only sets the `max_modified_at` watermark (kept for `Sales_v_PO_Change`).
+- `reports/sales_orders.yaml`, `reports/part_on_hand_inventory.yaml`, `reports/part_routing.yaml` and their `reports/test/` twins: every extraction sets `page_key` (its integer key from `catalog/full_schema_catalog.csv`) and a `page_size` (500 for lookups and sales tables; 1,000-5,000 mid-size; 10,000 `Part_v_Container`; 25,000 `Part_v_Flat_BOM`). Counts unchanged: 29 / 4 / 18 in both files.
+- Docs: `docs/TECHNICAL_REFERENCE.md` (new "Every paged read is bounded and retried"), `docs/OPERATIONS.md`, OPEN_ITEMS D28.
+
+### Verified
+- On the Plex **test** host from local Docker (2026-11-05): the OpenAccess driver ignores `SQL_ATTR_QUERY_TIMEOUT` (pyodbc `conn.timeout` of 1-2 s; a 40-52 s query ran to completion). The wall clock abandoned the same query at 5.0 s and a new connection read normally. The three test pipelines ran clean with paging (OUTPUT_MODE=local, CSV only): every count matched, no page notes.
+- Tests: `tests/test_paged_retry.py` (new: hang, reset and driver-timeout retries, resume not restart, bad query not retried, run-wide stop, failed reconnect, prod/test YAML parity). Whole suite in the ETL image: 112 passed.
+
+## 2026-11-04 (dev) - Health check, Plex prod ODBC incident, hub refresh
+
+### Added
+- `docs/HEALTH_CHECK_2026-11-04.md`: read-only check of the prod/test ETL, the Label Design push (healthy: 41 items since 10-28, no duplicates or misses) and every scorecard figure on PlexProd. No double counting found; October is distorted by the go-live (2026-10-16 order load, production from 10-19), so November is the first clean month. Tests: 98/98 inside the ETL image; local Docker against the test host passes (amd64 image required on Apple Silicon).
+- `docs/PLEX_PROD_ODBC_INCIDENT_2026-11-04.md`: Plex prod ODBC degraded from 2026-11-02 12:32 UTC (connect no-answers, `08S01` resets, reads hanging until the Cloud Run timeout) and down from 11-04 19:19 UTC; the test host was unaffected. Timeline, evidence, what to send Plex, how to tell it is over.
+- OPEN_ITEMS: D20 updated with the recurrence; new D28 (no Plex query timeout, so hung reads are killed with no outcome), D29 (PlexTest `msl_rules` missing), S18 (October not comparable), L17 (push follow-ups); D27 note.
+
+### Changed
+- Data Hub rebuilt from a fresh snapshot (2026-11-04 15:45 UTC) and republished (v33); `docs/hub/index.html` and `docs/hub/label_design_colours.json` regenerated. No code, SQL or infrastructure change.
+
+## 2026-10-30 (dev-label-design) - Label Design → Monday signed off
+
+### Changed
+- Jennilyn accepted the integration: "the label -> monday.com integration is g2g at this point." `label-design/STATUS.md` records the sign-off; L8 and L13 stay open as follow-ups.
+
+### Removed
+- OPEN_ITEMS L13 closed as archived (Emilio, 2026-10-30). The Plex REST API push (`deploy/plex_api_function/push.py`, `plex_api_label_design_report`) was merged in PR #42 but never deployed, and stays parked: a review found it would duplicate items on the team's live board and push orders that are not Pending Fulfillment. `deploy/plex_api_function/ARCHIVED.md` lists every fix needed before any deploy; point a revived push at a sandbox board, never the team's boards. The test extractor `plex-api-extract-test` is unchanged and still lands PlexTest `plex_api_*` tables; PlexProd has none. Revisit if the API replaces ODBC (Jennilyn's near-real-time labeling report, parked until November, needs the API). L8 stays open.
+
+## 2026-10-30 (dev) - Pipeline counts Deposit Review as pending approval
+
+### Changed
+- `pipeline_plex_value_report` includes both Deposit Review statuses (2587 Initiate Payment Request, 2656 Bypass Payment Request) beside Pending Sales Approval (2585). Jennilyn: "orders in Deposit Review haven't been approved yet, so they belong in the Pending Approval pipeline number. Without them, the scorecard misses about $350K." She had changed the live PlexProd view by hand (20:08 UTC); every pipeline run recreates views from the repo's SQL, so the next extracting run would have reverted it. The repo version returns exactly her live view (218 rows, 0 differences, $1,310,506). Deposit Review adds 104 lines, $351,057, under the `Pending Sales Approval` stage. Plex SQL copy updated. Doc: `docs/reports/pipeline_plex_value_report.md`.
+
+### Deployed
+- PR #111, `deploy/2026-10-30T2026Z`. Prod adhoc `plex-etl-sales-orders` (29 extractions) recreated the view from the repo; its live definition reads `IN (2585, 2587, 2656)` and it returns the same 218 rows (Deposit Review $351,057 under Pending Sales Approval). Her hand edit is now permanent.
+
+### Documented
+- New: a hand edit to a live view lasts only until the next extracting run, not the next deploy. Recipe in `docs/OPERATIONS.md` "A view was edited by hand in BigQuery"; sections in CLAUDE.md (also one on the 9-part cutover); hub traps in `docs/hub/platform.json` and `docs/hub/field_manual.json` (plus "Deposit Review is still pending approval"); hub index rebuilt.
+
+## 2026-10-30 (dev) - Bottling 9-parts count from 1 Nov, with a double-credit flag
+
+### Changed
+- Jennilyn, 2026-10-30: "we want to track bottling/packaging totals for parts that start with 9 starting now." She removed the 5-part BOM from those 9-parts so the output is made once; about 14 in-use 9-parts still carry one, and finishing them is hers. Her suggestion: keep dropping 9s for October, count them from November. `packaging_daily_report`, `production_monthly_by_workcenter_group_report` and `weekly_production_update_report` now drop Bottling records on 9-parts (bulk cases exempt, as before) only when dated before 2026-11-01. `production_vs_goal_report` inherits it from the monthly view.
+
+### Added
+- Visibility, not a filter: `bottling_9part_qty` and `bottling_9part_with_5_bom_qty` on the daily and monthly views, `mtd_bottling_9part_qty` and `mtd_bottling_9part_with_5_bom_qty` on the weekly one. The second is 9-part Bottling output whose part still has an active 5-part BOM line (`raw_Part_v_BOM`): possible double credit, which should read 0 once her BOM changes are complete.
+- Checked on PlexProd before deploy: all three views return exactly the deployed rows and quantities (no November data yet). A simulation with the cutover at 1 Oct added 303,354 to October Bottling (480,543 → 783,897), all flagged, because the BOM extract (15:58 UTC 10-30) still showed 6,370 of 6,589 9-parts with a 5-part line. Plex SQL copies carry the cutover; the visibility columns are not ported. Docs: the four report docs, `reports-list/production.md`, `spreadsheets/weekly_production_update.md`, `spreadsheets/packaging_daily_report.md`.
+
+### Deployed
+- PR #107, `deploy/2026-10-30T1714Z`. Prod adhoc `plex-etl-sales-orders` (29 extractions, fresh BOM) then `plex-etl-work-orders` (15 extractions) recreated the four production views. On the same fresh data the live views equal the old rule exactly (monthly 6/6, packaging daily 56/56, weekly 4/4 rows, 0 differences); October Bottling 493,856, flag columns 0. **Her BOM change is not visible yet:** after the 17:17 UTC BOM load, 6,168 of 6,387 active 9-parts still have an active 5-part BOM line, e.g. 93035-09VOXNU-0 → 53035-09VOXNU-0 on its only operation. D27.
+
+## 2026-10-30 (dev) - Daily history of gross vs netted demand
+
+### Added
+- `PlexProd.msl_demand_daily`, filled by a new scheduled query `msl_demand_daily` (Terraform `google_bigquery_data_transfer_config`, every day 13:00 UTC, after the 4 AM MT full prod run, as the ETL service account). One row per stocked part per day from `inventory_available_to_sell_report`: stock, order demand, gross and netted component demand, `covered_by_stock_qty` (gross − netted), availability, and MSL's reorder point and flag where the part is in MSL. Jennilyn asked to track both numbers; the views only show today. The query creates the table if missing and replaces today's rows, so a re-run is safe. Checked read-only on PlexProd: 2,849 rows, one per part, 1,010 in MSL; capsule 33312-00NUT46-0 reads 12,050,000 / 2,182,496 / 9,867,504. Added to `terraform/backup_snapshots.sql` (BigQuery-only data). Docs: `docs/BOM_DEMAND_NETTING.md` "Tracking it over time", `docs/OPERATIONS.md` Backups, `approaching_msl_report.md`, CLAUDE.md.
+
+### Deployed
+- Same day: PR #106, `deploy/2026-10-30T1637Z` (created the transfer config, updated the backup query). A manual run of the scheduled query as the ETL account SUCCEEDED and wrote the first day: 2026-10-30, 2,849 rows, one per part, 1,010 in MSL; capsule 33312-00NUT46-0 12,050,000 / 2,182,496 / 9,867,504. Next run: 13:00 UTC daily.
+
+## 2026-10-30 (dev) - Plex SQL copies: netting ported, lot detail added; fast follows tracked
+
+### Changed
+- `reports/plex_sql/inventory_available_to_sell_view.sql` carries the level-by-level netting in T-SQL (recursive CTE for low-level codes, seven stages, `CROSS APPLY (VALUES)` for BigQuery's `UNNEST`), with `gross_component_demand_qty`, `bom_low_level_code` and `bom_depth_beyond_netting`. `inventory_out_of_stock_view.sql` is rebuilt from it, which also brings the 10-28 wrapper fix it had missed. Both back to medium confidence; untested in Plex SQL Developer (D13). `approaching_msl_view.sql`'s "stale" flag was wrong (that copy never computed demand) and is removed; its notes point at the available-to-sell copy.
+
+### Added
+- `reports/plex_sql/inventory_lot_detail_view.sql`: Plex SQL copy of the lot detail view, with the valuation summary inlined for unit cost. The hub listed it as missing.
+- OPEN_ITEMS D26: netting and lot detail fast follows (open jobs, due dates, two questions for Jennilyn, depth check).
+
+## 2026-10-30 (dev) - BOM demand netted level by level (Approaching MSL double count)
+
+### Fixed
+- Component demand counted stock already made. `inventory_available_to_sell_view.sql` multiplied every open order down the flat BOM, ignoring stock at the levels in between. Jennilyn's example: 50,000 bottles of 93312-00NUT46-0 ordered, 40,944 in stock. Bright bottle 53312 showed 50,000 and capsule 33312-00NUT46-0 showed 50,000 × 241 = 12.05M. Netted (her rule: one BOM level at a time, pass down only what is not stocked), they are 9,056 and 2,182,496. The view now walks the single-level `Part_v_BOM` in low-level-code order (recursive walk for depth, then seven unrolled netting stages for levels 0 to 6; each stage reads the previous once). A wrapper key passes its demand to the stocked key, which nets it against pooled stock. `component_demand_qty`, `total_demand_qty` and `available_vs_total_demand` are netted. New columns: `gross_component_demand_qty` (the old flat figure), `bom_low_level_code`, `bom_depth_beyond_netting` (a part deeper than 6 keeps gross). Checked on PlexProd: same 2,882 rows; netted never exceeds gross; 737 parts reduced; parts short 997 → 786; about 12 s.
+- `approaching_msl_report` reads the netted demand and gains `gross_demand_qty`, equal to the old `demand_qty` on all 1,445 parts. Jennilyn wants both. 585 parts' demand went down; 85 are no longer at reorder point (848 → 763), none newly. `inventory_out_of_stock_report` reads the netted figure too. Docs: the full write-up is `docs/BOM_DEMAND_NETTING.md` (worked example, rule, SQL design, columns, effect, check queries, limits), linked from the README and a new CLAUDE.md section; report docs `inventory_available_to_sell_report.md`, `approaching_msl_report.md`, `inventory_out_of_stock_report.md`; `reports-list/supply-chain.md`; hub field manual (teardowns + a "Gross vs netted demand" trap) and `docs/hub/index.html` rebuilt.
+
+### Deployed
+- PRs #103/#104, `deploy/2026-10-30T1555Z`. Prod adhoc `plex-etl-sales-orders` loaded 29 extractions and recreated the three views. Jennilyn's chain reads 9,056 / 9,056 / 2,182,496 (gross 50,000 / 50,000 / 12.05M); MSL 763 of 1,445 at reorder point; available-to-sell: 0 parts netted above gross, 0 beyond depth, 786 short.
+
+## 2026-10-30 (dev) - Inventory by lot with Best By
+
+### Added
+- `inventory_lot_detail_report` (new view on the `inventory_snapshot` pipeline, prod and test configs, Terraform SQL object): active stock by part, lot and container status, with quantity, Go-Live value, the lot's Best By date and `days_to_best_by`, and flags `is_expired_status`, `is_available`, `in_valuation_total`. Asked for by Jennilyn: drill into Lot Hold / Expired / Quarantine, and list lots reaching Best By within X days. Best By is the `Part_v_Lot_Shelf_Life` date whose type `Part_v_Shelf_Life_Type` flags `Best_By = 1` (key 327; 329 Use By, 333 Sell By, 364 Retest). PlexProd 10-29: 5,030 rows, all distinct (part, lot, status); valuation-scope value $15,180,711.53 and available $11,900,013.15, both equal to `inventory_valuation_total_report`; Expired $1,035,247.19; 125 rows reach Best By within 90 days; 25 are past Best By but not marked Expired. PlexTest: 5,066 rows. Fills the Quality "Expired or Expiring Materials" and "Experation Status" rows. Doc: `docs/reports/inventory_lot_detail_report.md`.
+
+### Deployed
+- PR #102, `deploy/2026-10-30T1555Z` (with #103/#104). Prod adhoc `plex-etl-inventory-snapshot` created the view: 5,030 rows, valuation scope $15,180,711.53, available $11,900,013.15, Expired $1,035,247.19, 125 rows within 90 days of Best By, 25 past Best By and not Expired. PlexTest gets it on the nightly run.
+
+## 2026-10-30 (dev) - Available (usable) inventory value alongside the total
+
+### Added
+- `inventory_valuation_total_report.available_inventory_value`: the part of the total in available stock (OK / Hold / Inspection Required / Hold for Design Order, `part_on_hand_inventory_report`'s rule, read from that view so the rule stays in one place). The summary gains `available_on_hand_qty` and `available_inventory_value` per part. Columns only: same grain (PlexProd 10-29: 2,015,264 rows, all distinct keys), `total_inventory_value` and the part counts unchanged. 10-29 prod: $11,900,013.15 available of $15,180,711.53. Plex SQL copies updated. D25 (d).
+
+### Deployed
+- Same day: PR #101, `deploy/2026-10-30T1508Z`. A prod adhoc `plex-etl-inventory-snapshot` run recreated the three views; `inventory_valuation_total_report` reads $15,180,711.53 total, $11,900,013.15 available, 1,143 valued and 1,079 uncosted parts.
+
+## 2026-10-30 (dev) - Inventory valuation part counts match the total's stock
+
+### Fixed
+- `inventory_valuation_total_report.uncosted_on_hand_part_count` still read `part_on_hand_inventory_report` (available stock only) after the total moved to every active container except Receiving, so it counted different stock than the total. It now counts the same containers. `valued_part_count` also counted parts costed at $0, which the uncosted count includes too; it now needs a positive cost. Against PlexProd 10-29: 2,222 parts in stock = 1,143 valued + 1,079 uncosted (were 2,102 and 1,056, overlapping). The total is unchanged, $15,180,711.53. The view header's stale $11.87M is replaced. D25 (a) and (e).
+
+### Changed
+- The Plex SQL Developer copies in `reports/plex_sql/` caught up with the BigQuery views: the summary gains `cost_model_name` and `is_primary_cost_model` (`Part_v_Cost_Model`); the total reads the primary model only, the new stock scope and the new counts. Still not run in Plex SQL Developer (D13).
+
+### Deployed
+- Same day: PR #100, `deploy/2026-10-30T1450Z`. A prod adhoc `plex-etl-inventory-snapshot` run recreated the three views; `inventory_valuation_total_report` reads $15,180,711.53, 1,143 valued and 1,079 uncosted parts.
+
+## 2026-10-30 (dev) - Inventory value matches Plex's Inventory Valuation screen
+
+### Fixed
+- `inventory_valuation_total_report` read **$11,900,013** in PlexProd against Plex's Inventory Valuation screen at **$15,180,711.53**, both on Go-Live costing (Jennilyn: Plex's figure is correct). The cost per part was right. The quantity was not: `inventory_valuation_summary_view.sql` took it from `part_on_hand_inventory_report`, which counts only available stock (OK / Hold / Inspection Required / Hold for Design Order). That left out Lot Hold ($1.12M), Expired ($1.04M), Quarantine ($0.70M), Allocated ($0.41M) and Released/Rework/Defective (about $19K). The summary view now sums `raw_Part_v_Container` itself, every active container except Receiving. Run against the 10-29 prod load, the Go-Live total is $15,180,711.53, Plex's figure to the cent. The Receiving exclusion rests on one $699 container. `part_on_hand_inventory_report` is unchanged. The Plex SQL copy (`reports/plex_sql/`) has the same filter change. Fast follows: D25. Docs: `docs/reports/inventory_valuation_total_report.md`, `docs/reports/inventory_valuation_summary_report.md`.
+
+### Deployed
+- Same day: PR #99, `deploy/2026-10-30T1420Z` (the plan also rewrote `backup_snapshots_weekly`'s query with LF line endings; same text). A prod adhoc `plex-etl-inventory-snapshot` run loaded 4 extractions and recreated the three views; `inventory_valuation_total_report` reads $15,180,711.53 for 2026-10-29.
+
+## 2026-10-29 (dev) - Data Hub History tab reads CHANGELOG.md and OPEN_ITEMS.md
+
+### Fixed
+- The hub's History tab came from hand-kept lists in `docs/hub/platform.json`, last edited 10-22, so it still showed L7/L9/L11/L18 open and nothing after 10-27. `scripts/hub/build_hub.py` now builds "Recent changes" from the 40 newest `CHANGELOG.md` entries and "Open items" from the `docs/OPEN_ITEMS.md` tables on every build. The copies in platform.json are only a fallback.
+
 ## 2026-10-29 (dev) - approaching_msl_report_v2 retired
 
 ### Removed

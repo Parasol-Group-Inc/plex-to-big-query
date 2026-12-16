@@ -208,7 +208,35 @@ def _batch_note(report: Dict[str, object]) -> str:
 def _why_it_ran(report: Dict[str, object]) -> str:
     """One plain sentence on what triggered this run and what the probe saw,
     plus where it sits in its batch."""
-    return _why_it_ran_alone(report) + _batch_note(report)
+    return _why_it_ran_alone(report) + _data_age_note(report) + _batch_note(report)
+
+
+# Must match main.NO_NEW_DATA_PREFIX: a job_run_log detail starting with it is a
+# clean run that got no new data from Plex (main.no_new_data_info).
+NO_NEW_DATA_PREFIX = "No new data"
+
+
+def no_new_data(report: Dict[str, object]) -> bool:
+    """A clean run whose Plex data matched earlier probes while Plex was
+    failing to connect: most likely a frozen copy, not current data."""
+    probe = report.get("probe") or {}
+    return bool(probe.get("no_new_data")) and str(report.get("status", "")).lower() in ("success", "partial")
+
+
+def _data_age_note(report: Dict[str, object]) -> str:
+    """Since when Plex's data for this report has not changed, when the probe
+    saw the same data as earlier probes; '' otherwise."""
+    probe = report.get("probe") or {}
+    when = probe.get("unchanged_since_local")
+    status = str(report.get("status", "")).lower()
+    if not when or status not in ("success", "partial"):
+        return ""
+    if no_new_data(report):
+        return (f" Plex answered, but returned exactly the same data as at {when}. "
+                f"{probe.get('connect_failures')} run(s) failed to connect to Plex in the last "
+                f"{probe.get('connect_hours', 6)} h, and during an outage Plex can answer with a frozen "
+                f"copy, so this run does not show that Plex is current.")
+    return f" Plex's data in these tables is the same as at {when}."
 
 
 def _why_it_ran_alone(report: Dict[str, object]) -> str:
@@ -249,7 +277,7 @@ def _extractions_to_html(items: List[Dict[str, object]]) -> str:
     cells = []
     for e in items:
         rows = e.get("rows")
-        value = f"{rows:,}" if isinstance(rows, int) else "failed"
+        value = f"{rows:,}" if isinstance(rows, int) else ("unchanged, kept" if e.get("kept") else "failed")
         style = "" if e.get("ok", True) else ' style="color:#991b1b;font-weight:bold;"'
         cells.append(f'<tr><td class="x-name">{html.escape(str(e.get("table", "?")))}</td>'
                      f'<td class="x-rows"{style}>{value}</td></tr>')
@@ -302,8 +330,49 @@ def _sendgrid_config():
     return api_key, to_emails, from_email
 
 
-def _send(config, subject: str, html_content: str, text_content: str):
-    """Send one message, with the inline logo, through SendGrid."""
+# ── Email log (2026-12-01) ──────────────────────────────────────────────────────
+# Every email any job sends is one row in PlexOps.email_log. The watchdog's morning digest
+# (DIGEST_TO_EMAILS, 7 AM MT) is built from it: Jennilyn gets that digest instead of every email.
+EMAIL_LOG_TABLE = os.environ.get("EMAIL_LOG_TABLE", "voxdatalake.PlexOps.email_log")
+_ACTION_STATUS = re.compile(r"^Status: (FAILED|PARTIAL)", re.IGNORECASE)
+
+
+def email_needs_action(subject: str, text_content: str) -> bool:
+    """An alert that says ACTION NEEDED, or a report whose status is FAILED / PARTIAL."""
+    return "ACTION NEEDED" in (subject or "") or bool(_ACTION_STATUS.match((text_content or "").lstrip()))
+
+
+def _log_email(subject, text_content, to_emails, from_email, kind, status_code, error):
+    """One row in PlexOps.email_log. Only inside a Cloud Run job (CLOUD_RUN_JOB is set) unless
+    EMAIL_LOG=1; EMAIL_LOG=0 turns it off. Best effort: never raises, never blocks a send."""
+    job = os.environ.get("CLOUD_RUN_JOB", "")
+    flag = os.environ.get("EMAIL_LOG", "")
+    if flag == "0" or not (job or flag == "1"):
+        return
+    try:
+        from google.cloud import bigquery
+        row = {
+            "sent_at": datetime.utcnow().isoformat() + "Z",
+            "job_name": job or "local",
+            "environment": "test" if job.endswith("-test") else "prod",
+            "kind": kind or "email",
+            "subject": (subject or "")[:500],
+            "needs_action": email_needs_action(subject, text_content),
+            "to_emails": ", ".join(to_emails or []),
+            "from_email": from_email,
+            "sendgrid_status": status_code,
+            "error": (error or None) and str(error)[:1000],
+            "body_text": (text_content or "")[:6000],
+        }
+        errs = bigquery.Client(project=os.environ.get("GCP_PROJECT") or None).insert_rows_json(EMAIL_LOG_TABLE, [row])
+        if errs:
+            log.warning("email_log insert errors: %s", errs)
+    except Exception as e:  # the email itself already went (or failed) on its own
+        log.warning("email_log not written: %s", e)
+
+
+def _send(config, subject: str, html_content: str, text_content: str, kind: Optional[str] = None):
+    """Send one message, with the inline logo, through SendGrid, and log it in PlexOps.email_log."""
     api_key, to_emails, from_email = config
     message = Mail(
         from_email=from_email,
@@ -318,8 +387,13 @@ def _send(config, subject: str, html_content: str, text_content: str):
         message.attachment = logo
 
     client = SendGridAPIClient(api_key)
-    response = client.send(message)
+    try:
+        response = client.send(message)
+    except Exception as e:
+        _log_email(subject, text_content, to_emails, from_email, kind, None, str(e))
+        raise
     log.info("SendGrid report sent with status %s", response.status_code)
+    _log_email(subject, text_content, to_emails, from_email, kind, response.status_code, None)
 
 
 def send_report(report: Dict[str, object]) -> bool:
@@ -338,6 +412,8 @@ def send_report(report: Dict[str, object]) -> bool:
         "badge-error"
     )
     status_label = "NO CHANGES" if no_changes else status.upper()
+    if no_new_data(report):
+        status_label, status_class = f"{status_label} · NO NEW DATA", "badge-warning"
 
     events = [str(item) for item in report.get("events", [])]
     errors = [str(item) for item in report.get("errors", [])]
@@ -527,7 +603,7 @@ def send_report(report: Dict[str, object]) -> bool:
     html_content = _render_template(html_template, context)
     environment_line = f"Environment: {environment}\n" if environment else ""
     extraction_text = "".join(
-        f"  {e.get('table', '?')}: {e['rows'] if isinstance(e.get('rows'), int) else 'failed'}\n"
+        f"  {e.get('table', '?')}: {e['rows'] if isinstance(e.get('rows'), int) else ('unchanged, kept' if e.get('kept') else 'failed')}\n"
         for e in extractions)
     text_content = (
         f"Status: {context['status']}\n"
@@ -545,7 +621,7 @@ def send_report(report: Dict[str, object]) -> bool:
         f"Repo:  {context['repo_url']}\n"
     )
 
-    _send(config, subject, html_content, text_content)
+    _send(config, subject, html_content, text_content, kind="report")
     return True
 
 
@@ -589,6 +665,8 @@ def _digest_rows(runs: List[Dict[str, object]], missing: List[str], zone: ZoneIn
     for r in runs:
         status = str(r.get("status", "?"))
         label, fg, bg = _DIGEST_STATUS.get(status, (status.upper(), "#475569", "#eef2f6"))
+        if status == "success" and str(r.get("detail") or "").startswith(NO_NEW_DATA_PREFIX):
+            label, fg, bg = "NO NEW DATA", "#92400e", "#fef3c7"
         name = _pipeline_name(str(r.get("job_name", "")))
         rows = r.get("rows_written")
         rows_txt = f"{rows:,}" if isinstance(rows, int) and status != "skipped" else "—"
@@ -666,6 +744,20 @@ def _digest_health(health: Dict[str, object], zone: ZoneInfo):
         when = _local_time(r.get("finished_at"), zone)
         msg = f"{name} ({r.get('reason') or 'run'}, {when}): {_DISPATCH_NOTES.get(outcome, outcome)}"
         items.append((html.escape(msg), msg))
+    # Report groups reading the Plex screens, or on old ODBC data in work hours
+    # (PlexOps.data_freshness, 2026-11-10).
+    for r in health.get("sources") or []:
+        group = str(r.get("report_group", "")).replace("_", " ")
+        age = r.get("age_min")
+        if r.get("data_source") == "live":
+            msg = f"{group}: reading the Plex screens because ODBC is behind ({r.get('data_label')})"
+        elif age is not None and age >= int(health.get("stale_minutes") or 120):
+            # measured by the screens check (ODBC vs the screens), not by record age:
+            # a quiet hour in Plex is not a stale feed
+            msg = f"{group}: ODBC was {age / 60:.1f} h behind Plex's screens at the last check ({r.get('data_label')})"
+        else:
+            continue
+        items.append((html.escape(msg), msg))
     for err in health.get("errors") or []:
         msg = f"Health check could not run: {err}"[:300]
         items.append((html.escape(msg), msg))
@@ -711,12 +803,20 @@ def send_digest(digest: Dict[str, object]) -> bool:
     health_html, health_text, warnings = _digest_health(digest.get("health") or {}, zone)
     if warnings and status_class == "badge-success":
         status_label, status_class = f"All jobs OK, {warnings} health warning(s)", "badge-warning"
+    stale = sum(1 for r in runs if r.get("status") == "success"
+                and str(r.get("detail") or "").startswith(NO_NEW_DATA_PREFIX))
+    if stale and status_class == "badge-success":
+        status_label, status_class = f"{stale} job(s) got no new data from Plex", "badge-warning"
 
     summary = (f"{len(runs)} of {len(runs) + len(missing)} job(s) in the {label} reported: "
                f"{counts['success']} loaded, {counts['skipped']} had no changes in Plex, "
                f"{unclean} failed or ended partial.")
     if unclean:
         summary += " Each failed or partial job also sent its own email with the errors."
+    if stale:
+        summary += (f" {stale} of the loaded job(s) are marked NO NEW DATA: Plex answered with exactly "
+                    f"the data it returned before, while other runs were failing to connect, so they "
+                    f"do not show that Plex is current (it may be a frozen copy).")
     if missing:
         summary += " Jobs listed as NO RESULT YET had not finished when this digest was sent."
 
@@ -754,7 +854,7 @@ def send_digest(digest: Dict[str, object]) -> bool:
         f"Batch: {batch_id}\n"
     )
     subject = f"[Plex ETL] - Digest — {batch_date}"
-    _send(config, subject, html_content, text_content)
+    _send(config, subject, html_content, text_content, kind="batch_digest")
     return True
 
 
@@ -863,5 +963,271 @@ def send_push_alert(alert: Dict[str, object]) -> bool:
     if config is None:
         return False
     subject, html_content, text_content = render_push_alert(alert)
-    _send(config, subject, html_content, text_content)
+    _send(config, subject, html_content, text_content, kind="label_push")
     return True
+
+
+# ── "Start the live screens" alert (2026-11-09) ───────────────────────────────
+# Sent by main.maybe_send_screens_alert when Plex's prod ODBC has failed in
+# every one of the last 6 hours. Its own subject, so it does not thread with
+# (or drown in) the routine failure emails; at most once a day.
+SCREENS_TASK = "Plex live screens"
+SCREENS_RUNBOOK = ("https://github.com/Parasol-Group-Inc/plex-to-big-query/blob/main/"
+                   "docs/PLEX_SCREEN_EXTRACTION.md")
+
+
+def _local_stamp(value, zone: ZoneInfo) -> str:
+    """'Mon 11-09 14:05 MT'-style local time, or 'never'."""
+    if isinstance(value, str):
+        try:
+            value = datetime.fromisoformat(value)
+        except ValueError:
+            return value
+    if not isinstance(value, datetime):
+        return "never"
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=ZoneInfo("UTC"))
+    local = value.astimezone(zone)
+    return local.strftime("%a %m-%d %H:%M ") + (local.tzname() or "")
+
+
+def render_screens_alert(alert: Dict[str, object]):
+    """(subject, html, text) for the live-screens alert."""
+    zone = ZoneInfo(os.environ.get("REPORT_TIME_ZONE", "America/Denver"))
+    hours = int(alert.get("hours") or 6)
+    downs, ups = int(alert.get("downs") or 0), int(alert.get("ups") or 0)
+    first_down = _local_stamp(alert.get("first_down"), zone)
+    last_ok = _local_stamp(alert.get("last_ok"), zone)
+    screens_at = _local_stamp(alert.get("screens_at"), zone)
+    today = datetime.now(zone).strftime("%Y-%m-%d")
+    summary = (f"Plex's production ODBC has failed in every one of the last {hours} hours: "
+               f"{downs} runs could not reach Plex (or were held by the outage breaker) and {ups} got "
+               f"through. The last run that reached Plex finished {last_ok}. Until ODBC is back, the "
+               f"reports keep their last good data and Label Design gets no new lines. Plex's own screens "
+               f"usually keep working: start the live-screens task so revenue, production and Label "
+               f"Design read from them.")
+    steps = [
+        ("On the Windows laptop (logged in, awake, on the network), open PowerShell and run:",
+         f'Enable-ScheduledTask -TaskName "{SCREENS_TASK}"; Start-ScheduledTask -TaskName "{SCREENS_TASK}"'),
+        ("After about 10 minutes, check the end of the log: each run ends with \"exit 0\".",
+         r"Get-Content C:\F\Parasol\plex-to-big-query\etl-manual\live_screens.log -Tail 20"),
+        ("Then confirm Label Design reads the screens (data_source = live) in BigQuery:",
+         "SELECT data_source, COUNT(*) FROM `voxdatalake.PlexProd.label_design_report` GROUP BY 1"),
+        ("Revenue and production switch to the screens by themselves while ODBC is unhealthy. "
+         "Tell Plex support (customercare@plex.com) the time it started.", ""),
+        ("When ODBC is back (SELECT * FROM `voxdatalake.PlexOps.odbc_health` shows odbc_stable = true, "
+         "and Label Design runs succeed on a weekday), stop the task:",
+         f'Disable-ScheduledTask -TaskName "{SCREENS_TASK}"'),
+    ]
+    lis = "".join(
+        f"<li>{html.escape(text)}" + (f'<span class="what mono">{html.escape(cmd)}</span>' if cmd else "") + "</li>"
+        for text, cmd in steps)
+    actions_html = f'<p class="health-title"><b>What to do</b></p><ol class="actions">{lis}</ol>'
+    detail = str(alert.get("detail") or "")
+    context = {
+        "alert_date": today,
+        "gcp_project": str(alert.get("gcp_project", "")),
+        "bq_dataset": str(alert.get("bq_dataset", "")),
+        "hours": str(hours),
+        "downs": str(downs),
+        "ups": str(ups),
+        "first_down": first_down,
+        "last_ok": last_ok,
+        "screens_at": screens_at,
+        "summary": summary,
+        "actions_html": actions_html,
+        "detail": detail[:500],
+        "job_name": str(alert.get("job_name") or "?"),
+        "execution_name": str(alert.get("execution_name") or "local"),
+        "runbook_url": SCREENS_RUNBOOK,
+        "company_name": os.environ.get("COMPANY_NAME", "Vox Nutrition"),
+    }
+    html_content = _render_template(_load_template("odbc_screens_alert.html"), context)
+    text = [f"Plex ODBC failing for {hours} h: start the live screens — {today}", "", summary, "",
+            f"First failure in the window: {first_down}", f"Last run that reached Plex: {last_ok}",
+            f"Live screens last loaded: {screens_at}", "", "What to do:"]
+    for i, (step, cmd) in enumerate(steps, 1):
+        text.append(f"{i}. {step}")
+        if cmd:
+            text.append(f"   {cmd}")
+    text += ["", f"Last error ({context['job_name']}): {detail[:500]}", f"Runbook: {SCREENS_RUNBOOK}"]
+    subject = f"[Plex ETL] - ACTION NEEDED: Plex ODBC failing for {hours} h, start the live screens — {today}"
+    return subject, html_content, "\n".join(text) + "\n"
+
+
+def send_screens_alert(alert: Dict[str, object]) -> bool:
+    config = _sendgrid_config()
+    if config is None:
+        return False
+    subject, html_content, text_content = render_screens_alert(alert)
+    _send(config, subject, html_content, text_content, kind="screens_alert")
+    return True
+
+
+def render_stale_alert(alert: Dict[str, object]):
+    """(subject, html, text) for the stale-ODBC-data alert (2026-11-10)."""
+    zone = ZoneInfo(os.environ.get("REPORT_TIME_ZONE", "America/Denver"))
+    lag = alert.get("lag_minutes")
+    lag_text = "no change at all in 4 days" if lag is None else f"{float(lag) / 60:.1f} h"
+    newest = alert.get("newest") or {}
+    newest_rows = [(name, v.strftime("%a %m-%d %H:%M") if isinstance(v, datetime) else "none in 4 days")
+                   for name, v in newest.items()]
+    screens_at = _local_stamp(alert.get("screens_at"), zone)
+    today = datetime.now(zone).strftime("%Y-%m-%d")
+    summary = (f"Plex's production ODBC is answering, but its data has stopped moving: the newest order "
+               f"update, production record or shipper it returns is {lag_text} old, on a working day. "
+               f"Runs still succeed, so nothing else warns about this. New orders do not reach Label "
+               f"Design or Monday, and revenue and production stop at that time. On 11-10 the same thing "
+               f"lasted 4.5 h and caught up by itself. If today is a holiday with no activity in Plex, "
+               f"ignore this email.")
+    steps = [
+        ("Check that Plex's screens show newer work than the times below (for example a sales order "
+         "or a production record from the last hour).", ""),
+        ("If the stale data lasts, start the live-screens task on the Windows laptop, so Label Design "
+         "reads the screens:",
+         f'Enable-ScheduledTask -TaskName "{SCREENS_TASK}"; Start-ScheduledTask -TaskName "{SCREENS_TASK}"'),
+        ("Tell Plex support (customercare@plex.com): ODBC logins work but the data is behind the "
+         "screens, since the time below.", ""),
+        ("When ODBC catches up, Label Design picks the new lines up at its next 15-minute run. Then "
+         "stop the task:", f'Disable-ScheduledTask -TaskName "{SCREENS_TASK}"'),
+    ]
+    lis = "".join(
+        f"<li>{html.escape(text)}" + (f'<span class="what mono">{html.escape(cmd)}</span>' if cmd else "") + "</li>"
+        for text, cmd in steps)
+    newest_html = "".join(f"<tr><td>Newest {html.escape(n)}</td><td>{html.escape(v)} MT</td></tr>"
+                          for n, v in newest_rows)
+    context = {
+        "alert_date": today,
+        "gcp_project": str(alert.get("gcp_project", "")),
+        "bq_dataset": str(alert.get("bq_dataset", "")),
+        "lag_text": lag_text,
+        "threshold_h": f"{int(alert.get('threshold') or 120) / 60:g}",
+        "screens_at": screens_at,
+        "summary": summary,
+        "actions_html": f'<p class="health-title"><b>What to do</b></p><ol class="actions">{lis}</ol>',
+        "newest_html": newest_html,
+        "job_name": str(alert.get("job_name") or "?"),
+        "execution_name": str(alert.get("execution_name") or "local"),
+        "runbook_url": SCREENS_RUNBOOK,
+        "company_name": os.environ.get("COMPANY_NAME", "Vox Nutrition"),
+    }
+    html_content = _render_template(_load_template("odbc_stale_alert.html"), context)
+    text = [f"Plex ODBC data is stale ({lag_text}) — {today}", "", summary, ""]
+    text += [f"Newest {n}: {v} MT" for n, v in newest_rows]
+    text += [f"Live screens last loaded: {screens_at}", "", "What to do:"]
+    for i, (step, cmd) in enumerate(steps, 1):
+        text.append(f"{i}. {step}")
+        if cmd:
+            text.append(f"   {cmd}")
+    text += ["", f"Raised by: {context['job_name']}", f"Runbook: {SCREENS_RUNBOOK}"]
+    subject = f"[Plex ETL] - ACTION NEEDED: Plex ODBC data is {lag_text} old — {today}"
+    return subject, html_content, "\n".join(text) + "\n"
+
+
+def send_stale_alert(alert: Dict[str, object]) -> bool:
+    config = _sendgrid_config()
+    if config is None:
+        return False
+    subject, html_content, text_content = render_stale_alert(alert)
+    _send(config, subject, html_content, text_content, kind="stale_alert")
+    return True
+
+
+# ── Generic operations alert (2026-11-10) ─────────────────────────────────────
+# One template for the screens reconciliation (scripts/screen_recon.py) and the
+# watchdog (watchdog.py): a headline, a summary, a table of facts, the steps.
+OPS_RUNBOOK = ("https://github.com/Parasol-Group-Inc/plex-to-big-query/blob/main/"
+               "docs/OPERATIONS.md#watchdog-and-screen-reconciliation")
+
+
+def render_ops_alert(alert: Dict[str, object]):
+    """(subject, html, text). alert: headline, summary, facts [(label, value)],
+    steps [str], severity 'action'|'info', source (job name)."""
+    zone = ZoneInfo(os.environ.get("REPORT_TIME_ZONE", "America/Denver"))
+    today = datetime.now(zone).strftime("%Y-%m-%d")
+    headline = str(alert.get("headline") or "Plex ETL alert")
+    action = alert.get("severity", "action") == "action"
+    facts = [(str(a), str(b)) for a, b in (alert.get("facts") or [])]
+    steps = [str(s) for s in (alert.get("steps") or [])]
+    facts_html = "".join(
+        f"<tr><td>{html.escape(a)}</td><td class=\"mono\">{html.escape(b)}</td></tr>" for a, b in facts)
+    steps_html = ("" if not steps else '<p class="health-title"><b>What to do</b></p><ol class="actions">'
+                  + "".join(f"<li>{html.escape(s)}</li>" for s in steps) + "</ol>")
+    context = {
+        "alert_date": today,
+        "headline": headline,
+        "badge_html": ('<span class="badge badge-error">ACTION NEEDED</span>' if action
+                       else '<span class="badge badge-success">FOR INFORMATION</span>'),
+        "summary": str(alert.get("summary") or ""),
+        "steps_html": steps_html,
+        "facts_html": facts_html,
+        "source": str(alert.get("source") or "?"),
+        "runbook_url": str(alert.get("runbook_url") or OPS_RUNBOOK),
+        "company_name": os.environ.get("COMPANY_NAME", "Vox Nutrition"),
+    }
+    html_content = _render_template(_load_template("ops_alert.html"), context)
+    text = [f"{headline} — {today}", "", context["summary"], ""]
+    text += [f"{a}: {b}" for a, b in facts]
+    if steps:
+        text += ["", "What to do:"] + [f"{i}. {s}" for i, s in enumerate(steps, 1)]
+    text += ["", f"Sent by: {context['source']}", f"Runbook: {context['runbook_url']}"]
+    prefix = "ACTION NEEDED: " if action else ""
+    subject = f"[Plex ETL] - {prefix}{headline} — {today}"
+    return subject, html_content, "\n".join(text) + "\n"
+
+
+def send_ops_alert(alert: Dict[str, object], to: Optional[List[str]] = None) -> bool:
+    """`to` overrides REPORT_TO_EMAILS (the failed-login email goes to one person)."""
+    config = _sendgrid_config()
+    if config is None:
+        return False
+    if to:
+        config = (config[0], list(to), config[2])
+    subject, html_content, text_content = render_ops_alert(alert)
+    _send(config, subject, html_content, text_content, kind=str(alert.get("kind") or "ops_alert"))
+    return True
+
+
+# ── Screens digest (2026-11-10) ───────────────────────────────────────────────
+# scripts/screen_recon.py, after a cycle: what the screens job found, for the
+# same people as the ETL digest (REPORT_TO_EMAILS). Same Vox card as ops_alert.
+def send_screens_digest(d: Dict[str, object]) -> bool:
+    problems = int(d.get("problems") or 0)
+    quiet = int(d.get("quiet_behind") or 0)
+    alert_h = int(d.get("alert_lag_min") or 360) / 60
+    revenue_h = int(d.get("revenue_alert_lag_min") or 720) / 60
+    facts = []
+    for g in d.get("groups") or []:
+        facts.append((f"{g['name']}", f"{g['label']}" + (f" | lag {g['lag']:.0f} min" if g.get("lag") is not None else "")))
+    for s in d.get("screens") or []:
+        facts.append((f"Screen: {s['screen']}",
+                      f"{s['verdict']} | {s['rows']} rows in {s['seconds'] or '?'} s"
+                      + (f" | compared {s['compared']}, ODBC missing {s['missing']}, differ {s['differ']}"
+                         if s.get("compared") is not None else "")
+                      + (f" | {s['error']}" if s.get("error") else "")))
+    if d.get("screen_lines"):
+        facts.append(("Label Design from the screens", str(d["screen_lines"])))
+    facts.append(("Plex logins", f"{d.get('logins_ok', 0)} ok, {d.get('logins_failed', 0)} failed"))
+    if d.get("screenshots"):
+        facts.append(("Screenshots", str(d["screenshots"])))
+    facts.append(("Run", f"{d.get('run_id')} ({d.get('took', 0):.0f} s)"))
+    summary = ("The screens job reads Plex's Label Design screen hourly on weekdays and the revenue and shipment "
+               "screens every 4 hours, and "
+               "checks that ODBC (what the reports read) has the same records. "
+               + ((f"ODBC is behind on {quiet} screen(s), within the alert lines ({alert_h:g} h Label Design, "
+                   f"{revenue_h:g} h shipments and revenue). Label Design takes new lines from the screens; "
+                   "shipments and revenue wait for ODBC, which catches up overnight. Nothing to do."
+                   if quiet else "Everything matched within the tolerance; the reports read ODBC.")
+                  if not problems else
+                  f"{problems} item(s) need a look: see the lines below. Label Design keeps taking new "
+                  "lines from the screens by itself."))
+    return send_ops_alert({
+        "headline": f"Screens Digest: {(f'ODBC catching up' if quiet else 'all current') if not problems else f'{problems} to check'}",
+        "severity": "info" if not problems else "action",
+        "summary": summary, "facts": facts,
+        "steps": [] if not problems else [
+            "SELECT * FROM `voxdatalake.PlexOps.screen_recon` ORDER BY run_started_at DESC LIMIT 12"],
+        "source": "plex-live-screens", "kind": "screens_digest",
+        "runbook_url": ("https://github.com/Parasol-Group-Inc/plex-to-big-query/blob/main/"
+                        "docs/PLEX_SCREEN_EXTRACTION.md#reconciliation-cloud-job"),
+    })

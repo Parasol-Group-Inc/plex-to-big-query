@@ -39,7 +39,13 @@ variable "plex_host" {
 
 variable "plex_odbc_user" {
   type        = string
-  description = "Plex login in username.company format (e.g. edominguez.parasol)"
+  description = "LEGACY since 2026-11-18: no job reads it (jobs use plex_odbc_user_gcp). Kept so terraform.tfvars, which still sets it, stays valid."
+}
+
+variable "plex_odbc_user_gcp" {
+  type        = string
+  description = "Plex ODBC login of every job, prod and test: the company user gcp.odbc.vox (prod since 2026-11-17, test since 2026-11-18). Its token is in secret_access_token_gcp. docs/PLEX_CREDENTIALS.md"
+  default     = "gcp.odbc.vox"
 }
 
 variable "plex_dsn" {
@@ -50,8 +56,14 @@ variable "plex_dsn" {
 
 variable "secret_access_token" {
   type        = string
-  description = "Secret Manager secret name for the Plex IAM access token"
+  description = "LEGACY since 2026-11-18: the token of edominguez.parasol, no longer read by any job (jobs use secret_access_token_gcp)."
   default     = "plex-access-token"
+}
+
+variable "secret_access_token_gcp" {
+  type        = string
+  description = "Secret Manager secret with the Plex IAM token of plex_odbc_user_gcp, read by every ODBC job. The name keeps -prod from the first, prod-only step (2026-11-17)."
+  default     = "plex-access-token-prod"
 }
 
 variable "backfill_minutes" {
@@ -183,6 +195,18 @@ variable "report_from_email" {
 variable "report_to_emails" {
   type        = string
   description = "Comma-separated list of report recipient emails"
+  default     = ""
+}
+
+variable "digest_to_emails" {
+  type        = string
+  description = "Comma-separated recipients of the watchdog's 7 AM MT morning digest (one email a day summarising every email the jobs sent, from PlexOps.email_log). Empty = no digest. Since 2026-12-01: Jennilyn gets this instead of every email."
+  default     = ""
+}
+
+variable "dr_project" {
+  type        = string
+  description = "The disaster-recovery project that holds weekly off-project copies (scripts/dr/setup_dr.sh, since 2026-12-03). The watchdog checks its run log dr_meta.dr_copy_runs. Empty = not set up yet; the check is skipped."
   default     = ""
 }
 

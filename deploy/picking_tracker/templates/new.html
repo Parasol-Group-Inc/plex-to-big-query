@@ -1,0 +1,159 @@
+{% extends "base.html" %}{% block title %}New pick · Vox Picking{% endblock %}{% block poll %}banner{% endblock %}
+{% block style %}/* 12-07 iPad pass: under 1000 px each material is a block; the 7-column table hid Suggested pick and Check off to the side. */
+@media (max-width:1000px){.mats table,.mats tbody{display:block}.mats thead{display:none}
+  .mats tr[data-line]{display:grid;grid-template-columns:44px repeat(2,minmax(0,1fr));gap:8px 16px;padding:12px 16px;border-top:1px solid var(--line2)}
+  .mats tr[data-line]>td{border:0;padding:0!important;text-align:left}.mats tr[data-line]>td:first-child{grid-row:span 4}
+  .mats tr[data-line]>td:nth-child(2),.mats tr[data-line]>td:nth-child(7){grid-column:2/4}
+  .mats td[data-l]::before{content:attr(data-l);display:block;font-size:12px;font-weight:600;color:var(--muted);margin-bottom:2px}}
+[data-banner] button[aria-pressed="true"]{box-shadow:0 0 0 3px var(--warn);font-weight:700}[data-banner] button[aria-pressed="true"]::before{content:"\2713  "}{% endblock %}
+{% block body %}
+<div class="row"><a href="{{ url_for('board') }}" class="muted b">← Pick board</a><h1 style="margin:0;font-size:22px">New pick</h1></div>
+
+<form class="card pad row" method="get" action="{{ url_for('new_pick') }}" data-loading style="align-items:flex-end">
+  <label class="f">Job number<input type="text" name="job" value="{{ job_no }}" inputmode="numeric" {{ 'autofocus' if not set_no }} style="width:180px;font-size:16px;height:44px"></label>
+  {% if jobset_on %}<span class="muted" style="padding-bottom:12px">or</span>
+  <label class="f">Job set <span class="h">(Blending / Pre-Weigh: one pick for all its jobs)</span><input type="text" name="set" value="{{ set_no }}" inputmode="numeric" style="width:180px;font-size:16px;height:44px"></label>{% endif %}
+  <button class="outline" type="submit" style="height:44px">Look up in Plex</button>
+  {% if set %}<div class="grow" style="padding:10px 14px;background:var(--accent-bg);border-radius:8px;color:var(--accent-ink)">
+    <strong>{% if grouped %}Grouped blend · {{ blend.partNumber if blend else '' }} · job sets {{ set.set_no }}{% else %}Job set {{ set.set_no }}{{ ' · ' ~ set.descr if set.descr }}{% endif %}</strong> · {{ set_jobs|length }} open job{{ 's' if set_jobs|length != 1 }}
+    ({{ set_jobs|map(attribute='jobNumber')|join(', ') }}){% if set_closed %} · {{ set_closed|length }} closed left out{% endif %}
+    {% if set.due %}· due {{ set.due[:10] }}{% endif %}
+    <span class="muted small">· read live in {{ secs }} s</span>
+    {% if dropped %}<div class="small" style="margin-top:4px">One line per material, need summed over the jobs. {{ dropped|length }} line{{ 's' if dropped|length != 1 }} of the blend job{{ 's' if sets|length > 1 }} {{ 'are' if dropped|length != 1 else 'is' }} not picked: the set's weighing jobs make {{ 'them' if dropped|length != 1 else 'it' }} (picking both would ask for every material twice).</div>{% endif %}</div>
+  {% elif job %}<div class="grow" style="padding:10px 14px;background:var(--accent-bg);border-radius:8px;color:var(--accent-ink)">
+    <strong>{{ job.partNumber }} · {{ part_name }}</strong> · job set {{ job_set or '—' }} · {{ job.quantity|q }} {{ job.unit or '' }} · {{ job.jobStatus }}
+    {% if job.dueDate %}· due {{ job.dueDate[:10] }}{% endif %}
+    {% for o in ops %}· scheduled on {{ o.workcenterCode or '?' }}{% endfor %}
+    <span class="muted small">· read live in {{ secs }} s</span></div>{% endif %}
+</form>
+{% if error %}<div class="flash error">{{ error }}</div>{% endif %}
+{% if open_same %}<div class="note">{{ 'Jobs in this set already have' if set else 'This job already has' }} {{ open_same|length }} open pick{{ 's' if open_same|length > 1 }}:
+  {% for p in open_same %}<a href="{{ url_for('pick_detail', pid=p.id) }}">{{ p.name }}</a> ({{ p.picker_name or 'unassigned' }}){{ ', ' if not loop.last }}{% endfor %}.
+  You can still make another; containers on it are not suggested again.</div>{% endif %}
+
+{% if job %}
+<form method="post" action="{{ url_for('create_pick') }}" data-loading style="display:flex;flex-direction:column;gap:16px" id="pform">
+<input type="hidden" name="csrf" value="{{ csrf }}">{% if set %}<input type="hidden" name="set_no" value="{{ set.set_no }}">{% if grouped %}<input type="hidden" name="grouped" value="1">{% endif %}{% else %}<input type="hidden" name="job_no" value="{{ job.jobNumber }}">{% endif %}
+<section class="card pad" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px">
+  <label class="f" style="grid-column:span 2">Pick name <span class="h">(part / destination / job)</span><input type="text" name="name" value="{{ name }}" required id="pname"></label>
+  <label class="f">Area<select name="area" id="parea" required><option value="">—</option>{% for a in areas %}<option {{ 'selected' if a == area }}>{{ a }}</option>{% endfor %}</select></label>
+  <label class="f">Destination<select name="dest" id="pdest" required>
+    <option value="">Choose where it goes</option>
+    {% for grp, codes in dests.items() %}<optgroup label="{{ grp }}" data-area="{{ grp }}">{% for c in codes %}<option {{ 'selected' if c == dest }}>{{ c }}</option>{% endfor %}</optgroup>{% endfor %}
+  </select></label>
+  <label class="f">Assign to{{ ' (group 1)' if grouped }}<select name="picker" id="ppick">
+    <option value="">Unassigned (anyone in the area)</option>
+    <optgroup label="Pickers">{% for pp in people %}<option value="{{ pp.id }}">{{ pp.name }}</option>{% endfor %}</optgroup>
+    <optgroup label="Other (anyone in Plex; joins the picker list)">{% for pp in everyone if pp.id not in people|map(attribute='id')|list %}<option value="{{ pp.id }}">{{ pp.name }} · {{ pp.position }}</option>{% endfor %}</optgroup>
+  </select></label>
+  <div class="f" style="display:flex;flex-direction:column;gap:6px"><span class="b">Priority</span>
+    <div class="row" style="gap:8px">{% for pr in priorities %}<label class="chip" style="cursor:pointer"><input type="radio" name="priority" value="{{ pr }}" {{ 'checked' if pr == 'Normal' }}> {{ pr }}</label>{% endfor %}</div></div>
+  <label class="f">Needed by<input type="datetime-local" name="needed_by" value="{{ needed_by }}"></label>
+  <label class="f">Note to picker<input type="text" name="note" placeholder="Optional"></label>
+</section>
+
+{% if grouped %}<section class="card pad" style="display:flex;flex-direction:column;gap:10px">
+  <div class="b" style="font-size:16px">How to split the work</div>
+  <div class="muted small">One pick: leave every material in group 1 (the picker above). Split by material: put materials in groups 2-4 and choose who picks each group; every group used becomes its own pick. Cancelling any of them cancels them all.</div>
+  <div class="row" style="gap:16px">{% for g in range(2, 5) %}<label class="f">Group {{ g }} picker<select name="picker_g{{ g }}"><option value="">Unassigned</option>
+    {% for pp in people %}<option value="{{ pp.id }}">{{ pp.name }}</option>{% endfor %}</select></label>{% endfor %}
+    <input type="hidden" name="picker_g1" id="pg1"></div>
+</section>
+{% endif %}
+<section class="card tbl mats">
+  <div class="pad" style="padding-bottom:8px"><div class="b" style="font-size:16px">Materials ({{ mats|length }})</div>
+    <div class="muted">Read live from Plex. Need = job quantity × BOM. The app suggests what to pick; the picker confirms on the tablet.</div></div>
+  <table>
+    <thead><tr><th>Include</th><th>Material</th><th class="n">Need</th><th class="n">Eligible on hand</th><th>Lot / expiration</th><th>Suggested pick</th><th>Check</th></tr></thead>
+    <tbody>{% for m in mats %}{% set i = loop.index0 %}
+    <tr data-line="{{ i }}" data-short="{{ 0 if m.covered else 1 }}">
+      <td><input type="checkbox" name="include_{{ i }}" value="1" id="inc{{ i }}" {{ 'checked' if m.covered }} aria-label="Include {{ m.part_no }}" style="width:28px;height:28px;margin:8px">
+        <input type="hidden" name="short_{{ i }}" value="" data-choice></td>
+      <td><div class="b">{{ m.part_no }}</div><div class="muted small">{{ m.part_name }}</div>{% if set %}<div class="small b" style="color:var(--accent-ink)">{{ m.breakdown or ('Job ' ~ m.job_no) }}</div>{% endif %}
+        {% if grouped %}<label class="small" style="display:block;margin-top:6px">Group <select name="group_{{ i }}" aria-label="Group for {{ m.part_no }}" data-group>{% for g in range(1, 5) %}<option value="{{ g }}">{{ g }}</option>{% endfor %}</select></label>{% endif %}</td>
+      <td data-l="Need" class="n"><input type="number" step="any" min="0" name="need_{{ i }}" value="{{ '%g'|format(m.need) }}" aria-label="Need for {{ m.part_no }}" style="width:120px;text-align:right" data-rerun> <span class="muted small">{{ m.uom }}</span></td>
+      <td data-l="Eligible on hand" class="n"><span data-eligible>{{ m.eligible_qty|q }}</span>{% if m.hidden %}<details class="muted small"><summary style="cursor:pointer">+ {{ m.hidden.values()|sum|q }} not eligible</summary>{% for k, v in m.hidden.items() %}<div>{{ k }}: {{ v|q }}</div>{% endfor %}</details>{% endif %}</td>
+      <td data-l="Lot / expiration"><select name="lockmode_{{ i }}" aria-label="Lot rule for {{ m.part_no }}" data-rerun data-lockmode style="max-width:200px">
+          <option value="any">Any lot (FEFO)</option><option value="lot">Specific lot…</option><option value="exp">Expiration on/after…</option></select>
+        <select name="lot_{{ i }}" data-rerun data-lot aria-label="Lot" style="display:none;margin-top:6px;max-width:200px">{% for l in m.eligible_lots %}<option>{{ l }}</option>{% endfor %}</select>
+        <input type="date" name="exp_{{ i }}" data-rerun data-exp aria-label="Expiration on or after" style="display:none;margin-top:6px"></td>
+      <td data-l="Suggested pick" class="muted"><span data-describe style="{{ 'color:var(--bad-ink);font-weight:600' if m.mismatch }}">{{ m.describe }}{% if m.plan %} = {{ m.planned_qty|q }} {{ m.uom }}{% endif %}</span>
+        <div class="small" data-lots>{% if m.lots %}Lot {{ m.lots|join(', ') }}{% endif %}</div></td>
+      <td data-l="Check"><span data-check>{% if m.covered %}<span class="pill s-Done">Covered{% if m.over %} · {{ m.over|q }} over{% endif %}</span>{% else %}<span class="pill s-short">Short {{ (m.need - m.planned_qty)|q }}</span>{% endif %}</span>
+        <div class="small" data-notes style="margin-top:4px">{% if m.lot_count >= 3 %}<span class="pill s-short">Uses {{ m.lot_count }} lots</span> {% endif %}{% if m.no_lot %}<span class="muted">No lot on {{ m.no_lot }}: expiry not checked</span>{% endif %}</div></td>
+    </tr>
+    {% else %}<tr><td colspan="7"><div class="note">Nothing to pick: Plex has no active BOM lines for {{ job.partNumber }}, so the app cannot tell which materials this job needs. Check the part's BOM in Plex (it may be inactive or not set up yet), then look the job up again.</div></td></tr>{% endfor %}</tbody>
+  </table>
+  {% for m in mats %}{% if not m.covered %}<div class="note" style="border-radius:0;display:flex;gap:12px;align-items:center;flex-wrap:wrap" data-banner>
+    <span class="grow"><strong>{{ 'Unit mismatch on' if m.mismatch else 'Short on' }} {{ m.part_no }}:</strong>
+    {% if m.mismatch %}{{ m.mismatch }}. Nothing is suggested: check the BOM unit in Plex.{% else %}{{ m.eligible_qty|q }} eligible, {{ m.need|q }} needed{% if m.hidden %} (not eligible: {% for k, v in m.hidden.items() %}{{ k }} {{ v|q }}{{ ', ' if not loop.last }}{% endfor %}){% endif %}.{% endif %}</span>
+    <button type="button" class="warn" data-partial="{{ loop.index0 }}" aria-pressed="false">{{ 'Keep on the pick' if m.mismatch else 'Pick partial' }}</button>
+    <button type="button" class="ghost" data-leaveoff="{{ loop.index0 }}" aria-pressed="false">Leave off this pick</button></div>{% endif %}{% endfor %}
+</section>
+
+<div class="row">
+  <div class="muted small grow" style="max-width:760px">Suggested only: status OK or Released, not past best-by / use-by, not on another open pick, not at a line, not in a PW blend staging location, not in a Retains, Sample Room or Quarantine (205) location, and not in the excluded locations (Admin). Oldest first: an older lot that cannot cover the need is used up first, then the smallest container or pallet that covers the rest. Every short line needs Pick partial or Leave off; a line you pick partial is approved short in your name and the picker sees it.</div>
+  <a class="btn ghost" href="{{ url_for('board') }}">Cancel</a>
+  <span class="muted small" id="undecided" style="display:none">Choose Pick partial or Leave off for each short line</span>
+  <button type="submit" id="create" {{ 'disabled' if not mats }}>Create pick</button>
+</div>
+</form>
+<script>
+(function(){
+  var f=document.getElementById('pform'),n=document.getElementById('pname'),d=document.getElementById('pdest'),a=document.getElementById('parea'),typed=false;
+  n.addEventListener('input',function(){typed=true});
+  function rename(){if(typed)return;var p=n.value.split(' / ');if(p.length>=3){p[p.length-2]=d.value||'?';n.value=p.join(' / ')}}
+  // Destination follows the area (its workcenters); picking a destination from another group sets the area.
+  // iOS ignores hidden optgroups in its picker (12-07 review): the other areas' groups are taken out, not hidden.
+  var groups=[].slice.call(d.querySelectorAll('optgroup'));
+  function filter(){var v=d.value;groups.forEach(function(g){if(g.parentNode)d.removeChild(g)});
+    groups.forEach(function(g){if(!a.value||g.dataset.area===a.value)d.appendChild(g)});
+    d.value=v;if(d.value!==v){d.value='';rename();}}
+  a.addEventListener('change',filter);
+  d.addEventListener('change',function(){var g=d.options[d.selectedIndex].parentNode;if(g.dataset&&g.dataset.area&&!a.value){a.value=g.dataset.area;filter();}rename();});
+  filter();
+  // Lot / expiration lock or a new need: re-run that line's suggestion.
+  f.querySelectorAll('[data-rerun]').forEach(function(el){el.addEventListener('change',function(){
+    var tr=el.closest('tr'),i=tr.dataset.line,mode=tr.querySelector('[data-lockmode]').value;
+    tr.querySelector('[data-lot]').style.display=mode==='lot'?'block':'none';tr.querySelector('[data-exp]').style.display=mode==='exp'?'block':'none';
+    if(mode==='exp'&&!tr.querySelector('[data-exp]').value)return;
+    var q=new URLSearchParams({% if set %}{set:'{{ set.set_no }}',{% else %}{job:'{{ job.jobNumber }}',{% endif %}i:i,need:tr.querySelector('[name=need_'+i+']').value});
+    q.set('lockmode_'+i,mode);q.set('lot_'+i,tr.querySelector('[data-lot]').value);q.set('exp_'+i,tr.querySelector('[data-exp]').value);
+    tr.querySelector('[data-describe]').textContent='Reading live from Plex…';
+    tr.dataset.busy='1';gate();   // 12-07 audit: Create pick stays off while a line is re-read (it could save the old plan)
+    fetch('{{ url_for("new_line") }}?'+q,{credentials:'same-origin'}).then(function(r){var ct=r.headers.get('content-type')||'';if(ct.indexOf('json')<0)throw r;return r.json()}).then(function(r){
+      tr.dataset.busy='';gate();
+      if(!r.ok){tr.querySelector('[data-describe]').textContent=r.error;return;}
+      tr.querySelector('[data-describe]').textContent=r.describe+(r.mismatch?'':' = '+r.planned);
+      tr.querySelector('[data-lots]').textContent=r.lots?'Lot '+r.lots:'';tr.querySelector('[data-eligible]').textContent=r.eligible;
+      tr.querySelector('[data-check]').innerHTML=r.covered?'<span class="pill s-Done">Covered'+(r.over?' · '+r.over+' over':'')+'</span>':'<span class="pill s-short">Short '+r.gap+'</span>';
+      tr.querySelector('[data-notes]').innerHTML=(r.lot_count>=3?'<span class="pill s-short">Uses '+r.lot_count+' lots</span> ':'')+(r.no_lot?'<span class="muted">No lot on '+r.no_lot+': expiry not checked</span>':'');
+      tr.dataset.short=r.covered?'0':'1';tr.dataset.checkHtml='';leftOff(tr);gate();
+    }).catch(function(){tr.dataset.busy='';tr.dataset.failed='1';gate();
+      tr.querySelector('[data-describe]').textContent='Plex did not answer, or the sign-in expired. Reload the page before creating the pick.';});
+  })});
+  // 12-03 decision 5: a short line needs Pick partial or Leave off before the pick can be created.
+  function row(i){return f.querySelector('tr[data-line="'+i+'"]');}
+  function choose(i,c){var tr=row(i);tr.querySelector('[data-choice]').value=c;document.getElementById('inc'+i).checked=c==='partial';
+    var bn=f.querySelector('[data-partial="'+i+'"]'),bl=f.querySelector('[data-leaveoff="'+i+'"]');
+    if(bn)bn.setAttribute('aria-pressed',String(c==='partial'));if(bl)bl.setAttribute('aria-pressed',String(c==='off'));
+    if(bn)bn.closest('[data-banner]').style.opacity=c==='off'?'.55':'1';leftOff(tr);gate();}
+  // An unticked line says "Left off", not "Covered" (12-03 flagged item).
+  function leftOff(tr){var cb=tr.querySelector('input[type=checkbox]'),cell=tr.querySelector('[data-check]');
+    if(!tr.dataset.checkHtml)tr.dataset.checkHtml=cell.innerHTML;
+    var undecided=tr.dataset.short==='1'&&!tr.querySelector('[data-choice]').value;
+    cell.innerHTML=(cb.checked||undecided)?tr.dataset.checkHtml:'<span class="pill s-Not-started">Left off</span>';}
+  function gate(){if(!f.querySelector('tr[data-line]'))return;var open=[].some.call(f.querySelectorAll('tr[data-short="1"]'),function(tr){return !tr.querySelector('[data-choice]').value;});
+    var busy=!!f.querySelector('tr[data-busy="1"],tr[data-failed="1"]');
+    document.getElementById('create').disabled=open||busy;document.getElementById('undecided').style.display=open?'inline':'none';}
+  f.addEventListener('click',function(e){var b=e.target.closest('[data-partial],[data-leaveoff]');if(!b)return;
+    choose(b.dataset.partial||b.dataset.leaveoff,b.dataset.partial?'partial':'off');});
+  f.querySelectorAll('tr[data-line] input[type=checkbox]').forEach(function(cb){cb.addEventListener('change',function(){
+    var tr=cb.closest('tr');if(tr.dataset.short==='1')choose(tr.dataset.line,cb.checked?'partial':'off');else leftOff(tr);});});
+  gate();
+  var pg1=document.getElementById('pg1'),pp=document.getElementById('ppick');
+  if(pg1&&pp){var sync=function(){pg1.value=pp.value};pp.addEventListener('change',sync);sync();}
+})();
+</script>
+{% endif %}
+{% endblock %}

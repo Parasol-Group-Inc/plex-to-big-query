@@ -1,0 +1,32 @@
+{% extends "base.html" %}{% block title %}Run · Blend schedule · Vox Picking{% endblock %}{% block poll %}off{% endblock %}
+{% block body %}
+<div class="row"><a href="{{ url_for('schedule') }}" class="muted b">← Blend schedule</a><h1 style="margin:0;font-size:22px">Updating Plex</h1></div>
+<section class="card pad" style="display:flex;flex-direction:column;gap:10px">
+  <div class="muted">{{ r.at|mt }} by {{ r.by }} · blends {{ r.sets|join(', ') }} · {{ ('weighing → ' ~ r.weigh_wc) if r.weigh_wc }}{{ ' · ' if r.weigh_wc and r.blend_wc }}{{ ('blend → ' ~ r.blend_wc) if r.blend_wc }}</div>
+  <div style="font-size:22px;font-weight:700" id="prog">{{ r.n_ok }} succeeded · {{ r.n_failed }} failed · {{ r.n_pending }} waiting</div>
+  <div class="bar" style="height:10px"><div id="bar" style="height:10px;background:var(--ok);width:{{ (100 * (r.n_ok + r.n_failed) / (r.updates|length or 1))|round|int }}%"></div></div>
+  <div class="row">
+    <span class="muted small grow" id="msg">{% if r.n_pending %}{{ 'Sending…' if go and writes else 'Paused: press Continue to send the rest.' }}{% else %}Finished.{% endif %}</span>
+    {% if r.n_pending and writes %}<button type="button" id="cont" class="outline">Continue</button>{% endif %}
+    {% if r.n_failed and not r.n_pending %}<form method="post" action="{{ url_for('schedule_retry', rid=r.id) }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Retry failed ({{ r.n_failed }})</button></form>{% endif %}
+  </div>
+</section>
+<section class="card tbl"><table>
+  <thead><tr><th>Job</th><th>Set</th><th>Operation</th><th>Old</th><th>New</th><th>Result</th></tr></thead>
+  <tbody>{% for u in r.updates|sort(attribute='state') %}<tr><td class="b">{{ u.job_no }}</td><td>{{ u.set_no }}</td><td class="small">{{ u.op_no }} {{ u.op_code }}</td>
+    <td>{{ u.old_wc }}</td><td>{{ u.new_wc }}</td>
+    <td>{% if u.state == 'ok' %}<span class="pill s-Done">Done</span>{% elif u.state == 'failed' %}<span class="pill s-short">Failed</span> <span class="small">{{ u.error }}</span>{% else %}<span class="pill s-Not-started">Waiting</span>{% endif %}</td></tr>{% endfor %}</tbody></table></section>
+{% endblock %}
+{% block script %}{% if r.n_pending and writes %}<script>
+(function(){var stop=false,busy=false,msg=document.getElementById('msg'),prog=document.getElementById('prog'),bar=document.getElementById('bar');
+  function step(){if(stop||busy)return;busy=true;msg.textContent='Sending…';
+    fetch('{{ url_for("schedule_next", rid=r.id) }}',{method:'POST',credentials:'same-origin',headers:{'X-CSRF-Token':'{{ csrf }}'}})
+      .then(function(x){var ct=x.headers.get('content-type')||'';if(ct.indexOf('json')<0)throw new Error('signin');return x.json()})
+      .then(function(d){busy=false;if(!d.ok){msg.textContent=d.error;return;}if(d.busy){setTimeout(step,1500);return;}
+        prog.textContent=d.ok_n+' succeeded · '+d.failed+' failed · '+d.pending+' waiting';
+        bar.style.width=Math.round(100*(d.ok_n+d.failed)/(d.total||1))+'%';
+        if(d.pending>0)setTimeout(step,300);else{msg.textContent='Finished. Reloading…';location.reload();}})
+      .catch(function(){busy=false;msg.textContent='Paused: no connection or the sign-in expired. Press Continue to send the rest.';});}
+  var c=document.getElementById('cont');if(c)c.addEventListener('click',step);
+  {% if go %}step();{% endif %}})();
+</script>{% endif %}{% endblock %}

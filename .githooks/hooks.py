@@ -33,6 +33,8 @@ LABEL_DESIGN = re.compile(
 SCORECARD = re.compile(
     r"^(score-card-reference/|deploy/manual_data_app/|scripts/board/|docs/SCORECARD_DATA_LOAD\.md$"
     r"|scripts/scorecard_sandbox/|docs/SCORECARD_SANDBOX_FINDINGS\.md$)")
+PICKING = re.compile(  # 2026-11-20: picking & staging app (docs/PICKING_STAGING_APP.md)
+    r"^(deploy/picking_app/|deploy/picking_tracker/|tests/test_picking_(app|tracker)\.py$|docs/PICKING_(STAGING_APP|TRACKER)\.md$|scripts/hub/picking_tab\.py$)")
 PART_LOT = re.compile(
     r"^(reports/(test/)?part_lot\.yaml$|reports/sql/part_lot_[a-z_]+_view\.sql$"
     r"|docs/reports/part_lot_[a-z_]+\.md$)")
@@ -45,10 +47,13 @@ FOLDER_BRANCH = {
     "ptbq-sandbox": "dev-sandbox",
     "ptbq-label-design": "dev-label-design",
     "ptbq-part-lot": "dev-part-lot",
+    "ptbq-picking": "dev-picking",
+    "ptbq-picking-tracker": "dev-picking-tracker",
     "ptbq-dev": "dev",
 }
 PROJECT_OF_BRANCH = {"dev-label-design": "label-design", "dev-scorecard": "scorecard",
-                     "dev-sandbox": "scorecard", "dev-part-lot": "part-lot"}
+                     "dev-sandbox": "scorecard", "dev-part-lot": "part-lot",
+                     "dev-picking": "picking", "dev-picking-tracker": "picking"}
 
 
 def project(path):
@@ -58,6 +63,8 @@ def project(path):
         return "scorecard"
     if PART_LOT.match(path):
         return "part-lot"
+    if PICKING.match(path):
+        return "picking"
     return "shared"
 
 
@@ -138,6 +145,13 @@ def pre_commit():
         if check.returncode:
             failed |= blocked("a report YAML names view SQL that Terraform never uploads:\n" + check.stdout.rstrip(),
                               "ALLOW_MISSING_SQL_UPLOAD")
+
+    # 7. No other company's people or systems. (2026-12-15: the 12-01 "PCS Sync" meeting was half PCS, half [other company]
+    #    the Vox picking app, and the PCS project filed the Vox half as PCS requirements, Diego as a PCS owner.) [other company]
+    #    Rules: .scope.json; roster: ~/.claude/company-roster.md. Override: SCOPE_OVERRIDE="<why>".
+    scope = os.path.join(top, "scripts", "scope_check.py")
+    if os.path.exists(scope) and subprocess.run([sys.executable, scope]).returncode:
+        failed = True
 
     return 1 if failed else 0
 

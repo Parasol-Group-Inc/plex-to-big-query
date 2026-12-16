@@ -11,7 +11,39 @@
 
 ---
 
-## UPDATE — 2026-10-29 (latest): deployed, verified, open items closed
+## UPDATE — 2026-11-05 (latest): running from Plex's screens during the ODBC outage
+
+**Deployed and running (2026-11-05 ~22:30 UTC).** The view returns 72 live rows, and the
+first push from the screens created 10 Monday items on Plex Import (orders 399, 404,
+559, 561, 570, 587, 604, 615, 616), all filled. From here the hourly task keeps it going.
+
+Plex's ODBC feed froze on 2026-11-04 ~18:56 MT (OPEN_ITEMS D20), and the outage
+breaker has held the `label_design` job since, so no new orders reached Monday.
+Since 2026-11-05 an hourly task on Emilio's laptop reads the Pending Fulfillment
+orders from Plex's Sales Orders and Rapid Entry screens into
+`PlexProd.live_order_releases`. `label_design_report` uses that table while it is
+under 3 hours old (new column `data_source` = `live`), and the task starts the
+Monday push itself. Checked against Jennilyn's screenshot of 11-05 (587, 604 lines
+2-3, 615, 616 in Label Design; 610 Open). Known gap: an order created after the
+freeze has no BDM until ODBC returns. When the ETL succeeds again it takes over
+with no change needed; then the task is disabled. Runbook:
+`docs/PLEX_SCREEN_EXTRACTION.md`; open item D30.
+
+---
+
+## UPDATE — 2026-10-30: signed off by Jennilyn
+
+Jennilyn, 2026-10-30: "the label -> monday.com integration is g2g at this point."
+The Plex → Monday push is accepted as done. What remains is follow-up, not
+blocking: L8 (item name: customer part number vs label code, Ashley's call), in
+`docs/OPEN_ITEMS.md`. L13 (the Plex REST API push) was closed the same day as
+archived: `deploy/plex_api_function/ARCHIVED.md` is the record and the restart
+checklist. Keep watching
+`PlexProd.label_design_push_log` and the problem emails as normal operations.
+
+---
+
+## UPDATE — 2026-10-29: deployed, verified, open items closed
 
 - **Deployed 2026-10-29.** Image `etl:800785e` on every job, Terraform
   `deploy/2026-10-29T1914Z`. The fill step works in prod: SO 388's three

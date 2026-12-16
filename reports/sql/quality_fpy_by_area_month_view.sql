@@ -42,7 +42,15 @@
 -- Daily Reports.
 -- PLACEHOLDERS: {gcp_project} and {dataset} are replaced at runtime.
 -- GRAIN: one row per (Workcenter_Group, month).
+--
+-- DATA SOURCE LABEL (2026-11-10): every row also carries data_source, data_as_of and data_label
+-- from PlexOps.data_freshness, report group 'production': 'odbc' or 'live' (Plex screens), and
+-- how current that data is (ODBC: newest change delivered; live: when the screens were
+-- read). Terraform defines that view. The query below is the report itself, unchanged;
+-- its ORDER BY no longer guarantees row order (sort in the reader).
 
+SELECT __b.*, __src.data_source, __src.data_as_of, __src.data_label
+FROM (
 WITH
 
 prod AS (
@@ -56,7 +64,7 @@ prod AS (
       NULLIF(SAFE_CAST(CAST(p.Record_Date AS STRING) AS DATE), DATE '1970-01-01'),
       NULLIF(DATE(SAFE_CAST(CAST(p.Record_Date AS STRING) AS TIMESTAMP)), DATE '1970-01-01')
     ) AS production_date
-  FROM `{gcp_project}.{dataset}.raw_Part_v_Production` p
+  FROM `{gcp_project}.{dataset}.part_production_current` p
 ),
 
 by_area_month AS (
@@ -88,3 +96,9 @@ SELECT
 
 FROM by_area_month
 ORDER BY fpy_month DESC, area
+) AS __b
+LEFT JOIN (
+  SELECT f.data_source, f.data_as_of, f.data_label
+  FROM `{gcp_project}.PlexOps.data_freshness` AS f
+  WHERE f.dataset = '{dataset}' AND f.report_group = 'production'
+) AS __src ON TRUE

@@ -10,6 +10,7 @@ that don't exist yet. That's a ready-made roadmap, not a discovery task.
 
 | Report | Source | Status | Notes |
 |---|---|---|---|
+| Raw Material Container Status Changes (not on the CSV; Jennilyn, 2026-12-02) | Plex container change history (`Part_v_Container_Change2`) | ✅ Live in PlexProd 2026-12-02 (251,471 change rows; 18,835 status changes) | Input for raw material testing TAT. Raw table `raw_Part_v_Container_Change2` (Raw Materials, since 10-14, every change) and view `raw_material_container_status_changes_report` (old → new status per container). Doc: `docs/reports/raw_material_container_status_changes_report.md` |
 | Part Lot Attributes + Lot inheritance (not on the CSV; Jennilyn, 2026-10-21) | Plex Part > Part Lot Attributes and the part's Lot Management box | ✅ Live 2026-10-21 (prod: 151,070 spec rows, 15,788 parts; lot_format fixed same day) | New `part_lot` pipeline, two views: `part_lot_attribute_specs_report` (part x attribute, ~150k rows) and `part_lot_inheritance_report` (one row per active part). Docs: `docs/reports/part_lot_attribute_specs_report.md`, `docs/reports/part_lot_inheritance_report.md` |
 | Quality \| Bottling Production Search | NS / Google Log for QA | ✅ Already built (mislabeled) | Link is actually the **Bottling Job Schedule** Google Sheet, not NetSuite. See `spreadsheets/bottling_job_schedule.md` |
 | Quality \| Encapsulation Production Search | NS / Google Log for QA | ✅ Already built (mislabeled) | Link is actually a tab of the **MFG Job Schedule** Google Sheet (`gid=430198532`). See `spreadsheets/mfg_job_schedule.md` |
@@ -25,7 +26,7 @@ that don't exist yet. That's a ready-made roadmap, not a discovery task.
 | Risk Assessment Open Closed Product | Excel Log | ❌ Out of scope | Local file |
 | RMA / Returns open closed product | Data Ninja by Location | ❌ Out of scope | Different BI tool |
 | Rework Open Closed $$ Product | Google Docs | 🔍 Candidate — Google Sheet | No content provided yet |
-| Expired or Expiring Materials | Google Docs | 🔍 Candidate — Google Sheet, existing overlap | Overlaps with `Part_v_Lot_Shelf_Life`/`Part_v_Container.Shelf_Date`, both already flagged (unconfirmed) in `spreadsheets/mfg_job_schedule.md` |
+| Expired or Expiring Materials | Google Docs | ✅ Live in PlexProd 2026-10-30 (`inventory_lot_detail_report`) | Stock by part, lot and status with the lot's Best By date (`Part_v_Lot_Shelf_Life`, type flagged `Best_By` in `Part_v_Shelf_Life_Type`) and `days_to_best_by`; Expired is Plex's container status. `Part_v_Container.Shelf_Date` is not an expiry date (set on 4,250 of 62,714 active containers, all dated the last 10 days). See `docs/reports/inventory_lot_detail_report.md` |
 | SPC Check Sheets | "New W Plex" | 🎯 Candidate | Statistical process control — `Quality_v_Checksheet` (already extracted for `mfg_job_schedule_report`) is a plausible existing lead |
 | Monthly Environmental | Google Docs | 🔍 Candidate — Google Sheet | Cleaning test results — no obvious Plex lead |
 | Receiving Materials Report | Google Docs | 🔍 Candidate — Google Sheet, existing overlap | Overlaps with `Purchasing_v_Receipt` (tree-confirmed only, never live-verified — see `catalog/plex_purchasing_views_catalog.md`) |
@@ -41,7 +42,7 @@ that don't exist yet. That's a ready-made roadmap, not a discovery task.
 | Cycle Time Blending Encap | "New W Plex" | 🎯 Candidate | Directly overlaps with the Blending/Encap workcenter-timing work already started in `mfg_job_schedule_report` (`Job_Op.Start_Date`/`Complete_Date`) |
 | Certification Reports by Ingredient | "New W Plex" | 🎯 Candidate | R&D + Regulatory — no obvious Plex lead identified yet |
 | Label Design / Label QA / Pending Customer Approval / Completion Approved Label | Monday.com | ❌ Out of scope | Different platform entirely (4 rows, same board) |
-| Experation Status | Google Docs | 🔍 Candidate — Google Sheet, existing overlap | Same expiration-tracking overlap as above (<90 days variant) |
+| Experation Status | Google Docs | ✅ Live in PlexProd 2026-10-30 (`inventory_lot_detail_report`) | The <90 days variant: filter `days_to_best_by` between 0 and 90 |
 | Product Returns | Excel Logs | ❌ Out of scope | Local file/network share |
 | R&D | Google Docs | 🔍 Candidate — Google Sheet | Sample/test log — no obvious Plex lead yet |
 

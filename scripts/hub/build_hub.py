@@ -78,6 +78,40 @@ def doc_info(path):
     return {"path": rel(path), "status": status, "mark": mark, "markdown": text}
 
 
+def plain(md):
+    # the History tab escapes text, so drop markdown emphasis and code ticks
+    return re.sub(r"\*\*|`", "", md).strip()
+
+
+def changelog_recent(limit=40):
+    # "## 2026-10-29 (dev) - Title" -> {date, title, summary}; summary = the
+    # entry's first section, so the History tab never lags CHANGELOG.md
+    out = []
+    for m in re.finditer(r"^## (\d{4}-\d{2}-\d{2})(?: \(([^)]+)\))? - (.+?)\n(.*?)(?=^## |\Z)",
+                         read(ROOT / "CHANGELOG.md"), re.M | re.S):
+        day, tag, title, body = m.groups()
+        first = re.split(r"^### ", body.strip(), maxsplit=2, flags=re.M)
+        section = next((s for s in first if s.strip()), "")
+        lines = section.split("\n", 1)[1] if re.match(r"^[A-Z][a-z]+\n", section) else section
+        summary = " ".join(l.strip().lstrip("- ") for l in lines.splitlines() if l.strip())
+        if len(summary) > 700:
+            summary = summary[:700].rsplit(" ", 1)[0] + " …"
+        out.append({"date": day, "title": plain(title) + (f" ({tag})" if tag else ""), "summary": plain(summary)})
+        if len(out) == limit:
+            break
+    return out
+
+
+def open_items():
+    # the "| ID | Item | Owner | Next step |" rows of docs/OPEN_ITEMS.md
+    out = []
+    for line in read(ROOT / "docs" / "OPEN_ITEMS.md").splitlines():
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if len(cells) >= 4 and re.fullmatch(r"[A-Z]+\d+", cells[0]):
+            out.append({"id": cells[0], "title": plain(cells[1]), "owner": plain(cells[2]), "next": plain(cells[3])})
+    return out
+
+
 def load_columns(views):
     cols = defaultdict(list)
     with open(ROOT / "catalog" / "full_schema_catalog.csv", encoding="utf-8", newline="") as f:
@@ -186,10 +220,10 @@ def add_qbo_tab(live):
         from google.cloud import bigquery
         data = qbo_tab.gather(bigquery.Client(project=qbo_tab.BQ_PROJECT))
     except Exception as exc:
-        sys.exit(f"Cannot build the QuickBooks tab: {exc}\n"
-                 "It reads parasoldatalake with your own gcloud login (configuration `default`, "
-                 "`gcloud auth application-default login`), not claude-readonly. "
-                 "Fix that, or rerun with --no-qbo and do NOT publish index_live.html.")
+        # Since 11-12 the stored copy (tab_store) stands in; main() still refuses a page with no tab.
+        print(f"QuickBooks tab not rendered here ({str(exc).splitlines()[0][:150]}); "
+              "it reads parasoldatalake with Emilio's own gcloud login. Trying the stored copy.")
+        return live
     return qbo_tab.inject(live, qbo_tab.render_tab(data))
 
 
@@ -273,6 +307,8 @@ def main():
             other_inputs[o]["used_by"].append(r["name"])
 
     platform = json.loads(read(ROOT / "docs" / "hub" / "platform.json") or "{}")
+    platform["changelog_recent"] = changelog_recent() or platform.get("changelog_recent", [])
+    platform["open_items"] = open_items() or platform.get("open_items", [])
     scorecard = load_scorecard(reports, other_inputs)
 
     data = {
@@ -302,7 +338,36 @@ def main():
     OUT.write_text(html, encoding="utf-8", newline="\n")
     if snapshot:
         import audit_tab  # findings in docs/hub/audit.json (gitignored); no file, no tab
-        live = audit_tab.add(add_qbo_tab(page({**data, "snapshot": snapshot})))
+        import screens_tab  # screenshots + status in docs/hub/screens/ (gitignored); no folder, no tab
+        import customer_notes_tab  # plan + log in the primary folder's etl-manual/customer_note/; no plan, no tab
+        import reliability_tab  # 2026-11-10: screens check, source labels, watchdog, emails (static)
+        import label_api_tab  # 2026-11-11: Plex REST API for Label Design (docs/hub/label_api_survey.json)
+        import budget_tab  # 2026-11-12: monthly cost before/after the cuts (docs/COST_ANALYSIS.md)
+        import dr_tab  # 2026-11-12: disaster recovery (docs/DISASTER_RECOVERY.md)
+        import onboarding_tab  # 2026-11-12: new developer (docs/ONBOARDING.md)
+        import rules_tab  # 2026-11-13: business rules with live numbers (docs/hub/business_rules.json)
+        import pending_tab  # 2026-11-19: pending items with buttons and notes (artifact db)
+        import gcp_audit_tab  # 2026-11-19: infrastructure audits (docs/hub/folder_move_audit.json, gitignored)
+        import vox_scorecards_tab  # 2026-11-19: Jennilyn's VoxScorecardsLive (custom_views/VoxScorecardsLive)
+        import api_source_tab  # 2026-11-20: Plex's REST API as Label Design's third source (docs/PLEX_API_THIRD_SOURCE.md)
+        import picking_tab  # 2026-11-20: picking & staging app (docs/PICKING_STAGING_APP.md)
+        import qbo_tab
+        import tab_store  # 2026-11-12: machine-local tabs fall back to their last stored render
+        live = page({**data, "snapshot": snapshot})
+        if "--no-qbo" not in sys.argv:
+            live = tab_store.add_with_store(live, "qbo", add_qbo_tab, qbo_tab.inject)
+            if qbo_tab.START not in live:
+                sys.exit("No QuickBooks tab: not renderable here and none stored. Publishing this page would "
+                         "delete the tab (2026-10-22). Fix the login, or rerun with --no-qbo and do NOT publish.")
+        live = tab_store.add_with_store(live, "audit", audit_tab.add, audit_tab.inject)
+        live = tab_store.add_with_store(live, "screens", screens_tab.add, screens_tab.inject)
+        live = tab_store.add_with_store(live, "custnotes", customer_notes_tab.add, customer_notes_tab.inject)
+        live = tab_store.add_with_store(live, "gcpaudit", gcp_audit_tab.add, gcp_audit_tab.inject)
+        live = rules_tab.add(onboarding_tab.add(dr_tab.add(budget_tab.add(label_api_tab.add(reliability_tab.add(live))))))
+        live = vox_scorecards_tab.add(live)
+        live = api_source_tab.add(live)
+        live = pending_tab.add(live)  # items live in the artifact's db, not the page (2026-11-19)
+        live = picking_tab.add(live)
         OUT_LIVE.write_text(live, encoding="utf-8", newline="\n")
         print(f"{rel(OUT_LIVE)}: {len(live) // 1024} KB with the data snapshot of {snapshot.get('taken_at')} (publish this one)")
     missing = [r["name"] for r in reports.values() if not r["plex_sql"]]

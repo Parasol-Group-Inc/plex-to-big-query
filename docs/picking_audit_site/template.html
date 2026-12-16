@@ -1,0 +1,216 @@
+<title>Picking Tracker App Hub</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
+<!-- Built by docs/picking_audit_site/build.py from tabs/*.md and videos.json. Do not edit the built page by hand. -->
+<style>
+/* Layout: one column. Pills on top (meeting tabs left, knowledge base right), one tab shown at a time. */
+:root {
+  --bg: #f3f4f2; --surface: #ffffff; --fg: #1d2421; --muted: #5d6a64; --line: #d9dfdb;
+  --accent: #b86e00; --accent-soft: #fbeed8; --kb: #2f6f5e; --kb-soft: #e1efe9; --stage: #0f1412;
+  --font-display: "Space Grotesk", "Inter", system-ui, sans-serif;
+  --font-body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #121715; --surface: #1a201d; --fg: #e6ebe8; --muted: #9aa7a0; --line: #2c3531;
+  --accent: #f0a53a; --accent-soft: #3a2c15; --kb: #7cc7ae; --kb-soft: #183229; --stage: #070a09; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #121715; --surface: #1a201d; --fg: #e6ebe8; --muted: #9aa7a0; --line: #2c3531;
+  --accent: #f0a53a; --accent-soft: #3a2c15; --kb: #7cc7ae; --kb-soft: #183229; --stage: #070a09; color-scheme: dark }
+* { box-sizing: border-box }
+body { background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 15px; line-height: 1.55;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 22px 48px }
+.wrap { max-width: 1120px; margin: 0 auto; display: grid; gap: 16px }
+header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px }
+.brand { font-family: var(--font-display); font-weight: 600; font-size: 1.15rem }
+.env { font-size: .72rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--accent);
+  background: var(--accent-soft); padding: 2px 8px; border-radius: 4px }
+.asof { color: var(--muted); font-size: .88rem }
+nav { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; position: sticky; top: env(safe-area-inset-top, 0px);
+  background: var(--bg); padding-block: 8px; z-index: 5; border-bottom: 1px solid var(--line) }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg) }
+.navgroup { display: flex; flex-wrap: wrap; gap: 6px; align-items: center }
+.navgroup.kb { margin-left: auto }
+.navlabel { font-size: .7rem; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); margin-right: 2px }
+nav a { text-decoration: none; color: var(--fg); border: 1px solid var(--line); background: var(--surface);
+  padding: 6px 13px; border-radius: 999px; font-weight: 500; min-height: 36px; display: inline-flex; align-items: center }
+nav a[aria-current="true"] { border-color: var(--accent); background: var(--accent-soft) }
+.kb a[aria-current="true"] { border-color: var(--kb); background: var(--kb-soft) }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
+main section.tab { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 20px 22px; min-width: 0 }
+main section.tab[hidden] { display: none }
+h1 { font-family: var(--font-display); font-weight: 600; font-size: 1.55rem; margin: 0 0 8px; text-wrap: balance }
+h2 { font-family: var(--font-display); font-weight: 600; font-size: 1.1rem; margin: 26px 0 8px; text-wrap: balance }
+p, li { max-width: 78ch }
+a { color: var(--accent) }
+code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: .86em; background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px }
+.tablewrap { overflow-x: auto; margin: 8px 0 }
+table { border-collapse: collapse; width: 100%; font-size: .93rem; font-variant-numeric: tabular-nums }
+th, td { text-align: left; vertical-align: top; padding: 7px 10px; border-bottom: 1px solid var(--line) }
+th { font-weight: 600; color: var(--muted); font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; border-bottom-width: 2px }
+ul, ol { padding-left: 1.3em; display: grid; gap: 6px }
+li.task { list-style: none; margin-left: -1.3em; display: grid; grid-template-columns: 28px 1fr; gap: 4px; align-items: start }
+li.task input { width: 20px; height: 20px; margin-top: 2px; accent-color: var(--accent) }
+li.task.done > div { color: var(--muted) }
+.tasknote { color: var(--muted); font-size: .85rem; margin-top: 4px }
+/* player */
+.player { display: grid; gap: 12px; margin-top: 12px }
+.vpills { display: flex; flex-wrap: wrap; gap: 6px }
+.vpills button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft) }
+.stage { background: var(--stage); border-radius: 10px; overflow: hidden }
+.stage video { display: block; width: 100%; max-width: 100%; aspect-ratio: 16 / 9; background: var(--stage) }
+.stage:fullscreen { display: flex; align-items: center; justify-content: center; border-radius: 0 }
+.stage:fullscreen video { height: 100%; aspect-ratio: auto }
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px }
+.group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap }
+.label { font-size: .72rem; letter-spacing: .06em; text-transform: uppercase; color: var(--muted) }
+button { font: inherit; font-weight: 500; color: var(--fg); background: var(--bg); border: 1px solid var(--line);
+  border-radius: 8px; min-height: 40px; min-width: 40px; padding: 0 12px; cursor: pointer }
+button:hover { border-color: var(--accent) }
+.speeds button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--surface) }
+#play { min-width: 92px; font-weight: 600 }
+.time { font-variant-numeric: tabular-nums; color: var(--muted); margin-left: auto }
+.pgrid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 280px); gap: 16px }
+@media (max-width: 820px) { .pgrid { grid-template-columns: minmax(0, 1fr) } .navgroup.kb { margin-left: 0 } }
+.keys { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin: 0; font-size: .92rem }
+.keys dd { margin: 0; color: var(--muted) }
+kbd { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: .82rem; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 6px; background: var(--bg) }
+footer { color: var(--muted); font-size: .82rem }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important } }
+</style>
+
+<div class="wrap">
+  <header>
+    <span class="brand">Picking Tracker App Hub</span>
+    <span class="env">Plex TEST</span>
+    <span class="asof">As of {{ASOF}}</span>
+  </header>
+  <nav aria-label="Sections">
+    <div class="navgroup"><span class="navlabel">Meeting</span>{{NAV_MEETING}}</div>
+    <div class="navgroup kb"><span class="navlabel">Knowledge base</span>{{NAV_KB}}</div>
+  </nav>
+  <main>
+{{SECTIONS}}
+  </main>
+  <footer>Built from <code>docs/picking_audit_site/</code> in plex-to-big-query (commit {{COMMIT}}). Ticks are kept in your browser only.</footer>
+</div>
+
+<template id="player-tpl">
+  <div class="player">
+    <div class="vpills" role="group" aria-label="Recordings"></div>
+    <div class="stage"><video controls playsinline preload="metadata"></video></div>
+    <div class="bar" role="toolbar" aria-label="Player controls">
+      <div class="group">
+        <button id="play" type="button">Play</button>
+        <button data-seek="-5" type="button" title="Back 5 seconds">−5 s</button>
+        <button data-step="-1" type="button" title="One step back (,)">◀ step</button>
+        <button data-step="1" type="button" title="One step forward (.)">step ▶</button>
+        <button data-seek="5" type="button" title="Forward 5 seconds">+5 s</button>
+      </div>
+      <div class="group speeds"><span class="label">Speed</span></div>
+      <div class="group"><button class="full" type="button" title="Full screen (f)">Full screen</button></div>
+      <span class="time">0:00 / 0:00</span>
+    </div>
+    <div class="pgrid">
+      <div><h2 class="vtitle">What happens</h2><ol class="steps"></ol></div>
+      <div><h2>Keys</h2><dl class="keys">
+        <dt><kbd>Space</kbd></dt><dd>Play / pause</dd>
+        <dt><kbd>,</kbd> <kbd>.</kbd></dt><dd>One step back / forward</dd>
+        <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>5 seconds back / forward</dd>
+        <dt><kbd>[</kbd> <kbd>]</kbd></dt><dd>Slower / faster</dd>
+        <dt><kbd>f</kbd></dt><dd>Full screen</dd>
+      </dl></div>
+    </div>
+  </div>
+</template>
+
+<script>
+const VIDEOS = {{VIDEOS_JSON}};
+const TABS = [...document.querySelectorAll("section.tab")].map(s => s.id);
+const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+                set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };
+
+/* tasks: ticks per viewer */
+document.querySelectorAll("li.task input").forEach(cb => {
+  const k = "picking-audit-task:" + cb.dataset.key;
+  const saved = store.get(k); if (saved !== null) cb.checked = saved === "1";
+  const sync = () => cb.closest("li").classList.toggle("done", cb.checked);
+  sync(); cb.addEventListener("change", () => { store.set(k, cb.checked ? "1" : "0"); sync(); });
+});
+
+/* player */
+const SPEEDS = [0.25, 0.5, 0.75, 1, 1.5], STEP = 1 / 8;
+let v = null, stage = null, speed = parseFloat(store.get("picking-speed")) || 0.5, current = VIDEOS[0].id;
+if (!SPEEDS.includes(speed)) speed = 0.5;
+const fmt = t => { t = Math.max(0, t || 0); return Math.floor(t / 60) + ":" + String(Math.floor(t % 60)).padStart(2, "0"); };
+function mountPlayer() {
+  const slot = document.querySelector("[data-player]"); if (!slot) return;
+  slot.replaceWith(document.getElementById("player-tpl").content.cloneNode(true));
+  const root = document.querySelector(".player"); v = root.querySelector("video"); stage = root.querySelector(".stage");
+  VIDEOS.forEach((d, i) => { const b = document.createElement("button"); b.type = "button"; b.dataset.v = d.id;
+    b.textContent = (i + 1) + ". " + d.title; b.addEventListener("click", () => { location.hash = d.id; });
+    root.querySelector(".vpills").appendChild(b); });
+  SPEEDS.forEach(s => { const b = document.createElement("button"); b.type = "button"; b.dataset.s = s; b.textContent = s + "×";
+    b.addEventListener("click", () => setSpeed(s)); root.querySelector(".speeds").appendChild(b); });
+  root.querySelector("#play").addEventListener("click", toggle);
+  root.querySelectorAll("[data-seek]").forEach(b => b.addEventListener("click", () => seek(+b.dataset.seek)));
+  root.querySelectorAll("[data-step]").forEach(b => b.addEventListener("click", () => step(+b.dataset.step)));
+  root.querySelector(".full").addEventListener("click", full);
+  v.addEventListener("loadedmetadata", () => { v.playbackRate = speed; showTime(); });
+  v.addEventListener("timeupdate", showTime);
+  v.addEventListener("play", () => { root.querySelector("#play").textContent = "Pause"; v.playbackRate = speed; });
+  v.addEventListener("pause", () => { root.querySelector("#play").textContent = "Play"; });
+  v.addEventListener("ratechange", () => { if (SPEEDS.includes(v.playbackRate) && v.playbackRate !== speed) setSpeed(v.playbackRate); });
+}
+function showTime() { if (v) document.querySelector(".player .time").textContent = fmt(v.currentTime) + " / " + fmt(v.duration) + " · " + speed + "×"; }
+function setSpeed(s) {
+  speed = s; if (v) { v.playbackRate = s; v.defaultPlaybackRate = s; }
+  document.querySelectorAll(".speeds button").forEach(b => b.setAttribute("aria-pressed", String(+b.dataset.s === s)));
+  store.set("picking-speed", String(s)); showTime();
+}
+function pickVideo(id) {
+  const d = VIDEOS.find(x => x.id === id) || VIDEOS[0]; current = d.id; if (!v) return;
+  if (!v.src.endsWith(d.file)) { v.src = d.file; v.load(); }
+  document.querySelectorAll(".vpills button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.v === d.id)));
+  document.querySelector(".player .vtitle").textContent = "What happens · " + d.title;
+  const ol = document.querySelector(".player .steps"); ol.innerHTML = "";
+  d.steps.forEach(t => { const li = document.createElement("li"); li.textContent = t; ol.appendChild(li); });
+  setSpeed(speed);
+}
+const toggle = () => v && (v.paused ? v.play().catch(() => {}) : v.pause());
+const seek = d => { if (v) v.currentTime = Math.min(Math.max(0, v.currentTime + d), v.duration || 0); };
+const step = d => { if (v) { v.pause(); seek(d * STEP); } };
+function full() {
+  try {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else if (stage.requestFullscreen) stage.requestFullscreen().catch(() => v.webkitEnterFullscreen && v.webkitEnterFullscreen());
+    else if (v.webkitEnterFullscreen) v.webkitEnterFullscreen();
+  } catch (e) {}
+}
+
+/* routing: #<tab>, or #<video id> = the Videos tab on that recording */
+function route() {
+  const h = location.hash.slice(1);
+  const isVideo = VIDEOS.some(d => d.id === h);
+  const tab = isVideo ? "videos" : (TABS.includes(h) ? h : TABS[0]);
+  document.querySelectorAll("section.tab").forEach(s => { s.hidden = s.id !== tab; });
+  document.querySelectorAll("nav a").forEach(a => a.setAttribute("aria-current", String(a.getAttribute("href") === "#" + tab)));
+  if (tab === "videos") pickVideo(isVideo ? h : current); else if (v) v.pause();
+  if (h) window.scrollTo(0, 0);
+}
+document.addEventListener("keydown", e => {
+  if (!v || document.getElementById("videos").hidden) return;
+  if (e.target.closest("input, textarea") || e.metaKey || e.ctrlKey || e.altKey) return;
+  const i = SPEEDS.indexOf(speed), k = e.key;
+  if (k === " ") { e.preventDefault(); toggle(); }
+  else if (k === ",") step(-1); else if (k === ".") step(1);
+  else if (k === "ArrowLeft") { e.preventDefault(); seek(-5); }
+  else if (k === "ArrowRight") { e.preventDefault(); seek(5); }
+  else if (k === "[") setSpeed(SPEEDS[Math.max(0, i - 1)]);
+  else if (k === "]") setSpeed(SPEEDS[Math.min(SPEEDS.length - 1, i + 1)]);
+  else if (k === "f") full();
+});
+mountPlayer();
+window.addEventListener("hashchange", route);
+route();
+</script>

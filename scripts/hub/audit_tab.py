@@ -2,7 +2,7 @@
 """The "Audit" tab of the Plex Data Hub: findings from a review of what prod ran and produced.
 
 The findings live in docs/hub/audit.json (gitignored: it quotes live business figures and names).
-build_hub.py injects the tab into the live page only, after the QuickBooks tab, and skips it when
+build_hub.py injects the tab into the live page only, and skips it when
 the file is absent. Each finding's `outcome` says whether it was fixed, documented or needs a decision.
 """
 
@@ -97,7 +97,6 @@ def inject(page: str, tab: str) -> str:
             sys.exit(f"hub page changed shape: expected exactly one {needle!r}, found {page.count(needle)}")
     page = page.replace(anchor, tab + "\n" + anchor)
     page = page.replace(NAV, NAV + ', ["audit", "Audit", ""]')
-    # after the QuickBooks tab's own `#stats` line, so this one wins for the audit tab
     page = page.replace(STATS, '  if (k === "audit") $("#stats").hidden = true;\n' + STATS)
     return page
 

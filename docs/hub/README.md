@@ -73,20 +73,18 @@ Every tab is now built by this one command; nothing is pasted in by hand.
 |---|---|---|
 | Static tabs: Reliability, Label Design API, API third source (rendered from docs/PLEX_API_THIRD_SOURCE.md), Budget, Disaster recovery, New developer, Picking & staging | `scripts/hub/*_tab.py` | repo only |
 | Report and table cards, Schedules, Scorecard, Label Design | repo files plus the BigQuery snapshot | `snapshot_data.py` |
-| QuickBooks, Audit, Screen extraction, Customer notes | `qbo_tab`, `audit_tab`, `screens_tab`, `customer_notes_tab` | one machine only, see below |
+| Audit, Screen extraction, Customer notes | `audit_tab`, `screens_tab`, `customer_notes_tab` | one machine only, see below |
 | GCP audit (2026-11-19) | `gcp_audit_tab` | `docs/hub/folder_move_audit.json` (gitignored), else the stored render |
 | Pending (2026-11-19) | `pending_tab` | none: items live in the artifact's database, see below |
 
-Each of the last four inputs lives on one machine:
-- **QuickBooks:** Emilio's own gcloud login (Application Default Credentials) with read access to each client's QuickBooks project.
+Each of the last three inputs lives on one machine:
 - **Audit:** `docs/hub/audit.json`.
 - **Screen extraction:** the Windows laptop's `docs/hub/screens/`.
 - **Customer notes:** the primary folder's `etl-manual/customer_note/`.
 
 `scripts/hub/tab_store.py` covers them. Whenever a build can render one of these tabs it saves the
 render to `gs://voxdatalake-plex-screenshots/hub-tabs/` (private). A build without the inputs uses the
-last saved copy, so the tab is never dropped. A page with no QuickBooks tab, rendered or stored, is
-refused unless you pass `--no-qbo`, because publishing it would delete the tab (2026-10-22).
+last saved copy, so the tab is never dropped.
 
 The store is read and written with the gcloud CLI: your own login, or for Claude,
 `CLOUDSDK_AUTH_IMPERSONATE_SERVICE_ACCOUNT=claude-operator@...`. Seed it from a published page with
@@ -101,12 +99,11 @@ but the full build above is the normal path.
 
 Run it after any change to `reports/*.yaml`, `reports/sql/`, `reports/plex_sql/`
 or `docs/reports/`, commit the new `index.html`, and republish the artifact from
-`index_live.html` (it includes the QuickBooks tab; see the last section).
+`index_live.html`.
 Edit the page in `scripts/hub/template.html`, never `index.html`.
 
 | Input | What it gives the page |
 |---|---|
-| `scripts/hub/qbo_tab.py`, `docs/hub/qbo_atlas.html` | the QuickBooks tab, added to `index_live.html` only (BigQuery, each client's own project) |
 | `scripts/hub/rules_tab.py`, `docs/hub/business_rules.json` | the Business rules tab (2026-11-13): 93 rules with who decided, reports, SQL lines and a measure query that `snapshot_data.py` re-runs when the last results are over 7 days old; `--md` writes `docs/BUSINESS_RULES.md` |
 | `TAB_GROUPS` in `scripts/hub/template.html` | the grouped tab bar (2026-11-13): add a new tab's key to a group there, or it shows under "More" |
 | `reports/*.yaml`, `reports/test/*.yaml` | pipelines, extractions, `bq_view` lists, prod/test count check |
@@ -164,36 +161,10 @@ The comparison table, the run-path diagram and the test schedulers' "How it
 runs" column come from `platform.json` (`env_compare`, `probe.prod_vs_test`,
 `mermaid.env_paths`).
 
-## The QuickBooks tab (built in, since 2026-10-23)
+## No QuickBooks tab (since 2026-12-16) [other company]
 
-The hub also has a **QuickBooks** tab: fleet health (live from the 11 pipelines'
-audit tables), scorecards for Kaya Naturals, On Demand Fulfillment, Ship Central
-and SC Logistics (a Looker Studio build sheet per card), the project reference
-and the six-diagram QBO Pipeline Atlas. It lives in this repo:
-
-| File | What |
-|---|---|
-| `scripts/hub/qbo_tab.py` | renders the tab and injects it into the page; figures are queried from BigQuery in each client's own project (`kayadatalake`, `odfdatalake`, `shipcdatalake`, `sclogisticsdatalake`; Kaya's views from `marketing-dashboard-506920`), fleet health from `pcsdatalake`, `qsmdatalake` and the four above. To add a client, add it to `CLIENTS` and its pipelines to `FLEET` |
-| `docs/hub/qbo_atlas.html` | the atlas (a complete page, embedded in the tab as an iframe); source of truth is now this copy |
-
-`build_hub.py` adds the tab to `index_live.html` itself, so there is no second
-step. The committed `index.html` never has it (it holds client financials,
-like the data snapshot). Publish `index_live.html` and the tab stays.
-
-This replaced a separate script in `quickbooks-to-biquery`, after a publish on
-2026-10-22 silently deleted the tab. Two guards remain:
-
-- If the tab can't be built (no access to a client project), `build_hub.py`
-  exits with an error instead of writing a live page without it. `--no-qbo`
-  skips the tab with a loud warning; never publish that page.
-- Before replacing the live artifact, read it. If it has `qbo-tab-start` and
-  your page doesn't, stop.
-
-Building it needs **your own** gcloud login (`default` configuration and
-`gcloud auth application-default login`), not `claude-readonly`, which has no
-access to the client projects; and **Python 3.12 or newer** with `pyyaml` and
-`google-cloud-bigquery` (on a Mac the system `/usr/bin/python3` is 3.9 and
-fails with `SyntaxError: f-string: unmatched '['`; use `/opt/homebrew/bin/python3`
-in a venv). Check a page before publishing: `grep -c qbo-tab-start index_live.html`
-must print `1`. Edit the tab in `qbo_tab.py`; its health findings and reference
-tables are dated snapshots (`HEALTH_ASOF`) refreshed by hand.
+From 2026-10-23 to 2026-12-16 this hub carried a QuickBooks tab [other company]
+with finance figures for six other Parasol companies. This hub is Vox's and is shared with Vox, so the tab moved to the
+QuickBooks repo's own page [other company]: `quickbooks-to-biquery` `hub/build_page.py`, artifact "QuickBooks pipelines:
+fleet". Never add another company's figures to this hub; `.scope.json` now checks `docs/hub/` and
+`scripts/hub/` too. The super hub of every project is the project-tracker repo.

@@ -83,13 +83,24 @@ def plain(md):
     return re.sub(r"\*\*|`", "", md).strip()
 
 
+def other_company_rules():
+    # 2026-12-16: the History tab skips CHANGELOG entries that name another company's people or systems
+    # (.scope.json foreign_terms), e.g. the old QuickBooks tab. This hub is shared with Vox. [other company]
+    cfg = json.loads(read(ROOT / ".scope.json"))
+    return [re.compile(t.get("pattern") or r"\b" + re.escape(t["term"]) + r"\b", 0 if t.get("case_sensitive") else re.I)
+            for t in cfg.get("foreign_terms", [])]
+
+
 def changelog_recent(limit=40):
     # "## 2026-10-29 (dev) - Title" -> {date, title, summary}; summary = the
     # entry's first section, so the History tab never lags CHANGELOG.md
     out = []
+    foreign = other_company_rules()
     for m in re.finditer(r"^## (\d{4}-\d{2}-\d{2})(?: \(([^)]+)\))? - (.+?)\n(.*?)(?=^## |\Z)",
                          read(ROOT / "CHANGELOG.md"), re.M | re.S):
         day, tag, title, body = m.groups()
+        if any(rx.search(title + "\n" + body) for rx in foreign):
+            continue
         first = re.split(r"^### ", body.strip(), maxsplit=2, flags=re.M)
         section = next((s for s in first if s.strip()), "")
         lines = section.split("\n", 1)[1] if re.match(r"^[A-Z][a-z]+\n", section) else section
@@ -202,29 +213,6 @@ def load_scorecard(reports, other_inputs):
         "risks": manual.get("risks", []),
         "plex_glossary": manual.get("plex_glossary", []),
     }
-
-
-def add_qbo_tab(live):
-    """Put the QuickBooks tab into the page that gets published.
-
-    The tab is not part of the template: its figures come from BigQuery in parasoldatalake (Kaya and ODF
-    books), so it is injected only into the live page, never the committed index.html. Publishing a page
-    without it deletes the tab from the artifact, which happened on 2026-10-22, so a live page that cannot
-    get the tab is an error rather than a quiet omission. `--no-qbo` is the explicit way out.
-    """
-    if "--no-qbo" in sys.argv:
-        print("WARNING: --no-qbo: the live page has no QuickBooks tab. Publishing it deletes the tab from the artifact.")
-        return live
-    import qbo_tab
-    try:
-        from google.cloud import bigquery
-        data = qbo_tab.gather(bigquery.Client(project=qbo_tab.BQ_PROJECT))
-    except Exception as exc:
-        # Since 11-12 the stored copy (tab_store) stands in; main() still refuses a page with no tab.
-        print(f"QuickBooks tab not rendered here ({str(exc).splitlines()[0][:150]}); "
-              "it reads parasoldatalake with Emilio's own gcloud login. Trying the stored copy.")
-        return live
-    return qbo_tab.inject(live, qbo_tab.render_tab(data))
 
 
 def main():
@@ -351,14 +339,8 @@ def main():
         import vox_scorecards_tab  # 2026-11-19: Jennilyn's VoxScorecardsLive (custom_views/VoxScorecardsLive)
         import api_source_tab  # 2026-11-20: Plex's REST API as Label Design's third source (docs/PLEX_API_THIRD_SOURCE.md)
         import picking_tab  # 2026-11-20: picking & staging app (docs/PICKING_STAGING_APP.md)
-        import qbo_tab
         import tab_store  # 2026-11-12: machine-local tabs fall back to their last stored render
         live = page({**data, "snapshot": snapshot})
-        if "--no-qbo" not in sys.argv:
-            live = tab_store.add_with_store(live, "qbo", add_qbo_tab, qbo_tab.inject)
-            if qbo_tab.START not in live:
-                sys.exit("No QuickBooks tab: not renderable here and none stored. Publishing this page would "
-                         "delete the tab (2026-10-22). Fix the login, or rerun with --no-qbo and do NOT publish.")
         live = tab_store.add_with_store(live, "audit", audit_tab.add, audit_tab.inject)
         live = tab_store.add_with_store(live, "screens", screens_tab.add, screens_tab.inject)
         live = tab_store.add_with_store(live, "custnotes", customer_notes_tab.add, customer_notes_tab.inject)

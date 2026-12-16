@@ -489,21 +489,41 @@ def login_suspended(c):
     return None
 
 
-def current_run_start(history, current_hash):
+ABSENT_READS_BREAK = 2   # reads in a row without a record that end its run (12-16)
+
+
+def current_run_start(history, current_hash, reads=()):
     """Pure: when the CURRENT value of a record started showing, from its snapshots
-    [(fetch_started_at, row_hash)]. That is the first snapshot with current_hash after the
-    last snapshot with any other hash; None if current_hash was never snapshotted.
+    [(fetch_started_at, row_hash)] and the times of every read of that screen (`reads`).
+    That is the first snapshot with current_hash after the last snapshot with any other hash,
+    or after the record was missing from ABSENT_READS_BREAK reads in a row; None if
+    current_hash was never snapshotted.
 
     Why not just the first time current_hash was ever seen (the rule until 11-13): a value
     can come back. Release 132398307 showed status 3016 on 11-11, 3020 from later that day,
     and 3016 again on 11-13. Dating today's 3016 from 11-11 made ODBC's 11-11 update (3020)
     look "newer than the screen", a false 'diverged' (11-13 15:21, email sent) when ODBC was
-    only behind. A record missing from some runs (filtered out, screen hiccup) does not break
-    the run: only a different value does."""
-    last_other, start = None, None
-    for t, h in sorted(history, key=lambda x: x[0]):
+    only behind.
+
+    Why absence counts (12-16): a record can also leave the screen and come back. Release
+    132612795 (order 627) showed Pending Fulfillment on 12-14 12:22-13:22 MT, left the
+    screen when the order went to Deposit Review at ~15:00, and came back on 12-16 10:21
+    after the order returned to Pending Fulfillment at 09:53. Dated from 12-14, ODBC's 12-14
+    Deposit Review update looked newer than the screen: a false 'diverged' (12-16 10:20,
+    email sent) when ODBC was 30 min behind. A record missing from ONE read (screen hiccup)
+    still does not break the run."""
+    seen = {t: h for t, h in history}
+    start, absent = None, 0
+    for t in sorted(set(reads) | set(seen)):
+        h = seen.get(t)
+        if h is None:
+            absent += 1
+            if absent >= ABSENT_READS_BREAK:
+                start = None
+            continue
+        absent = 0
         if h != current_hash:
-            last_other, start = t, None
+            start = None
         elif start is None:
             start = t
     return start
@@ -511,27 +531,27 @@ def current_run_start(history, current_hash):
 
 def first_seen_map(c, screen, recs):
     """For each key, when its current value started showing (current_run_start), from the
-    last 3 days of snapshots. Same rule in SQL: the first snapshot with the current hash
-    after the last snapshot with another hash."""
-    pairs = [f"{k}|{row_hash(v['m'])}" for k, v in recs.items()]
-    if not pairs:
+    last 3 days of snapshots and of reads of this screen."""
+    if not recs:
         return {}
-    rows = c.query(f"""
-        WITH cur AS (
-          SELECT SPLIT(p, '|')[OFFSET(0)] AS k, SPLIT(p, '|')[OFFSET(1)] AS h FROM UNNEST(@p) AS p),
-        snaps AS (
-          SELECT s.record_key, s.row_hash, s.fetch_started_at, s.row_hash = cur.h AS is_current
-          FROM `{SNAP_TABLE}` s JOIN cur ON cur.k = s.record_key
-          WHERE s.screen = @s AND s.fetch_started_at > TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 3 DAY)),
-        last_other AS (
-          SELECT record_key, MAX(fetch_started_at) AS t FROM snaps WHERE NOT is_current GROUP BY record_key)
-        SELECT s.record_key, MIN(s.fetch_started_at) AS t
-        FROM snaps s LEFT JOIN last_other o USING (record_key)
-        WHERE s.is_current AND (o.t IS NULL OR s.fetch_started_at > o.t)
-        GROUP BY s.record_key""", job_config=bigquery.QueryJobConfig(query_parameters=[
+    cur = {str(k): row_hash(v["m"]) for k, v in recs.items()}
+    cfg = bigquery.QueryJobConfig(query_parameters=[
         bigquery.ScalarQueryParameter("s", "STRING", screen),
-        bigquery.ArrayQueryParameter("p", "STRING", pairs)])).result()
-    return {r.record_key: r.t for r in rows}
+        bigquery.ArrayQueryParameter("k", "STRING", list(cur))])
+    window = "fetch_started_at > TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 3 DAY)"
+    reads = [r.t for r in c.query(
+        f"SELECT DISTINCT fetch_started_at AS t FROM `{SNAP_TABLE}` WHERE screen = @s AND {window}",
+        job_config=cfg).result()]
+    out = {}
+    for r in c.query(f"""
+        SELECT record_key, ARRAY_AGG(STRUCT(fetch_started_at AS t, row_hash AS h)) AS hist
+        FROM `{SNAP_TABLE}`
+        WHERE screen = @s AND {window} AND record_key IN UNNEST(@k)
+        GROUP BY record_key""", job_config=cfg).result():
+        t = current_run_start([(x["t"], x["h"]) for x in r.hist], cur[r.record_key], reads)
+        if t is not None:
+            out[r.record_key] = t
+    return out
 
 
 def previous_extras(c, screen):

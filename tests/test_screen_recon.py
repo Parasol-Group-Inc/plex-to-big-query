@@ -415,6 +415,42 @@ def test_run_start_gap_without_other_value_does_not_break_the_run():
     assert r.current_run_start([(_t(-50), "A"), (_t(-2), "A")], "A") == _t(-50)
 
 
+def test_run_start_one_missing_read_does_not_break_the_run():
+    # a screen hiccup: absent from one read in the middle
+    reads = [_t(-3), _t(-2), _t(-1), _t(0)]
+    assert r.current_run_start([(_t(-3), "A"), (_t(-1), "A"), (_t(0), "A")], "A", reads) == _t(-3)
+
+
+def test_run_start_two_missing_reads_break_the_run():
+    # left the screen for two reads, then came back with the same value: dated from its return
+    reads = [_t(-4), _t(-3), _t(-2), _t(-1), _t(0)]
+    assert r.current_run_start([(_t(-4), "A"), (_t(-1), "A"), (_t(0), "A")], "A", reads) == _t(-1)
+
+
+def test_left_the_screen_and_came_back_is_lag_not_diverged():
+    """Replay of release 132612795, order 627 (12-16 10:20 MT, false email). On the screen as
+    Pending Fulfillment 12-14 12:22-13:22 MT; off it while the order sat in Deposit Review
+    (ODBC updated ~15:00); back on 12-16 10:21 after the order returned to Pending
+    Fulfillment at 09:53. ODBC, ~30 min behind, still had Deposit Review."""
+    now = dt.datetime(2026, 12, 16, 17, 21, tzinfo=UTC)
+    hourly = [dt.datetime(2026, 12, 14, 19, 22, tzinfo=UTC) + dt.timedelta(hours=h) for h in range(47)]
+    reads = hourly + [now]
+    hist = [(hourly[0], "PF"), (hourly[1], "PF"), (now, "PF")]
+    start = r.current_run_start(hist, "PF", reads)
+    assert start == now
+    assert r.current_run_start(hist, "PF") == hourly[0]   # without the reads: the old date
+    scr = {"132612795": {"num": 132612795, "event": None,
+                         "m": {"status_key": 3016, "quantity": 400.0, "order_status": "Pending Fulfillment"}}}
+    o = odbc({"num": 132612795, "event": None,
+              "m": {"status_key": 3016, "quantity": 400.0,
+                    "order_status": "Deposit Review (Initiate Payment Request)"}},
+             updated=dt.datetime(2026, 12, 14, 22, 0, tzinfo=UTC))
+    run = r.compare("releases", scr, {"132612795": o}, 132612795, None, {"132612795": start}, now)
+    assert run[2] != "diverged" and not run[4]
+    old = r.compare("releases", scr, {"132612795": o}, 132612795, None, {"132612795": hourly[0]}, now)
+    assert old[2] == "diverged"
+
+
 def test_run_start_never_seen_and_unsorted_input():
     assert r.current_run_start([], "A") is None
     assert r.current_run_start([(_t(-5), "B")], "A") is None

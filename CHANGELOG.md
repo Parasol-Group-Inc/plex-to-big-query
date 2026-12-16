@@ -14,6 +14,22 @@ infrastructure, or a deployed report gets a matching entry here, added in
 the same commit. Pure doc-typo fixes and this file's own housekeeping
 don't need an entry.
 
+## 2026-12-16 - Screens check: a line that left the screen and came back is not a disagreement
+
+### Fixed
+- **False "ACTION NEEDED: Plex ODBC is behind or disagrees with the screens: Label Design" (12-16 10:20 MT).**
+  Release 132612795 (order 627, JUIC3) showed Pending Fulfillment on the releases screen 12-14 12:22-13:22 MT,
+  left it when the order went to Deposit Review (~15:00), and came back at 10:21 today after the order
+  returned to Pending Fulfillment at 09:53 (Plex's API confirms). `current_run_start` ignored the 45 h
+  absence and dated the value from 12-14, so ODBC's 12-14 Deposit Review update looked newer than the
+  screen: "diverged". ODBC was only ~30 min behind its next refresh.
+- `scripts/screen_recon.py`: a record missing from 2 reads in a row (`ABSENT_READS_BREAK`) now ends its
+  run; one missing read (a screen hiccup) still does not. `first_seen_map` reads the snapshots and the
+  screen's read times and applies the one Python rule (the SQL copy of it is gone). Dates can only move
+  later, so the change removes false alarms and cannot add any.
+- Tests: `tests/test_screen_recon.py` (one-read gap, two-read gap, replay of today's run). On the real
+  snapshots the new rule dates the line 12-16 10:21 MT (old rule: 12-14 12:22).
+
 ## 2026-12-16 - Hub: no QuickBooks tab; the scope check now covers the hub
 
 ### Removed

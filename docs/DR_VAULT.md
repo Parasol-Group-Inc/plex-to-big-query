@@ -45,12 +45,12 @@ project (`dr-secret-mirror`). The vault copy is for when neither project can be 
   `gs://voxdatalake-build-assets/plex-odbc-driver/`, copied weekly to the DR bucket).
 - Where the vendor package came from and who can download it again (Plex support).
 
-### 4. Email, Monday, QuickBooks
+### 4. Email, Monday, QuickBooks [other company]
 - SendGrid API key **(SM: sendgrid-api-key)**, the SendGrid account owner (BizOps) and the verified
   sender `bizops@voxnutrition.com`.
 - Monday API token used by the Label Design push **(SM: monday-api-key; today Jennette's personal
   token)** and the Monday sync token **(SM: monday-sync-token)**; who can issue new ones (Jennette).
-- QuickBooks client id, secret and refresh token **(SM: qbo-*)** and the Intuit app owner.
+- QuickBooks client id, secret and refresh token **(SM: qbo-*)** and the Intuit app owner. [other company] Not Vox: to move out of this project (pending sheet, 2026-12-16).
 
 ### 5. Deploy settings
 - `terraform/terraform.tfvars` (attach it) **(SM: terraform-tfvars, kept current by ./scripts/deploy.sh)**.

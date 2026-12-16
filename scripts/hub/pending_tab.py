@@ -30,11 +30,9 @@ KEY, LABEL = "pending", "Pending"
 
 CAPABILITIES = {"db": {"rules": [{"path": "pending", "read": "view", "write": "interact"},
                                  {"path": "pending_notes", "read": "view", "write": "interact"}]},
-                "user": {"scopes": ["profile"]},
-                # 2026-12-14: the QuickBooks tab's Refresh monthly buttons call the viewer's
-                # BigQuery connector (scripts/hub/qbo_refresh.py MCP_CAPABILITY; keep in step).
-                "mcp": {"servers": [{"server": "Google Cloud BigQuery",
-                                     "tools": ["execute_sql", "execute_sql_readonly"]}]}}
+                "user": {"scopes": ["profile"]}}
+# 2026-12-16: no "mcp" any more. It served only the QuickBooks tab's refresh buttons, which moved to [other company]
+# the QuickBooks repo's own page (quickbooks-to-biquery hub/build_page.py). [other company]
 
 CSS = """
 <style>

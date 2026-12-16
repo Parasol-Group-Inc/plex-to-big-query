@@ -740,9 +740,10 @@ python scripts/hub/snapshot_data.py && python scripts/hub/build_hub.py
 Then publish `docs/hub/index_live.html`. Never patch the published HTML by hand. **A build costs ~0 in
 BigQuery since 12-02:** views are not queried (metadata only), figures refresh daily (Prod only) and
 rule measures weekly; it used to scan 50-62 GiB (`docs/hub/README.md`, "What a build costs"). Machine-local tabs
-(QuickBooks, Audit, Screen extraction, Customer notes) come from `scripts/hub/tab_store.py`
+(Audit, Screen extraction, Customer notes) come from `scripts/hub/tab_store.py`
 (`gs://voxdatalake-plex-screenshots/hub-tabs/`) when their inputs are not on this machine.
-`docs/hub/README.md`.
+`docs/hub/README.md`. **No other company's data on this hub** (since 12-16 the QuickBooks tab lives in
+quickbooks-to-biquery, and the scope check covers `docs/hub/` and `scripts/hub/`).
 
 ## Convention
 

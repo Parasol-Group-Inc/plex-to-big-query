@@ -6,7 +6,7 @@ enabled version and, when the DR project's copy differs (or is missing), adds a 
 there. It never writes to the source project, and never deletes anything in either.
 
 Covers the Plex credentials (gcp.odbc.vox: ODBC, screens login, REST API pair), SendGrid,
-Monday, QuickBooks and terraform-tfvars (the gitignored deploy settings, kept current by
+Monday, QuickBooks and terraform-tfvars (the gitignored deploy settings, kept current by [other company]
 ./scripts/deploy.sh). Values are never logged: the response lists secret NAMES and what happened.
 
 Restore one into a rebuilt project:

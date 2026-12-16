@@ -5,7 +5,6 @@ Most of the Plex Data Hub builds anywhere from the repo plus read-only BigQuery.
 
 | Tab | Its inputs | Where they are |
 |---|---|---|
-| QuickBooks (`qbo_tab`) | parasoldatalake BigQuery | Emilio's own gcloud login (ADC) |
 | Audit (`audit_tab`) | `docs/hub/audit.json` | gitignored, one laptop |
 | Screen extraction (`screens_tab`) | `docs/hub/screens/` screenshots | gitignored, the Windows laptop |
 | Customer notes (`customer_notes_tab`) | `etl-manual/customer_note/` plan, log, screenshots | gitignored, the primary folder |
@@ -18,7 +17,7 @@ saved copy. One command builds the whole page anywhere:
     python scripts/hub/snapshot_data.py && python scripts/hub/build_hub.py   # -> docs/hub/index_live.html
 
 The store is a private GCS folder in voxdatalake (`HUB_TAB_STORE`, default below: the screenshots bucket,
-kept 365 days and rewritten by every build that can render a tab; not the prod config bucket); nothing is committed, because these tabs hold business data (QuickBooks figures, customer
+kept 365 days and rewritten by every build that can render a tab; not the prod config bucket); nothing is committed, because these tabs hold business data (customer
 names, screenshots). Reads and writes use the gcloud CLI, so they follow the active login or
 `CLOUDSDK_AUTH_IMPERSONATE_SERVICE_ACCOUNT` (Claude: claude-operator; claude-readonly cannot read it).
 
@@ -37,7 +36,6 @@ from pathlib import Path
 STORE = os.environ.get("HUB_TAB_STORE", "gs://voxdatalake-plex-screenshots/hub-tabs").rstrip("/")
 # key -> (start marker, end marker); keep in step with each module's START/END
 TABS = {
-    "qbo": ("<!--qbo-tab-start-->", "<!--qbo-tab-end-->"),
     "audit": ("<!--audit-tab-start-->", "<!--audit-tab-end-->"),
     "screens": ("<!--screens-tab-start-->", "<!--screens-tab-end-->"),
     "custnotes": ("<!--custnotes-tab-start-->", "<!--custnotes-tab-end-->"),

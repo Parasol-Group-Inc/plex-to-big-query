@@ -5,8 +5,6 @@
   "allow_paths": [
     "CLAUDE.md",
     "CHANGELOG.md",
-    "docs/hub/*",
-    "scripts/hub/*",
     "meetings-reference/*",
     "mapping/*",
     "*.mp4",
@@ -16,9 +14,7 @@
     "*.pdf",
     "*.xlsx",
     "*.csv",
-    "custom_views/*",
-    "tests/*qbo*",
-    "tests/js/qbo*"
+    "custom_views/*"
   ],
   "foreign_terms": [
     {
@@ -71,6 +67,16 @@
     {
       "term": "SC Logistics",
       "belongs_to": "SC Logistics"
+    },
+    {
+      "term": "QuickBooks",
+      "belongs_to": "the QuickBooks pipelines (quickbooks-to-biquery): six other Parasol companies, never Vox"
+    },
+    {
+      "pattern": "\\bQBO\\b",
+      "label": "QBO",
+      "case_sensitive": true,
+      "belongs_to": "the QuickBooks pipelines (quickbooks-to-biquery)"
     }
   ],
   "note": "Kaya Naturals and other brands are Vox customers in Plex (Label Design, sales), so customer names are fine; the terms below are other companies' own staff, products and systems."

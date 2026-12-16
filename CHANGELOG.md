@@ -14,6 +14,20 @@ infrastructure, or a deployed report gets a matching entry here, added in
 the same commit. Pure doc-typo fixes and this file's own housekeeping
 don't need an entry.
 
+## 2026-12-16 - Hub: no QuickBooks tab; the scope check now covers the hub
+
+### Removed
+- **The QuickBooks tab is out of the Plex Data Hub** (Emilio, 12-16: "no quickbooks on plex to big query"). It showed
+  finance figures for six other Parasol companies on a hub shared with Vox [other company]. It now lives in
+  quickbooks-to-biquery (`hub/build_page.py`) as its own private artifact. Deleted here: `scripts/hub/qbo_tab.py`,
+  `qbo_refresh.py`, `docs/hub/qbo_atlas.html` and their tests; `build_hub.py` no longer adds or requires the tab
+  (`--no-qbo` is gone), and the hub's `mcp` capability, which only its refresh buttons used, is dropped.
+
+### Changed
+- `.scope.json` no longer exempts `docs/hub/*`, `scripts/hub/*` or the QuickBooks tests, and lists QuickBooks and QBO as
+  another project's terms. The History tab skips CHANGELOG entries that name another company (`.scope.json` terms).
+- The Disaster recovery vault notes that the QuickBooks secrets mirrored from this project are not Vox's (pending sheet).
+
 ## 2026-12-14 - Picking app: CR4 and CR5 on in production; Drop off button no longer wraps
 
 ### Changed

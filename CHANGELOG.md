@@ -3420,6 +3420,98 @@ This phase changes **no schedule**. Prod keeps its one nightly run until phase 2
   (10/20/30/1/40), not the label. Extraction swapped to `Part_v_Priority`
   (`raw_Part_v_Priority`) in both yamls; the view's LEFT JOIN and `pr.Description`
   updated to match. Key `1602` now surfaces as **Medium**.
+## 2026-10-07b (sandbox) - Sandbox rebuilt; seven live views found pricing off a dead table
+
+### Found — affects PRODUCTION, not just the sandbox
+
+- **The 2026-09-04 switch to the order-line price was only ever applied to
+  three of the ten sales views.** `sales_mtd_by_status_change`,
+  `sales_order_value_by_status` and `pipeline_plex_value` use
+  `COALESCE(lp.Price, bp.Price)` and price 80–90% of their rows. The other
+  seven — `sales_orders`, `_open`, `_aging`, `_over_10k`,
+  `_pending_accounting_approval`, `_pending_approval`, `_rush_open` — still
+  price solely off `base_price` (`Part_v_Customer_Part_Price`). Since that
+  table froze, **every `price_ea` and `price_total` in those seven views is
+  NULL in PlexTest**, and `sales_orders_over_10k_report` returns **0 rows**
+  purely because nothing can exceed $10k when every value is null.
+- Extending the existing CTE to all seven, measured against live PlexTest:
+  `sales_orders` 0 → **22/33** priced ($190,775), `_open` 0 → **21/31**
+  ($189,010), `_over_10k` 0 rows → **7 rows** ($163,122).
+  `_pending_accounting_approval` stays 0/5 — those five orders have no
+  `Sales_v_Price` row either, which is missing data rather than a bug.
+- **Not deployed.** The seven live in `scripts/scorecard_sandbox/proposed_sql/`
+  per the sandbox convention. Only the `_pending_accounting_approval` one is
+  exercised by the build (the other six are not scorecard tiles); all seven
+  were verified by querying PlexTest directly.
+
+### Changed
+
+- **The sandbox prices through the same path production does.**
+  `sales.py` seeded from `Part_v_Customer_Part_Price` and aborted once that
+  table went stale. It now takes customer parts unpriced and assigns each a
+  real `Sales_v_Price` value (21 distinct, $2.32–$59.00), chosen
+  deterministically from the key so rebuilds are stable. The generator
+  already wrote `raw_Sales_v_Price` rows, so nothing else changed. The frozen
+  table held only **2** distinct prices, so this is better data as well.
+
+### Fixed
+
+- **Two Labeling lines are renamed in Plex, not missing.**
+  `production.py` matched work centres by exact name and died on
+  `Labeling Line 3` / `Labeling Line 5`; Plex now calls them
+  `Labeling Line 3 (End of Bottling Line 3)` and `... (End of Bottling
+  Line 4)`. The lookup falls back to a `"<name> ("` prefix match, and only
+  when exactly one candidate matches, so a real rename still fails loudly.
+
+### Result
+
+- **`ScorecardSandbox` is rebuilt — 35 views, a full year under every tile.**
+  Revenue $45.2M over 11 months, WIP $4.5M, pipeline $966K. Tiles that are
+  empty in PlexTest now carry a year of data: `encap_daily_report` 1,434
+  rows, `part_cycle_count_report` 9 months, `labeling_daily_report` 1,081.
+  SC-00 is cleared; the Looker build can start.
+
+## 2026-10-07 (sandbox) - Sandbox snapshot re-pinned; rebuild blocked on a frozen price table
+
+### Fixed
+
+- **`scripts/scorecard_sandbox/build.py` could not be rebuilt at all.** The
+  pinned `SNAPSHOT` (`2026-09-23 12:00:00+00`) fell out of BigQuery's 7-day
+  time-travel window on 2026-09-30. Re-pinned to `2026-10-07 00:00:00+00`.
+- **The injector-row cleanup crashed the build on a type change.**
+  `LEGACY_INJECTOR_ROWS` matched two keys with a bare `LIKE '99%'`.
+  `Cell_Depletion_Key` is autodetected from row values and has since become
+  `INT64` (`Cell_Production_Key` is still `STRING`), so the DELETE failed with
+  *No matching signature for operator LIKE* and took the whole build down.
+  Both predicates now `CAST(... AS STRING)` first, so either type works.
+
+### Changed
+
+- **The snapshot is no longer pre-collapse, and cannot be again.** The old
+  instant was chosen to sit before the 2026-09-24 tenant cut-back; no
+  pre-collapse instant is reachable any more. This is an improvement, not a
+  loss: after the 2026-10-05 refresh a current instant scores better than the
+  old one on every relation that matters — 6,179/6,179 customer parts to parts
+  and to customers, 3,479/3,479 customers to reps, 50,094 flat-BOM rows.
+
+### Found
+
+- **`raw_Part_v_Customer_Part_Price` is frozen, and it blocks the rebuild.**
+  It joins **0 of 2,119** rows to `raw_Part_v_Customer_Part`. Last written
+  2026-10-02 while its parent was refreshed 2026-10-06 21:06 — the
+  keep-yesterday-on-zero-rows guard (SC-B9) holding keys from the pre-collapse
+  generation. The tile views survive this (all ten reach it through a
+  `LEFT JOIN`, and real pricing moved to `Sales_v_Price` on 2026-09-04), but
+  the sandbox's sales generator seeds from it and aborts: *no priced customer
+  parts that join to a real part*. `Sales_v_Price` cannot substitute — it
+  resolves to 1 distinct customer part. No current table carries a price.
+  **Settled the same day: Plex itself returns nothing.** The Cloud Run logs
+  for both 2026-10-06 runs show `Fetched 0 rows from Plex
+  [Part_v_Customer_Part_Price]` against an unfiltered `SELECT *`, so the ETL
+  is healthy and the guard is correct — the test tenant has no price records.
+  `Part_v_Part_Product_Group` and `Sales_v_Release_Allocation` are empty the
+  same way. Re-running the pipeline cannot help. Open as S14 / SC-B15: check
+  the Plex test tenant before falling back to a sandbox-only price pairing.
 
 ## 2026-10-06 (sandbox) - Scorecard ticket set, and two fixes confirmed on real data
 

@@ -636,9 +636,12 @@ off, so it never reaches Plex. Two pieces, OPEN_ITEMS D50:
 - **`workcenter_oee_daily_report`** (work_orders): OEE from Plex alone, built from status log hours with each
   status's Plex flags (`Part_v_Workcenter_Status`), production records and `Standard_Production_Rate`, which is
   **per hour**. It is only as good as the operators' status entries. Rule PROD-11.
-- **`deploy/ao_ingest/`**: an endpoint A&O can POST to, into `PlexOps.ao_machine_events`. **Built and tested,
-  not deployed** until Conperio confirms. Ask first whether A&O can write statuses into Plex instead.
-  `docs/AO_INGEST.md`.
+- **`deploy/ao_ingest/` (v2, 12-16)**: the endpoint A&O POSTs to. Per Gerard Lucas (Conperio), A&O sends a work
+  center's CURRENT state on a status or job change and on a timer (no start/end of past statuses), so messages go to
+  `PlexOps.ao_messages` / `ao_metrics` and the view `ao_status_periods` rebuilds periods. **Every choice Conperio may
+  change (auth, field names, status words, time zone, batch rules...) is a versioned setting on `/admin`, not code**:
+  change it there, not in `settings.DEFAULTS`, once deployed. Built and tested, **not deployed** until approved for
+  the demo. `docs/AO_INGEST.md`.
 
 ## Job naming
 

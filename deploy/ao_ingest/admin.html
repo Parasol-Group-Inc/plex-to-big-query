@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A&amp;O ingest: settings</title>
+<style>
+  :root { --bg:#f7f7f5; --card:#fff; --ink:#1d1d1b; --mute:#6b6b66; --line:#e3e2dd; --accent:#2f5d8a;
+          --ok:#2e7d4f; --warn:#a15c00; --bad:#b3261e; --chip:#eef2f6; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#161615; --card:#1f1f1d; --ink:#ecebe6; --mute:#a3a29b; --line:#34332f; --accent:#7fb0e0;
+            --ok:#6cc391; --warn:#e3a14a; --bad:#f08a80; --chip:#26303a; } }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; background:var(--bg); color:var(--ink); }
+  header { padding:18px 28px 0; }
+  h1 { font-size:20px; margin:0 0 4px; }
+  .sub { color:var(--mute); margin:0 0 14px; }
+  .bar { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-bottom:12px; }
+  .chip { background:var(--chip); border-radius:999px; padding:3px 10px; font-size:12.5px; }
+  .chip b { font-weight:600; }
+  nav { display:flex; gap:2px; border-bottom:1px solid var(--line); padding:0 28px; }
+  nav button { border:0; background:none; padding:10px 14px; font:inherit; color:var(--mute); cursor:pointer;
+               border-bottom:2px solid transparent; }
+  nav button.on { color:var(--ink); border-bottom-color:var(--accent); font-weight:600; }
+  main { padding:20px 28px 60px; max-width:1180px; }
+  section.tab { display:none; } section.tab.on { display:block; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px 18px; margin-bottom:14px; }
+  .card h2 { font-size:15px; margin:0 0 4px; }
+  .card p.why { color:var(--mute); margin:0 0 12px; font-size:13px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(250px,1fr)); gap:12px 18px; }
+  label { display:block; font-size:12.5px; color:var(--mute); margin-bottom:3px; }
+  input[type=text], input[type=number], input[type=password], select, textarea {
+    width:100%; padding:7px 9px; border:1px solid var(--line); border-radius:7px; background:var(--bg);
+    color:var(--ink); font:inherit; }
+  textarea { font:12.5px/1.45 ui-monospace,Menlo,monospace; min-height:300px; }
+  .changed { outline:2px solid var(--warn); outline-offset:1px; }
+  .check { display:flex; gap:8px; align-items:center; color:var(--ink); font-size:14px; }
+  button.btn { border:1px solid var(--line); background:var(--card); color:var(--ink); padding:7px 14px;
+               border-radius:7px; font:inherit; cursor:pointer; }
+  button.btn.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+  button.btn:disabled { opacity:.5; cursor:default; }
+  table { border-collapse:collapse; width:100%; font-size:13px; }
+  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--mute); font-weight:600; font-size:12px; }
+  td input { padding:4px 6px; }
+  code, pre { font:12.5px ui-monospace,Menlo,monospace; }
+  pre { background:var(--bg); border:1px solid var(--line); border-radius:7px; padding:10px 12px; overflow:auto; white-space:pre-wrap; }
+  .ok { color:var(--ok); } .warn { color:var(--warn); } .bad { color:var(--bad); }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .savebar { position:sticky; bottom:0; background:var(--card); border:1px solid var(--line); border-radius:10px;
+             padding:12px 16px; display:flex; gap:10px; align-items:center; flex-wrap:wrap; box-shadow:0 -4px 14px rgba(0,0,0,.06); }
+  .savebar input { max-width:170px; }
+  .two { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+  @media (max-width:900px) { .two { grid-template-columns:1fr; } }
+  #login { max-width:420px; margin:60px auto; }
+  .small { font-size:12px; color:var(--mute); }
+</style>
+</head>
+<body>
+<div id="login" class="card">
+  <h2>A&amp;O ingest settings</h2>
+  <p class="why">Enter the admin key. It stays in this browser tab only.</p>
+  <input type="password" id="adminKey" placeholder="Admin key" autocomplete="off">
+  <div class="row" style="margin-top:10px"><button class="btn primary" id="loginBtn">Open</button><span id="loginMsg" class="bad"></span></div>
+</div>
+
+<div id="app" hidden>
+<header>
+  <h1>A&amp;O ingest: settings</h1>
+  <p class="sub">How Conperio's A&amp;O server sends machine status, counts and OEE to Vox's BigQuery. Change anything here after the demo: each save is a new version, and nothing needs a redeploy.</p>
+  <div class="bar" id="chips"></div>
+</header>
+<nav id="tabs">
+  <button data-t="settings" class="on">Settings</button>
+  <button data-t="try">Try a message</button>
+  <button data-t="spec">Spec for Conperio</button>
+  <button data-t="live">What arrived</button>
+  <button data-t="history">Versions</button>
+</nav>
+<main>
+
+<section class="tab on" id="t-settings">
+  <div class="card">
+    <h2>Receiving</h2>
+    <p class="why">Turn off to answer every call with 503 "retry later" (A&amp;O keeps its messages). Late after: a work center silent longer than this shows as late under "What arrived".</p>
+    <div class="grid">
+      <div><label class="check"><input type="checkbox" data-k="accepting"> Accepting messages</label></div>
+      <div><label>Late after (minutes)</label><input type="number" min="1" max="1440" data-k="expected_every_minutes"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>How A&amp;O logs in</h2>
+    <p class="why">Gerard asked for the exact auth method. Default: an API key in a header. The keys themselves live in Secret Manager, not here.</p>
+    <div class="grid">
+      <div><label>Method</label><select data-k="auth.mode">
+        <option value="api_key_header">API key in a header</option>
+        <option value="bearer">Authorization: Bearer &lt;key&gt;</option>
+        <option value="basic">Basic auth (key as password)</option>
+        <option value="query_param">Key in the URL (?key=)</option></select></div>
+      <div data-show="auth.mode=api_key_header"><label>Header name</label><input type="text" data-k="auth.header_name"></div>
+      <div data-show="auth.mode=basic"><label>Basic auth user</label><input type="text" data-k="auth.basic_user"></div>
+      <div data-show="auth.mode=query_param"><label>URL parameter</label><input type="text" data-k="auth.query_param"></div>
+      <div><label>Allowed addresses (one per line, CIDR; empty = any)</label><textarea data-k="ip_allowlist" data-list style="min-height:60px"></textarea></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Body</h2>
+    <p class="why">Auto takes one message, a list, or {"messages": [...]}. All or nothing: one bad message refuses the whole call so A&amp;O resends it fixed; turn on partial to keep the good ones.</p>
+    <div class="grid">
+      <div><label>Shape</label><select data-k="body.envelope">
+        <option value="auto">Auto (one, a list, or a batch)</option>
+        <option value="batch">Batch only</option><option value="single">One message per call</option></select></div>
+      <div><label>Batch field name</label><input type="text" data-k="body.batch_field"></div>
+      <div><label>Most messages per call</label><input type="number" min="1" max="5000" data-k="body.max_messages"></div>
+      <div><label class="check"><input type="checkbox" data-k="body.partial_accept"> Keep the good messages when some are bad</label></div>
+      <div><label class="check"><input type="checkbox" data-k="message_id.required"> A&amp;O must send a message id</label>
+        <div class="small">Off: we derive one from the content, so a resend still counts once.</div></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Times</h2>
+    <p class="why">Each message needs the time it was read at the machine; status periods are built from these times.</p>
+    <div class="grid">
+      <div><label class="check"><input type="checkbox" data-k="time.require_offset"> Require a UTC offset (-07:00 or Z)</label></div>
+      <div><label>Time zone for times without an offset</label><input type="text" data-k="time.naive_timezone"></div>
+      <div><label class="check"><input type="checkbox" data-k="time.accept_epoch"> Also accept Unix seconds / ms</label></div>
+      <div><label>No time in the message</label><select data-k="time.missing_event_time">
+        <option value="reject">Refuse the message</option><option value="use_received">Use the time we received it</option></select></div>
+      <div><label>Allow future times up to (minutes)</label><input type="number" min="0" max="1440" data-k="time.max_future_minutes"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Counts and OEE</h2>
+    <p class="why">Gerard: counts and OEE per day, shift and hour; counts per setup (the loaded job).</p>
+    <div class="grid">
+      <div><label>Periods accepted</label><div id="scopes" class="row"></div></div>
+      <div><label>OEE numbers come as</label><select data-k="metrics.percent_scale">
+        <option value="auto">Auto (above 2 means percent)</option><option value="fraction">Fractions (0.85)</option>
+        <option value="percent">Percents (85)</option></select></div>
+    </div>
+  </div>
+
+  <div class="two">
+    <div class="card">
+      <h2>Status words</h2>
+      <p class="why">A&amp;O's word (case ignored) and what it means for OEE.</p>
+      <table id="statusMap"><thead><tr><th>A&amp;O says</th><th>Means</th><th></th></tr></thead><tbody></tbody></table>
+      <div class="row" style="margin-top:8px"><button class="btn" data-add="statusMap">Add a word</button>
+        <label class="check" style="margin-left:auto">A word not listed:
+          <select data-k="statuses.unknown" style="width:auto"><option value="keep">keep as unknown</option><option value="reject">refuse</option></select></label></div>
+    </div>
+    <div class="card">
+      <h2>Work center names</h2>
+      <p class="why">A&amp;O's machine name and the Plex work center name. Empty: names are kept as sent.</p>
+      <table id="wcMap"><thead><tr><th>A&amp;O name</th><th>Plex work center</th><th></th></tr></thead><tbody></tbody></table>
+      <div class="row" style="margin-top:8px"><button class="btn" data-add="wcMap">Add a machine</button>
+        <label class="check" style="margin-left:auto">A name not listed:
+          <select data-k="workcenters.unknown" style="width:auto"><option value="keep">keep</option><option value="reject">refuse</option></select></label></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Field names</h2>
+    <p class="why">If A&amp;O's names differ from ours (say "machine" for workcenter), type theirs. Every message is also stored exactly as sent, so nothing is lost if a name changes later.</p>
+    <div class="two"><table id="fnMessage"><thead><tr><th>Our field (message)</th><th>A&amp;O sends it as</th></tr></thead><tbody></tbody></table>
+      <table id="fnMetric"><thead><tr><th>Our field (counts / OEE item)</th><th>A&amp;O sends it as</th></tr></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="savebar">
+    <span id="dirty" class="small">No changes</span>
+    <input type="text" id="saveBy" placeholder="Your name">
+    <input type="text" id="saveNote" placeholder="Why (e.g. Gerard asked for Bearer)" style="max-width:280px">
+    <button class="btn" id="resetBtn">Back to saved</button>
+    <button class="btn" id="defaultsBtn">Defaults</button>
+    <button class="btn primary" id="saveBtn" disabled>Save as new version</button>
+    <span id="saveMsg"></span>
+  </div>
+</section>
+
+<section class="tab" id="t-try">
+  <div class="card">
+    <h2>Try a message</h2>
+    <p class="why">Paste what A&amp;O would send and see exactly what we would store. Nothing is saved. Uses the settings in the form, saved or not, so you can try a change before saving it.</p>
+    <div class="row" style="margin-bottom:8px">
+      <button class="btn" data-sample="change">Status change</button>
+      <button class="btn" data-sample="periodic">Periodic with counts and OEE</button>
+      <button class="btn" data-sample="batch">Batch of 3</button>
+      <button class="btn" data-sample="bad">With mistakes</button>
+      <button class="btn primary" id="tryBtn" style="margin-left:auto">Run</button>
+    </div>
+    <div class="two"><textarea id="tryBody"></textarea><div id="tryOut"><p class="small">The result shows here.</p></div></div>
+  </div>
+</section>
+
+<section class="tab" id="t-spec">
+  <div class="card"><h2>Spec for Conperio</h2>
+    <p class="why">Written from the settings in the form. Copy it into the reply to Gerard once the settings are agreed. The key is sent separately, by a private channel.</p>
+    <div class="row" style="margin-bottom:8px"><button class="btn" id="copySpec">Copy</button><span id="copyMsg" class="small"></span></div>
+    <div id="spec"></div></div>
+</section>
+
+<section class="tab" id="t-live">
+  <div class="card"><h2>Work centers</h2><p class="why" id="liveSrc"></p><div id="liveWc"></div></div>
+  <div class="card"><h2>Calls</h2><p class="why">Every call, refused ones included, newest first.</p><div id="liveCalls"></div></div>
+  <div class="card"><h2>Messages stored</h2><div id="liveMsgs"></div></div>
+</section>
+
+<section class="tab" id="t-history">
+  <div class="card"><h2>Versions</h2><p class="why">Every save. Load an older one into the form, then save it to roll back.</p><div id="hist"></div></div>
+</section>
+</main>
+</div>
+
+<script>
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const clone = o => JSON.parse(JSON.stringify(o));
+const TIME_COLS = new Set(["received_at", "event_time", "period_start", "period_end", "last_received", "saved_at"]);
+const MT = new Intl.DateTimeFormat("en-US", {timeZone: "America/Denver", month: "short", day: "numeric",
+  hour: "numeric", minute: "2-digit", second: "2-digit", timeZoneName: "short"});
+const mt = v => { if (!v) return ""; const d = new Date(v); return isNaN(d) ? v : MT.format(d); };
+let KEY = sessionStorage.getItem("aoAdminKey") || "";
+let STATE = null, SAVED = null, DRAFT = null;
+
+async function api(path, opts = {}) {
+  const r = await fetch(path, {...opts, headers: {"Content-Type": "application/json", "X-Admin-Key": KEY, ...(opts.headers || {})}});
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401) { sessionStorage.removeItem("aoAdminKey"); throw new Error(j.error || "wrong key"); }
+  return {status: r.status, body: j};
+}
+const get = (o, k) => k.split(".").reduce((a, p) => a?.[p], o);
+const set = (o, k, v) => { const ps = k.split("."); const last = ps.pop(); ps.reduce((a, p) => a[p], o)[last] = v; };
+
+$("#loginBtn").onclick = async () => { KEY = $("#adminKey").value.trim(); await start(); };
+$("#adminKey").onkeydown = e => { if (e.key === "Enter") $("#loginBtn").click(); };
+
+async function start() {
+  try {
+    const {body} = await api("/admin/api/state");
+    sessionStorage.setItem("aoAdminKey", KEY);
+    STATE = body; SAVED = clone(body.settings); DRAFT = clone(body.settings);
+    $("#login").hidden = true; $("#app").hidden = false;
+    chips(); fill(); renderHistory(); loadSample("change"); refreshLive();
+  } catch (e) { $("#loginMsg").textContent = e.message; }
+}
+
+function chips() {
+  const s = STATE;
+  $("#chips").innerHTML = [
+    `Endpoint <b>${esc(s.endpoint)}</b>`,
+    `Settings <b>v${s.version}</b>${s.version === 0 ? " (defaults, never saved)" : ""}`,
+    `Ingest key <b class="${s.keys_configured ? "ok" : "bad"}">${s.keys_configured ? "set" : "missing"}</b>`,
+    `Storage <b>${esc(s.store)}</b>`,
+  ].map(x => `<span class="chip">${x}</span>`).join("");
+}
+
+// ---- the form <-> DRAFT
+function fill() {
+  $$("[data-k]").forEach(el => {
+    const v = get(DRAFT, el.dataset.k);
+    if (el.type === "checkbox") el.checked = !!v;
+    else if (el.hasAttribute("data-list")) el.value = (v || []).join("\n");
+    else el.value = v ?? "";
+  });
+  $("#scopes").innerHTML = STATE.scopes.map(sc =>
+    `<label class="check"><input type="checkbox" data-scope="${sc}" ${DRAFT.metrics.scopes.includes(sc) ? "checked" : ""}> ${sc}</label>`).join("");
+  mapTable("statusMap", DRAFT.statuses.map, true);
+  mapTable("wcMap", DRAFT.workcenters.map, false);
+  fnTable("fnMessage", "message", STATE.message_fields);
+  fnTable("fnMetric", "metric", STATE.metric_fields);
+  shows(); markDirty();
+}
+function mapTable(id, map, isStatus) {
+  const opts = v => STATE.statuses.map(s => `<option ${s === v ? "selected" : ""}>${s}</option>`).join("");
+  $(`#${id} tbody`).innerHTML = Object.entries(map).map(([k, v]) =>
+    `<tr><td><input type="text" value="${esc(k)}" data-mk></td><td>${isStatus ? `<select data-mv>${opts(v)}</select>` :
+      `<input type="text" value="${esc(v)}" data-mv>`}</td><td><button class="btn" data-del>×</button></td></tr>`).join("");
+}
+function fnTable(id, group, fields) {
+  $(`#${id} tbody`).innerHTML = fields.map(f =>
+    `<tr><td><code>${f}</code></td><td><input type="text" data-fn="${group}.${f}" value="${esc(DRAFT.field_names[group][f] ?? f)}"></td></tr>`).join("");
+}
+function readMap(id) {
+  const m = {};
+  $$(`#${id} tbody tr`).forEach(tr => { const k = $("[data-mk]", tr).value.trim(); if (k) m[k] = $("[data-mv]", tr).value.trim(); });
+  return m;
+}
+function readForm() {
+  const d = clone(DRAFT);
+  $$("[data-k]").forEach(el => {
+    let v = el.type === "checkbox" ? el.checked : el.value;
+    if (el.type === "number") v = parseInt(v, 10);
+    if (el.hasAttribute("data-list")) v = el.value.split(/\s*\n\s*/).map(x => x.trim()).filter(Boolean);
+    set(d, el.dataset.k, v);
+  });
+  d.metrics.scopes = $$("[data-scope]").filter(x => x.checked).map(x => x.dataset.scope);
+  d.statuses.map = readMap("statusMap");
+  d.workcenters.map = readMap("wcMap");
+  $$("[data-fn]").forEach(el => { const [g, f] = el.dataset.fn.split("."); d.field_names[g][f] = el.value.trim() || f; });
+  return d;
+}
+function shows() {
+  $$("[data-show]").forEach(el => { const [k, v] = el.dataset.show.split("="); el.style.display = get(DRAFT, k) === v ? "" : "none"; });
+}
+function markDirty() {
+  let n = 0;
+  $$("[data-k]").forEach(el => {
+    const diff = JSON.stringify(get(DRAFT, el.dataset.k)) !== JSON.stringify(get(SAVED, el.dataset.k));
+    el.classList.toggle("changed", diff); n += diff;
+  });
+  ["statuses.map", "workcenters.map", "field_names", "metrics.scopes"].forEach(k => {
+    n += JSON.stringify(get(DRAFT, k)) !== JSON.stringify(get(SAVED, k)); });
+  $("#dirty").textContent = n ? `${n} change${n > 1 ? "s" : ""} not saved` : "No changes";
+  $("#dirty").className = n ? "warn" : "small";
+  $("#saveBtn").disabled = !n;
+  renderSpec();
+}
+$("#t-settings").addEventListener("input", () => { DRAFT = readForm(); shows(); markDirty(); });
+$("#t-settings").addEventListener("change", () => { DRAFT = readForm(); shows(); markDirty(); });
+$("#t-settings").addEventListener("click", e => {
+  if (e.target.matches("[data-del]")) { e.target.closest("tr").remove(); DRAFT = readForm(); markDirty(); }
+  if (e.target.matches("[data-add]")) {
+    const id = e.target.dataset.add;
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td><input type="text" data-mk></td><td>${id === "statusMap" ?
+      `<select data-mv>${STATE.statuses.map(s => `<option>${s}</option>`).join("")}</select>` : `<input type="text" data-mv>`}</td>
+      <td><button class="btn" data-del>×</button></td>`;
+    $(`#${id} tbody`).appendChild(tr); $("[data-mk]", tr).focus();
+  }
+});
+$("#resetBtn").onclick = () => { DRAFT = clone(SAVED); fill(); };
+$("#defaultsBtn").onclick = () => { DRAFT = clone(STATE.defaults); fill(); };
+$("#saveBtn").onclick = async () => {
+  $("#saveMsg").textContent = "Saving…"; $("#saveMsg").className = "small";
+  const {status, body} = await api("/admin/api/settings", {method: "PUT",
+    body: JSON.stringify({settings: readForm(), saved_by: $("#saveBy").value, note: $("#saveNote").value})});
+  if (status !== 200) { $("#saveMsg").innerHTML = `<span class="bad">${esc(body.error)}: ${esc((body.problems || []).join("; "))}</span>`; return; }
+  $("#saveMsg").innerHTML = `<span class="ok">Saved as v${body.version}. Live within 30 seconds.</span>`;
+  $("#saveNote").value = "";
+  const st = await api("/admin/api/state"); STATE = st.body; SAVED = clone(STATE.settings); DRAFT = clone(SAVED);
+  chips(); fill(); renderHistory();
+};
+
+// ---- tabs
+$("#tabs").onclick = e => {
+  const t = e.target.dataset.t; if (!t) return;
+  $$("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.t === t));
+  $$("section.tab").forEach(s => s.classList.toggle("on", s.id === `t-${t}`));
+  if (t === "live") refreshLive();
+};
+
+// ---- try
+function now(minAgo = 0) {
+  const d = new Date(Date.now() - minAgo * 60000);
+  const off = -d.getTimezoneOffset(), sign = off >= 0 ? "+" : "-", p = n => String(Math.floor(Math.abs(n))).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}${sign}${p(off / 60)}:${p(off % 60)}`;
+}
+function hourStart() { const t = now(); return t.slice(0, 14) + "00:00" + t.slice(19); }
+function dayStart() { const t = now(); return t.slice(0, 11) + "00:00:00" + t.slice(19); }
+function sample(kind) {
+  const f = DRAFT.field_names.message, g = DRAFT.field_names.metric;
+  const msg = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [f[k] || k, v]));
+  const met = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [g[k] || k, v]));
+  const change = msg({message_id: "PW1-" + Date.now(), event_time: now(), trigger: "status_change",
+    workcenter: "Preweigh 1", status: "Down", reason: "Scale not responding", job_no: "2121", part_no: "90123-00VOX-0"});
+  const periodic = msg({message_id: "BL2-" + Date.now(), event_time: now(), trigger: "periodic",
+    workcenter: "Bottling Line 2", status: "Running", job_no: "2140", part_no: "90455-00VOX-0",
+    counts: [met({scope: "hour", period_start: hourStart(), good_qty: 860, scrap_qty: 4}),
+             met({scope: "shift", shift: "1", period_start: dayStart().replace("00:00:00", "06:00:00"), good_qty: 5210, scrap_qty: 31}),
+             met({scope: "setup", good_qty: 3100, scrap_qty: 12})],
+    oee: [met({scope: "shift", shift: "1", period_start: dayStart().replace("00:00:00", "06:00:00"), availability: 0.82, performance: 0.91, quality: 0.994, oee: 0.742}),
+          met({scope: "day", period_start: dayStart(), availability: 81, performance: 90.5, quality: 99.4, oee: 72.9})]});
+  const bf = DRAFT.body.batch_field;
+  if (kind === "change") return change;
+  if (kind === "periodic") return periodic;
+  if (kind === "batch") return {[bf]: [change, periodic, msg({message_id: "PW1-" + (Date.now() + 1), event_time: now(-0.2),
+    trigger: "job_change", workcenter: "Preweigh 1", status: "Setup", job_no: "2122", part_no: "90124-00VOX-0"})]};
+  return {[bf]: [msg({workcenter: "Preweigh 1", status: "Down", event_time: "yesterday"}),
+                 msg({message_id: "x", event_time: now(), status: "Sleeping"}), periodic]};
+}
+function loadSample(kind) { $("#tryBody").value = JSON.stringify(sample(kind), null, 2); }
+$("#t-try").addEventListener("click", e => { if (e.target.dataset.sample) loadSample(e.target.dataset.sample); });
+$("#tryBtn").onclick = async () => {
+  let b; try { b = JSON.parse($("#tryBody").value); } catch { $("#tryOut").innerHTML = `<p class="bad">Not valid JSON.</p>`; return; }
+  const {status, body} = await api("/admin/api/try", {method: "POST", body: JSON.stringify({body: b, settings: readForm()})});
+  if (status !== 200) { $("#tryOut").innerHTML = `<p class="bad">${esc(body.error)}: ${esc((body.problems || []).join("; "))}</p>`; return; }
+  const head = body.status === 200 ? `<p class="ok"><b>200</b>: would store ${body.messages.length} message(s) and ${body.metrics.length} count/OEE row(s).</p>`
+    : body.status === 422 ? `<p class="bad"><b>422</b>: nothing stored. A&amp;O would fix and resend the whole batch.</p>`
+    : `<p class="bad"><b>${body.status}</b>: ${esc(body.error)}</p>`;
+  const rej = (body.rejected || []).length ? `<h3 style="font-size:13px">Refused</h3><table><tr><th>#</th><th>Why</th></tr>${body.rejected.map(r =>
+    `<tr><td>${r.index}</td><td class="bad">${r.errors.map(esc).join("<br>")}</td></tr>`).join("")}</table>` : "";
+  const note = body.status === 422 ? " (read correctly, but not stored because of the refusals)" : "";
+  const msgs = (body.messages || []).length ? `<h3 style="font-size:13px">ao_messages${note}</h3>${tbl(body.messages, ["event_time","workcenter","status","status_raw","trigger","job_no","part_no","reason","message_id"])}` : "";
+  const mets = (body.metrics || []).length ? `<h3 style="font-size:13px">ao_metrics${note}</h3>${tbl(body.metrics, ["workcenter","scope","shift","period_start","good_qty","scrap_qty","availability","performance","quality","oee"])}` : "";
+  $("#tryOut").innerHTML = head + rej + msgs + mets;
+};
+function tbl(rows, cols) {
+  return `<div style="overflow:auto"><table><tr>${cols.map(c => `<th>${c}</th>`).join("")}</tr>${rows.map(r =>
+    `<tr>${cols.map(c => `<td>${esc(TIME_COLS.has(c) ? mt(r[c]) : r[c])}</td>`).join("")}</tr>`).join("")}</table></div>`;
+}
+
+// ---- spec
+function renderSpec() {
+  if (!STATE) return;
+  const d = DRAFT, f = d.field_names.message, g = d.field_names.metric, url = STATE.endpoint;
+  const auth = {api_key_header: `${d.auth.header_name}: <key>`, bearer: "Authorization: Bearer <key>",
+    basic: `Authorization: Basic base64("${d.auth.basic_user}:<key>")`, query_param: `(in the URL: ?${d.auth.query_param}=<key>)`}[d.auth.mode];
+  const target = d.auth.mode === "query_param" ? `${url}?${d.auth.query_param}=<key>` : url;
+  const words = {};
+  Object.entries(d.statuses.map).forEach(([k, v]) => (words[v] = words[v] || []).push(k));
+  const ex = sample("periodic");
+  const body = d.body.envelope === "single" ? ex : {[d.body.batch_field]: [ex]};
+  const rows = [
+    [f.message_id, d.message_id.required ? "yes" : "recommended", "Your id for the message; reuse it when you resend so it counts once."],
+    [f.event_time, d.time.missing_event_time === "reject" ? "yes" : "recommended",
+      `When it was read at the machine. ISO 8601${d.time.require_offset ? " with a UTC offset (-07:00 or Z)" : `; without an offset it is read as ${d.time.naive_timezone}`}${d.time.accept_epoch ? ", or Unix seconds / milliseconds" : ""}.`],
+    [f.trigger, "recommended", "status_change, job_change or periodic."],
+    [f.workcenter, "yes", "The machine / work center."],
+    [f.status, "one of status, counts, oee", "The current status, in A&O's own words (listed below)."],
+    [f.reason, "no", "The downtime or stop reason, if any."],
+    [f.job_no + ", " + f.part_no, "recommended", "The loaded job and part."],
+    [f.counts, "no", `List of {${g.scope}, ${g.period_start}, ${g.shift}, ${g.good_qty}, ${g.scrap_qty}, ${g.total_qty}}. ${g.scope}: ${d.metrics.scopes.join(", ")}. Running totals for the period; resend as it grows.`],
+    [f.oee, "no", `List of {${g.scope}, ${g.period_start}, ${g.shift}, ${g.availability}, ${g.performance}, ${g.quality}, ${g.oee}}, ${d.metrics.percent_scale === "percent" ? "as percents (85)" : d.metrics.percent_scale === "fraction" ? "as fractions (0.85)" : "as fractions (0.85) or percents (85)"}.`],
+  ];
+  $("#spec").innerHTML = `
+    <p><b>Address:</b> <code>POST ${esc(target)}</code><br><b>Headers:</b> <code>Content-Type: application/json</code>${d.auth.mode !== "query_param" ? `, <code>${esc(auth)}</code>` : ""}
+    ${d.ip_allowlist.length ? `<br><b>From:</b> ${d.ip_allowlist.map(esc).join(", ")} only` : ""}</p>
+    <p><b>When to send:</b> on every status change and job change, and every ${d.expected_every_minutes} minutes with the current counts and OEE.
+    ${d.body.envelope === "single" ? "One message per call." : `One message per call, or up to ${d.body.max_messages} as <code>{"${esc(d.body.batch_field)}": [...]}</code>.`}</p>
+    <table><tr><th>Field</th><th>Required</th><th>Meaning</th></tr>${rows.map(r => `<tr><td><code>${esc(r[0])}</code></td><td>${esc(r[1])}</td><td>${esc(r[2])}</td></tr>`).join("")}</table>
+    <p style="margin-top:12px"><b>Status words we understand</b> (case ignored; ${d.statuses.unknown === "keep" ? "others are kept as unknown" : "others are refused"}):<br>
+    ${Object.entries(words).map(([v, ks]) => `<b>${esc(v)}</b>: ${ks.map(esc).join(", ")}`).join("<br>")}</p>
+    <p><b>Example:</b></p><pre>${esc(JSON.stringify(body, null, 2))}</pre>
+    <table><tr><th>Answer</th><th>Meaning</th><th>What A&amp;O does</th></tr>
+      <tr><td>200</td><td>Stored${d.body.partial_accept ? ' (any refused messages are listed under "rejected")' : ""}</td><td>Nothing${d.body.partial_accept ? "; fix and resend only the rejected ones" : ""}</td></tr>
+      <tr><td>400 / 401 / 403</td><td>Bad body, wrong key, or address not allowed</td><td>Fix; do not retry as is</td></tr>
+      ${d.body.partial_accept ? "" : "<tr><td>422</td><td>Some messages invalid; none stored; each is listed with why</td><td>Fix and resend the whole call</td></tr>"}
+      <tr><td>503 or no answer</td><td>We could not store it, or receiving is paused</td><td>Keep the messages and retry every minute, for up to a day, with the same ids</td></tr></table>
+    <p class="small">Test without storing: add <code>?dry_run=1</code> to the address; the answer shows exactly what we would store.</p>`;
+}
+$("#copySpec").onclick = async () => { await navigator.clipboard.writeText($("#spec").innerText); $("#copyMsg").textContent = "Copied"; };
+
+// ---- live
+async function refreshLive() {
+  if (!$("#t-live").classList.contains("on") && STATE) { /* load once anyway for first paint */ }
+  const {status, body} = await api("/admin/api/recent");
+  if (status !== 200) { $("#liveSrc").textContent = body.error || "Could not load."; return; }
+  $("#liveSrc").textContent = `From ${body.source}. Times in Mountain time. Late = nothing for over ${DRAFT.expected_every_minutes} min.`;
+  $("#liveWc").innerHTML = body.workcenters.length ? `<table><tr><th>Work center</th><th>Status</th><th>Job</th><th>Last message</th><th></th></tr>${body.workcenters.map(w =>
+    `<tr><td>${esc(w.workcenter)}</td><td>${esc(w.status)}</td><td>${esc(w.job_no)}</td><td>${esc(mt(w.last_received))}</td><td class="${w.late ? "warn" : "ok"}">${w.late ? "late" : "on time"}</td></tr>`).join("")}</table>`
+    : `<p class="small">Nothing received yet.</p>`;
+  $("#liveCalls").innerHTML = body.calls.length ? `<table><tr><th>When</th><th>Answer</th><th>Messages</th><th>From</th><th>Errors</th></tr>${body.calls.map(c =>
+    `<tr><td>${esc(mt(c.received_at))}</td><td class="${c.status_code < 300 ? "ok" : "bad"}">${esc(c.status_code)}${c.dry_run ? " (dry run)" : ""}</td><td>${esc(c.messages)} / ${esc(c.metrics)}</td><td>${esc(c.client_ip)}</td><td><code>${esc((c.errors || "").slice(0, 400))}</code></td></tr>`).join("")}</table>`
+    : `<p class="small">No calls yet.</p>`;
+  $("#liveMsgs").innerHTML = body.messages.length ? tbl(body.messages, ["received_at", "event_time", "workcenter", "status", "status_raw", "trigger", "job_no", "reason"]) : `<p class="small">None yet.</p>`;
+}
+setInterval(() => { if ($("#t-live").classList.contains("on")) refreshLive(); }, 15000);
+
+// ---- history
+function renderHistory() {
+  const h = STATE.history || [];
+  $("#hist").innerHTML = h.length ? `<table><tr><th>Version</th><th>Saved</th><th>By</th><th>Why</th><th></th></tr>${h.map(v =>
+    `<tr><td>v${v.version}</td><td>${esc(mt(v.saved_at))}</td><td>${esc(v.saved_by)}</td><td>${esc(v.note)}</td><td><button class="btn" data-load="${v.version}">Load into form</button></td></tr>`).join("")}</table>`
+    : `<p class="small">Nothing saved yet: the service runs on the defaults.</p>`;
+}
+$("#hist").onclick = e => {
+  const v = e.target.dataset.load; if (!v) return;
+  const row = STATE.history.find(x => String(x.version) === v);
+  DRAFT = JSON.parse(row.settings); fill();
+  $$("#tabs button")[0].click();
+};
+
+if (KEY) start();
+</script>
+</body>
+</html>

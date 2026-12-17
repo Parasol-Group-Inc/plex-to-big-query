@@ -14,6 +14,22 @@ infrastructure, or a deployed report gets a matching entry here, added in
 the same commit. Pure doc-typo fixes and this file's own housekeeping
 don't need an entry.
 
+## 2026-12-17 - Docs: picking tracker in the DR runbook, BigQuery writes as claude-operator, three empty views explained
+
+Docs only; nothing deployed changes.
+
+**Changed**
+- `docs/DISASTER_RECOVERY.md`: the picking app row described the retired move app. It now covers the two picking
+  tracker services (`picking-app-prod`, `picking-app`), `PlexOps.pick_events` and its daily snapshot, the
+  `PLEX_ENV_FOR_APP=both` deploy and `scripts/picking_admin.py`.
+- `docs/ONBOARDING.md`: the folder table lists `ptbq-picking-tracker`.
+- `docs/CLAUDE_CODE_IAM.md`: BigQuery writes as `claude-operator` work through
+  `CLOUDSDK_AUTH_IMPERSONATE_SERVICE_ACCOUNT` (bq has no impersonation flag).
+- `docs/OPEN_ITEMS.md`: D32's three empty views explained (Vox does not use Plex cell genealogy; every PlexProd
+  checksheet has no status, so the gate stats never get a month). D22 (1) checked: 47 releases sit on 2-3 jobs but
+  no row of `sales_order_allocation_report` repeats today. D37 closed: order 1042's item, created from the
+  12-16 13:21 screen read, was filled at 17:08 with Data Source "...; confirmed by ODBC 12-16 17:08 MT".
+
 ## 2026-12-17 - A&O ingest: merged to main, reply sent to Conperio, deploy waits on their answers
 
 ### Changed

@@ -14,6 +14,34 @@ infrastructure, or a deployed report gets a matching entry here, added in
 the same commit. Pure doc-typo fixes and this file's own housekeeping
 don't need an entry.
 
+## 2026-12-16 - A&O ingest endpoint v2: Conperio's real shape, and a settings page (built, not deployed)
+
+### Changed
+- **`deploy/ao_ingest/` rebuilt on Gerard Lucas's answers (Conperio, 12-16).** A&O has no start/end time of past
+  statuses. It sends a work center's current state (status, job, part) on a status or job change and on a timer, with
+  counts and OEE per hour, shift and day, and counts per setup. So one message = one work center at one moment:
+  - `POST /v1/messages` (`/v1/events` still works) writes `PlexOps.ao_messages` and `PlexOps.ao_metrics`.
+  - The view `ao_status_periods` rebuilds start/end from consecutive messages (checked on sample rows).
+  - `ao_metrics_latest` keeps the newest running totals per period.
+  - The never-deployed `ao_machine_events` table is replaced.
+  - Every call, refused ones included, goes to `PlexOps.ao_ingest_calls`.
+  - `?dry_run=1` shows what would be stored without storing it.
+
+### Added
+- **Settings, versioned in `PlexOps.ao_ingest_settings`, edited on `/admin`** (separate admin key, secret
+  `ao-ingest-admin-keys`). Everything Conperio may ask for after the demo is a setting, live within 30 s with no
+  redeploy:
+  - auth (header key with any name, Bearer, Basic, URL key) and an IP allow list;
+  - body shape, batch size, all-or-nothing or partial;
+  - message id required or derived;
+  - time zone for times without an offset, epoch, missing time;
+  - status words, work center names, field names;
+  - periods, OEE percent or fraction;
+  - pause, late threshold.
+
+  The page also has **Try a message** (dry run with draft settings), **Spec for Conperio** (the how-to-send text from
+  the settings), **What arrived** and **Versions** (roll back). 26 tests. `docs/AO_INGEST.md`.
+
 ## 2026-12-16 - Screens check: a line that left the screen and came back is not a disagreement
 
 ### Fixed

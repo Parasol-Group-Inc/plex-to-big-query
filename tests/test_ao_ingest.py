@@ -1,132 +1,268 @@
-"""Tests for the A&O ingest endpoint (deploy/ao_ingest/app.py, draft 2026-12-14). No BigQuery: a fake client."""
+"""Tests for the A&O ingest endpoint v2 (deploy/ao_ingest, 2026-12-16). Local file store; no BigQuery."""
+import base64
+import datetime as dt
+import importlib
+import json
 import sys
 from pathlib import Path
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "deploy" / "ao_ingest"))
-import app as ao  # noqa: E402
 
-KEY = "test-key-123"
-
-
-class FakeBQ:
-    def __init__(self, fail=False):
-        self.calls, self.fail = [], fail
-
-    def insert_rows_json(self, table, rows, row_ids=None):
-        self.calls.append((table, rows, row_ids))
-        return [{"index": 0, "errors": ["boom"]}] if self.fail else []
+KEY, ADMIN = "test-key-123", "admin-xyz"
 
 
 @pytest.fixture
-def client(monkeypatch):
+def ao(monkeypatch, tmp_path):
+    monkeypatch.setenv("AO_STORE", "file")
+    monkeypatch.setenv("AO_LOCAL_DIR", str(tmp_path))
     monkeypatch.setenv("AO_INGEST_KEYS", f"old-key,{KEY}")
-    fake = FakeBQ()
-    monkeypatch.setattr(ao, "_bq", fake)
-    c = ao.app.test_client()
-    c.fake = fake
-    return c
+    monkeypatch.setenv("AO_ADMIN_KEYS", ADMIN)
+    for m in ("app", "ingest", "settings"):
+        sys.modules.pop(m, None)
+    mod = importlib.import_module("app")
+    mod.store.CACHE_SECONDS = 0
+    mod.client = mod.app.test_client()
+    mod.dir = tmp_path
+    return mod
 
 
-def status_event(**kw):
-    e = {"event_id": "pw1-20261214-081500", "event_type": "status", "workcenter": "Preweigh 1",
-         "start_time": "2026-12-14T08:15:00-07:00", "end_time": "2026-12-14T08:47:30-07:00",
-         "status": "down", "reason": "Scale not responding"}
-    e.update(kw)
-    return e
+def rows(ao, name):
+    p = ao.dir / f"{name}.jsonl"
+    return [json.loads(x) for x in p.read_text().splitlines()] if p.exists() else []
 
 
-def post(c, events, key=KEY):
-    return c.post("/v1/events", json={"sender": "A&O", "events": events}, headers={"X-Api-Key": key})
+def msg(**kw):
+    m = {"message_id": "PW1-1", "event_time": "2026-12-16T08:15:00-07:00", "trigger": "status_change",
+         "workcenter": "Preweigh 1", "status": "Down", "reason": "Scale not responding", "job_no": "2121"}
+    m.update(kw)
+    return {k: v for k, v in m.items() if v is not None}
 
 
-def test_status_event_is_stored_in_utc_with_its_id_as_insert_id(client):
-    r = post(client, [status_event()])
-    assert r.status_code == 200 and r.get_json() == {"accepted": 1}
-    table, rows, ids = client.fake.calls[0]
-    assert table.endswith("PlexOps.ao_machine_events")
-    assert ids == ["pw1-20261214-081500"]
-    assert rows[0]["start_time"] == "2026-12-14T15:15:00+00:00"
-    assert rows[0]["status"] == "down" and rows[0]["sender"] == "A&O"
-    assert '"reason":"Scale not responding"' in rows[0]["payload"]
+def post(ao, body, key=KEY, headers=None, path="/v1/messages"):
+    h = {"X-Api-Key": key} if key is not None else {}
+    h.update(headers or {})
+    return ao.client.post(path, data=json.dumps(body), headers=h, content_type="application/json")
 
 
-def test_wrong_or_missing_key_is_refused(client):
-    assert post(client, [status_event()], key="nope").status_code == 401
-    assert post(client, [status_event()], key="").status_code == 401
-    assert post(client, [status_event()], key="old-key").status_code == 200  # rotation: both keys work
-    assert len(client.fake.calls) == 1
+def save(ao, **over):
+    s = ao.cfg.with_defaults({})
+    for k, v in over.items():
+        node = s
+        parts = k.split("__")
+        for p in parts[:-1]:
+            node = node[p]
+        node[parts[-1]] = v
+    r = ao.client.put("/admin/api/settings", json={"settings": s, "note": "test", "saved_by": "pytest"},
+                      headers={"X-Admin-Key": ADMIN})
+    assert r.status_code == 200, r.get_json()
+    return r.get_json()["version"]
 
 
-def test_no_key_configured_refuses_everything(client, monkeypatch):
-    monkeypatch.setenv("AO_INGEST_KEYS", "")
-    assert post(client, [status_event()]).status_code == 503
+# ------------------------------------------------------------- ingest, defaults
+
+def test_status_change_is_stored_in_utc_with_canonical_status(ao):
+    r = post(ao, msg())
+    assert r.status_code == 200 and r.get_json() == {"accepted": 1, "metrics": 0}
+    (m,) = rows(ao, "ao_messages")
+    assert m["event_time"] == "2026-12-16T15:15:00+00:00"
+    assert m["status"] == "down" and m["status_raw"] == "Down" and m["settings_version"] == 0
+    assert '"reason":"Scale not responding"' in m["payload"]
+    (c,) = rows(ao, "ao_ingest_calls")
+    assert c["status_code"] == 200
 
 
-def test_one_bad_event_refuses_the_whole_batch_and_lists_why(client):
-    bad = status_event(event_id="b2", start_time="2026-12-14 08:15:00")  # no offset
-    r = post(client, [status_event(), bad])
+def test_periodic_message_with_counts_and_oee_merges_by_period(ao):
+    body = {"messages": [msg(message_id="BL2-9", trigger="periodic", workcenter="Bottling Line 2", status="Running",
+                             counts=[{"scope": "shift", "shift": "1", "period_start": "2026-12-16T06:00:00-07:00",
+                                      "good_qty": 5210, "scrap_qty": 31},
+                                     {"scope": "setup", "good_qty": 3100}],
+                             oee=[{"scope": "shift", "shift": "1", "period_start": "2026-12-16T06:00:00-07:00",
+                                   "availability": 82, "performance": 0.91, "quality": "99.4%", "oee": 0.742}])]}
+    r = post(ao, body)
+    assert r.get_json() == {"accepted": 1, "metrics": 2}
+    shift, setup = rows(ao, "ao_metrics")
+    assert shift["scope"] == "shift" and shift["good_qty"] == 5210 and shift["availability"] == 0.82
+    assert shift["quality"] == 0.994 and shift["performance"] == 0.91
+    assert setup["scope"] == "setup" and setup["job_no"] == "2121" and setup["period_start"] is None
+    assert shift["metric_id"] == "BL2-9:shift:2026-12-16T13:00:00+00:00"
+
+
+def test_naive_time_is_read_as_mountain_by_default(ao):
+    post(ao, msg(event_time="2026-12-16T08:15:00"))
+    assert rows(ao, "ao_messages")[0]["event_time"] == "2026-12-16T15:15:00+00:00"
+
+
+def test_epoch_ms_and_seconds_are_accepted(ao):
+    post(ao, {"messages": [msg(message_id="a", event_time=1797462410000), msg(message_id="b", event_time=1797462410)]})
+    a, b = rows(ao, "ao_messages")
+    assert a["event_time"] == b["event_time"]
+
+
+def test_missing_id_gets_a_stable_derived_one(ao):
+    post(ao, msg(message_id=None))
+    post(ao, msg(message_id=None))
+    a, b = rows(ao, "ao_messages")
+    assert a["message_id"] == b["message_id"] and a["message_id"].startswith("h-")
+
+
+def test_bad_batch_is_refused_whole_with_every_error(ao):
+    r = post(ao, {"messages": [msg(), msg(message_id="x2", event_time="yesterday"), msg(message_id="x3", workcenter=None)]})
     assert r.status_code == 422
-    body = r.get_json()
-    assert body["events"][0]["index"] == 1 and "start_time" in body["events"][0]["errors"][0]
-    assert client.fake.calls == []
+    errs = r.get_json()["messages"]
+    assert [e["index"] for e in errs] == [1, 2]
+    assert "event_time" in errs[0]["errors"][0] and "workcenter" in errs[1]["errors"][0]
+    assert rows(ao, "ao_messages") == []
+    assert rows(ao, "ao_ingest_calls")[0]["status_code"] == 422
 
 
-@pytest.mark.parametrize("change, field", [
-    ({"event_type": "speed"}, "event_type"),
-    ({"status": "broken"}, "status"),
-    ({"workcenter": ""}, "workcenter"),
-    ({"event_id": "has space"}, "event_id"),
-    ({"end_time": "2026-12-14T08:00:00-07:00"}, "end_time is before"),
-    ({"start_time": "2099-01-01T00:00:00Z", "end_time": None}, "future"),
-])
-def test_each_field_is_checked(client, change, field):
-    r = post(client, [status_event(**change)])
-    assert r.status_code == 422
-    assert any(field in m for m in r.get_json()["events"][0]["errors"])
+def test_unknown_status_is_kept_as_unknown(ao):
+    post(ao, msg(status="Sleeping"))
+    m = rows(ao, "ao_messages")[0]
+    assert m["status"] == "unknown" and m["status_raw"] == "Sleeping"
 
 
-def test_count_and_oee_events(client):
-    count = {"event_id": "c1", "event_type": "count", "workcenter": "Bottling Line 2",
-             "start_time": "2026-12-14T08:00:00-07:00", "end_time": "2026-12-14T08:15:00-07:00",
-             "good_qty": 860, "scrap_qty": 4, "ideal_rate_per_hour": 3544.2, "job_no": "2121", "part_no": "90123-00VOX-0"}
-    oee = {"event_id": "o1", "event_type": "oee", "workcenter": "Bottling Line 2", "workcenter_key": 86877,
-           "start_time": "2026-12-14T06:00:00-07:00", "end_time": "2026-12-14T14:30:00-07:00",
-           "availability": 0.82, "performance": 0.91, "quality": 0.995, "oee": 0.742}
-    assert post(client, [count, oee]).status_code == 200
-    rows = client.fake.calls[0][1]
-    assert rows[0]["good_qty"] == 860.0 and rows[1]["workcenter_key"] == 86877 and rows[1]["oee"] == 0.742
+def test_message_with_nothing_to_store_is_refused(ao):
+    r = post(ao, msg(status=None))
+    assert r.status_code == 422 and "nothing to store" in json.dumps(r.get_json())
 
 
-def test_bad_numbers_are_refused(client):
-    e = status_event(event_type="oee", oee=85)  # a percent, not a fraction
-    assert post(client, [e]).status_code == 422
-    e = status_event(event_type="count", good_qty="860")
-    assert post(client, [e]).status_code == 422
+def test_wrong_key_refused_and_logged_and_rotation_works(ao):
+    assert post(ao, msg(), key="nope").status_code == 401
+    assert post(ao, msg(), key=None).status_code == 401
+    assert post(ao, msg(), key="old-key").status_code == 200
+    assert [c["status_code"] for c in rows(ao, "ao_ingest_calls")] == [401, 401, 200]
 
 
-def test_open_status_has_no_end_time(client):
-    assert post(client, [status_event(end_time=None)]).status_code == 200
-    assert client.fake.calls[0][1][0]["end_time"] is None
+def test_dry_run_shows_rows_and_stores_nothing(ao):
+    r = post(ao, msg(), path="/v1/messages?dry_run=1")
+    j = r.get_json()
+    assert r.status_code == 200 and j["dry_run"] and j["messages"][0]["status"] == "down"
+    assert rows(ao, "ao_messages") == []
 
 
-def test_repeated_id_in_one_batch_is_refused(client):
-    assert post(client, [status_event(), status_event()]).status_code == 422
+def test_old_path_and_bare_list_still_work(ao):
+    assert post(ao, [msg()], path="/v1/events").status_code == 200
 
 
-def test_storage_failure_asks_for_a_resend(client, monkeypatch):
-    monkeypatch.setattr(ao, "_bq", FakeBQ(fail=True))
-    r = post(client, [status_event()])
-    assert r.status_code == 503 and "resend" in r.get_json()["error"]
+def test_future_time_refused(ao):
+    t = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=1)).isoformat()
+    assert post(ao, msg(event_time=t)).status_code == 422
 
 
-def test_body_shape_and_limits(client):
-    assert client.post("/v1/events", data="x", headers={"X-Api-Key": KEY}).status_code == 400
-    assert post(client, []).status_code == 400
-    many = [status_event(event_id=f"e{i}") for i in range(ao.MAX_EVENTS + 1)]
-    assert post(client, many).status_code == 413
+# ------------------------------------------------------------- settings change behaviour
+
+def test_bearer_auth_after_settings_change(ao):
+    v = save(ao, auth__mode="bearer")
+    assert v == 1
+    assert post(ao, msg()).status_code == 401
+    assert post(ao, msg(), key=None, headers={"Authorization": f"Bearer {KEY}"}).status_code == 200
+    assert rows(ao, "ao_messages")[0]["settings_version"] == 1
 
 
-def test_health(client):
-    assert client.get("/health").get_json() == {"ok": True, "keys_configured": True}
+def test_basic_and_query_param_auth(ao):
+    save(ao, auth__mode="basic")
+    tok = base64.b64encode(f"ao:{KEY}".encode()).decode()
+    assert post(ao, msg(), key=None, headers={"Authorization": f"Basic {tok}"}).status_code == 200
+    save(ao, auth__mode="query_param")
+    assert post(ao, msg(message_id="q"), key=None, path=f"/v1/messages?key={KEY}").status_code == 200
+
+
+def test_custom_header_name(ao):
+    save(ao, auth__header_name="X-AO-Token")
+    assert post(ao, msg()).status_code == 401
+    assert post(ao, msg(), key=None, headers={"X-AO-Token": KEY}).status_code == 200
+
+
+def test_field_names_status_and_workcenter_maps(ao):
+    s = ao.cfg.with_defaults({})
+    s["field_names"]["message"].update(workcenter="machine", status="state", event_time="ts")
+    s["statuses"]["map"]["auto"] = "running"
+    s["workcenters"]["map"] = {"PW-01": "Preweigh 1"}
+    ao.client.put("/admin/api/settings", json={"settings": s}, headers={"X-Admin-Key": ADMIN})
+    r = post(ao, {"message_id": "m1", "machine": "pw-01", "state": "AUTO", "ts": "2026-12-16T08:00:00-07:00"})
+    assert r.status_code == 200, r.get_json()
+    m = rows(ao, "ao_messages")[0]
+    assert m["workcenter"] == "Preweigh 1" and m["workcenter_raw"] == "pw-01" and m["status"] == "running"
+
+
+def test_strict_options(ao):
+    save(ao, time__require_offset=True, statuses__unknown="reject", workcenters__unknown="reject",
+         message_id__required=True)
+    r = post(ao, msg(message_id=None, event_time="2026-12-16T08:00:00", status="Sleeping"))
+    errs = r.get_json()["messages"][0]["errors"]
+    assert r.status_code == 422 and len(errs) == 4
+
+
+def test_partial_accept_keeps_the_good_ones(ao):
+    save(ao, body__partial_accept=True)
+    r = post(ao, {"messages": [msg(), msg(message_id="bad", event_time="nope")]})
+    j = r.get_json()
+    assert r.status_code == 200 and j["accepted"] == 1 and j["rejected"][0]["index"] == 1
+
+
+def test_single_envelope_refuses_batches(ao):
+    save(ao, body__envelope="single")
+    assert post(ao, {"messages": [msg()]}).status_code in (400, 422)
+    assert post(ao, msg()).status_code == 200
+
+
+def test_percent_scale_and_scopes(ao):
+    save(ao, metrics__percent_scale="percent", metrics__scopes=["shift"])
+    ok = msg(oee=[{"scope": "shift", "period_start": "2026-12-16T06:00:00-07:00", "oee": 74}])
+    assert post(ao, ok).status_code == 200
+    assert rows(ao, "ao_metrics")[0]["oee"] == 0.74
+    assert post(ao, msg(message_id="h", oee=[{"scope": "hour", "period_start": "2026-12-16T06:00:00-07:00",
+                                              "oee": 74}])).status_code == 422
+
+
+def test_paused_answers_503_retry_later(ao):
+    save(ao, accepting=False)
+    r = post(ao, msg())
+    assert r.status_code == 503 and r.headers["Retry-After"] == "60"
+
+
+def test_ip_allowlist(ao):
+    save(ao, ip_allowlist=["203.0.113.0/24"])
+    assert post(ao, msg(), headers={"X-Forwarded-For": "198.51.100.1"}).status_code == 403
+    assert post(ao, msg(), headers={"X-Forwarded-For": "203.0.113.9, 10.0.0.1"}).status_code == 200
+
+
+# ------------------------------------------------------------- admin
+
+def test_admin_needs_its_own_key(ao):
+    assert ao.client.get("/admin/api/state").status_code == 401
+    assert ao.client.get("/admin/api/state", headers={"X-Admin-Key": KEY}).status_code == 401
+    assert ao.client.get("/admin").status_code == 200  # the page itself holds no data
+
+
+def test_invalid_settings_are_not_saved(ao):
+    s = ao.cfg.with_defaults({})
+    s["auth"]["mode"] = "magic"
+    s["statuses"]["map"]["x"] = "flying"
+    s["time"]["naive_timezone"] = "Mars/Base"
+    r = ao.client.put("/admin/api/settings", json={"settings": s}, headers={"X-Admin-Key": ADMIN})
+    assert r.status_code == 422 and len(r.get_json()["problems"]) == 3
+
+
+def test_history_and_try_with_draft_settings(ao):
+    save(ao)
+    save(ao, auth__mode="bearer")
+    st = ao.client.get("/admin/api/state", headers={"X-Admin-Key": ADMIN}).get_json()
+    assert st["version"] == 2 and [h["version"] for h in st["history"]] == [2, 1]
+    draft = ao.cfg.with_defaults({})
+    draft["field_names"]["message"]["workcenter"] = "machine"
+    r = ao.client.post("/admin/api/try", json={"body": {"machine": "X", "status": "idle",
+                                                        "event_time": "2026-12-16T08:00:00Z"}, "settings": draft},
+                       headers={"X-Admin-Key": ADMIN}).get_json()
+    assert r["status"] == 200 and r["messages"][0]["workcenter"] == "X"
+    assert rows(ao, "ao_messages") == []
+
+
+def test_recent_lists_calls_and_workcenters(ao):
+    post(ao, msg())
+    post(ao, msg(), key="nope")
+    r = ao.client.get("/admin/api/recent", headers={"X-Admin-Key": ADMIN}).get_json()
+    assert [c["status_code"] for c in r["calls"]] == [401, 200]
+    assert r["workcenters"][0]["workcenter"] == "Preweigh 1"

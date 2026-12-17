@@ -640,8 +640,9 @@ off, so it never reaches Plex. Two pieces, OPEN_ITEMS D50:
   center's CURRENT state on a status or job change and on a timer (no start/end of past statuses), so messages go to
   `PlexOps.ao_messages` / `ao_metrics` and the view `ao_status_periods` rebuilds periods. **Every choice Conperio may
   change (auth, field names, status words, time zone, batch rules...) is a versioned setting on `/admin`, not code**:
-  change it there, not in `settings.DEFAULTS`, once deployed. Built and tested, **not deployed** until approved for
-  the demo. `docs/AO_INGEST.md`.
+  change it there, not in `settings.DEFAULTS`, once deployed. Built, tested and merged to `main` (PR #220, 12-17), **not
+  deployed**: we wait for Gerard's answers to the 7 questions sent 12-17, then deploy, then send the URL and spec.
+  The deploy needs a non-read-only gcloud account. `docs/AO_INGEST.md`.
 
 ## Job naming
 

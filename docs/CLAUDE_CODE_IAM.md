@@ -94,9 +94,18 @@ Same rules as for a human: primary folder, clean `main` equal to
 `origin/main`. The tag push at the end uses the active `gh` account, which must
 be `emiliodparasol` (see "GitHub" below).
 
-**BigQuery writes:** not exercised yet. Read queries need nothing extra. On
-the first write, check that it really ran as `claude-operator`, and record the
-working command here.
+**BigQuery writes work as `claude-operator` (since 2026-12-15).** `bq` has no
+`--impersonate-service-account` flag; set the variable for that one command instead:
+
+```
+CLOUDSDK_AUTH_IMPERSONATE_SERVICE_ACCOUNT=claude-operator@voxdatalake.iam.gserviceaccount.com bq query --use_legacy_sql=false --project_id=voxdatalake "<DML or DDL>"
+```
+
+The same variable works for `bq cp`, `bq load` and for scripts that shell out to
+`gcloud` (the milestone backups and the hub's `tab_store` use it). Read queries need
+nothing extra. To confirm who ran a write, run `bq --format=json show -j <job id>`
+with the same variable and read `user_email`. (`claude-readonly` cannot read
+`INFORMATION_SCHEMA.JOBS_BY_PROJECT`: it lacks `bigquery.jobs.listAll`.)
 
 **Image deploys work as `claude-operator` (2026-11-05):** `gcloud builds submit
 --config deploy/cloudbuild.yaml --project=voxdatalake

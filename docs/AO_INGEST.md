@@ -1,6 +1,6 @@
 # A&O ingest endpoint: machine data from Conperio into BigQuery
 
-*v2, 2026-12-16. Built and tested; **not deployed** until it is approved for the Conperio demo.* Code:
+*v2, 2026-12-16. Built and tested; merged to `main` 12-17 (PR #220), **not deployed**: we deploy once Gerard answers the open questions below.* Code:
 `deploy/ao_ingest/` (`app.py` routes, `ingest.py` parsing, `settings.py` settings, `admin.html` settings page,
 `schema.sql` tables). Tests: `tests/test_ao_ingest.py` (26).
 
@@ -15,6 +15,19 @@
   - **Outbound HTTPS:** yes, once we give them the exact request, including the auth method.
   - **Retry:** not built in, but "could be built fairly simply" with A&O's custom logic.
   - **Plex alternative:** A&O can update Plex equipment line logs (Plex report server, up to 4 h old).
+- **What we sent back (Emilio to Gerard and Niklas, cc Jennilyn and Amber, 12-17):** the endpoint is *scoped* around
+  that shape (current-state messages on change + timer, optional counts/OEE, periods rebuilt in BigQuery, `X-Api-Key`
+  over HTTPS with the key sent privately, resends counted once, a test mode that stores nothing). We promised the
+  address and written spec **once the decisions below are made**, then a call with the endpoint built. No call date and
+  no billing ask went out (the quote stays with Ron Harrison / ControlM).
+- **Open questions we asked Conperio (12-17), waiting on Gerard:**
+  1. Reason codes: can A&O send a downtime/status reason with the status?
+  2. Timestamps: does each message carry the event time, and in which time zone?
+  3. Counts: running totals for the period, or the change since the last message?
+  4. OEE: how A&O calculates availability, performance and quality, and over which period.
+  5. Machines: the list of A&O machine names, to map to Plex work centers.
+  6. The A&O server's outgoing IP, if fixed, for the IP allowlist.
+  7. Equipment line logs: which fields they hold (the endpoint stays the main route, being near real time).
 
 So v2 takes **one message per work center per moment** (its current state) and rebuilds status periods in
 BigQuery. Everything we could not be sure of before the demo is a **setting**, changed on `/admin` without a redeploy.
@@ -132,8 +145,8 @@ applied within 30 s, with who saved it and why. Every stored message records the
 
 ### Going live
 
-1. **Demo deploy** (needs approval): merge to `main`, then `./deploy/ao_ingest/deploy.sh` from a clean `main`. It creates the tables, the views, both secrets and Cloud Run `ao-ingest`.
-2. Send Gerard the URL and the **Spec for Conperio** text, and send the key by a private channel. With the URL they can test with `?dry_run=1`.
-3. After the demo, change the settings to whatever they ask for, then copy the spec again.
-4. **Conperio builds** the sender and the retry. Their scope and billing go through ControlM; Ron Harrison leads the open quote.
+1. **Wait for Gerard's answers** to the 7 questions above, and set them on `/admin` (or in `settings.DEFAULTS` before the first deploy): status/reason words, time zone, counts as totals or deltas, OEE scale, machine-to-work-center map, IP allowlist.
+2. **Deploy:** `main` already has v2 (PR #220). From a clean `main` in the primary folder, `./deploy/ao_ingest/deploy.sh`. It creates the tables, the views, both secrets and Cloud Run `ao-ingest`. It needs an account that can create BigQuery tables, secrets and Cloud Run services: the default `claude-readonly@voxdatalake` cannot (the 12-17 attempt stopped at the first table, nothing was created).
+3. Send Gerard the URL and the **Spec for Conperio** text, and the key by a private channel. With the URL they can test with `?dry_run=1`. Then schedule the call, with the endpoint built.
+4. **Conperio builds** the sender and the retry (not yet asked for or quoted). Their scope and billing go through ControlM; Ron Harrison leads the open quote.
 5. After the first real messages: map the work centers to Plex, compare with `workcenter_oee_daily_report`, and add a watchdog check (no messages in N working hours).

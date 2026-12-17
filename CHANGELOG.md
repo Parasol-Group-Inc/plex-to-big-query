@@ -14,6 +14,16 @@ infrastructure, or a deployed report gets a matching entry here, added in
 the same commit. Pure doc-typo fixes and this file's own housekeeping
 don't need an entry.
 
+## 2026-12-17 - A&O ingest: merged to main, reply sent to Conperio, deploy waits on their answers
+
+### Changed
+- **`deploy/ao_ingest/` v2 merged to `main` (PR #220); not deployed.** `deploy.sh` stopped at its first step
+  (BigQuery `PlexOps` table create denied for `claude-readonly@voxdatalake`), so nothing was created.
+- **Reply to Gerard Lucas and Niklas Ahlgren (Conperio), 12-17:** the endpoint shape as scoped, and 7 open questions
+  (reason codes, event time and zone, totals vs deltas, OEE method, machine names, outgoing IP, equipment line logs).
+  Address and spec go out after the answers; the call follows with the endpoint deployed. `docs/AO_INGEST.md`,
+  `docs/OPEN_ITEMS.md` D50.
+
 ## 2026-12-16 - A&O ingest endpoint v2: Conperio's real shape, and a settings page (built, not deployed)
 
 ### Changed

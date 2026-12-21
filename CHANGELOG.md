@@ -29,6 +29,10 @@ don't need an entry.
   deploy is unchanged and still waits for Gerard.
 - `scripts/ao_fake_sender.py`: a simulated shift of A&O traffic for four `SIM` machines, with switches for each setting.
 - `tests/test_ao_ingest.py`: 4 tests for the new settings (30 in all).
+- **Deployed `ao-ingest-test`** (claude-operator, 12-21), not public (claude-operator cannot grant allUsers).
+  Made-up runs for 5 days, one per settings choice: all 898 messages were stored, and delta sums equal the simulator's
+  totals. Results are in `docs/AO_INGEST.md`, "Test service". The sender also takes `AO_ID_TOKEN`, and its deltas
+  now come from whole-unit totals.
 
 ## 2026-12-17 - Docs: picking tracker in the DR runbook, BigQuery writes as claude-operator, three empty views explained
 

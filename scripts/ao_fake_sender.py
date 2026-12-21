@@ -14,6 +14,7 @@ Switches match the settings on /admin, so each answer Gerard may give can be tri
 
   AO_KEY=$(gcloud secrets versions access latest --secret=ao-ingest-test-keys ...) \\
     python scripts/ao_fake_sender.py --url https://ao-ingest-test-....run.app [--dry-run] [--print]
+If the service is not public, also set AO_ID_TOKEN=$(gcloud auth print-identity-token --audiences=<url> ...).
 """
 import argparse
 import datetime as dt
@@ -121,8 +122,8 @@ def message(a, name, t, trigger, status, reason, job, totals, last_sent, setup_g
         counts = []
         h = t.replace(minute=0, second=0, microsecond=0)
         for scope, ps in (("hour", h), ("shift", shift_start), ("day", day_start)):
-            good, scrap = totals.get((scope, ps), [0.0, 0.0])
-            if a.count_mode == "delta":
+            good, scrap = (round(x) for x in totals.get((scope, ps), [0.0, 0.0]))
+            if a.count_mode == "delta":  # the change in the whole-unit totals, so the deltas add up exactly
                 sg, ss = last_sent.get((scope, ps), [0.0, 0.0])
                 last_sent[(scope, ps)] = [good, scrap]
                 good, scrap = good - sg, scrap - ss
@@ -146,10 +147,11 @@ def message(a, name, t, trigger, status, reason, job, totals, last_sent, setup_g
 
 
 def post(url, key, body, dry):
+    h = {"Content-Type": "application/json", "X-Api-Key": key, "User-Agent": "ao-fake-sender"}
+    if os.environ.get("AO_ID_TOKEN"):  # while the test service is not public: a Google identity token
+        h["X-Serverless-Authorization"] = "Bearer " + os.environ["AO_ID_TOKEN"]
     req = urllib.request.Request(url + "/v1/messages" + ("?dry_run=1" if dry else ""),
-                                 data=json.dumps(body).encode(), method="POST",
-                                 headers={"Content-Type": "application/json", "X-Api-Key": key,
-                                          "User-Agent": "ao-fake-sender"})
+                                 data=json.dumps(body).encode(), method="POST", headers=h)
     try:
         with urllib.request.urlopen(req, timeout=60) as r:
             return r.status, json.loads(r.read() or b"{}")

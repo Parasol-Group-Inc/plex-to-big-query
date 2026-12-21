@@ -160,6 +160,27 @@ AO_KEY=$(gcloud secrets versions access latest --secret=ao-ingest-test-keys) \
   python scripts/ao_fake_sender.py --url "$URL" --date 2026-12-18
 ```
 
+**Deployed 12-21** (as claude-operator, from `dev` 8550ae7): `https://ao-ingest-test-ejmfpdpiga-uc.a.run.app`.
+It is **not public**: claude-operator cannot grant `allUsers` the invoker role, so callers need a Google identity
+token in `X-Serverless-Authorization` (the sender reads `AO_ID_TOKEN`), and the `/admin` page opens through
+`gcloud run services proxy ao-ingest-test --region=us-central1`. To let Conperio or a plain browser reach it, an
+owner runs `gcloud run services add-iam-policy-binding ao-ingest-test --region=us-central1 --member=allUsers
+--role=roles/run.invoker` (the key check still applies).
+
+**Made-up runs, 12-21** (settings v1-v8 on the test service, then back to defaults):
+
+| Date simulated | What was tried | Result |
+|---|---|---|
+| 12-14 | Defaults: running totals, A&O's OEE, reason codes | 186 of 186 stored |
+| 12-15 | Q3 deltas (`count_mode` delta) | 180 of 180; shift sums in `ao_metrics_latest` equal the simulator's running totals exactly; a full resend of the day left the figures unchanged (768 raw rows, 384 ids) |
+| 12-16 | Q4 only A, P, Q sent, `oee_source` computed | 173 of 173; OEE = A × P × Q, `oee_source` computed |
+| 12-17 | Q1 reason inside the status ("Down - M01"), code map, refuse unknown, Down needs a reason | 185 of 185; status split and reasons stored as text, code kept in `reason_code` |
+| 12-18 | Q2 local times without offset, OEE in percents, one message per call | 174 of 174 calls; read as Mountain, OEE scaled to fractions |
+
+Seen: the last status of a day stays open until the next message, so with one shift a day it runs overnight
+(a 22 h "running"). Real A&O sends on a timer all day, so a period only stretches when A&O or the line is down. If
+that matters, the view could close a period after N missed timer ticks (not built).
+
 ## For us
 
 - **Tables (PlexOps):**

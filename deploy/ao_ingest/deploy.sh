@@ -1,41 +1,54 @@
 #!/usr/bin/env bash
-# Deploy the A&O ingest endpoint (Cloud Run service ao-ingest). v2 2026-12-16: run for the demo / going live
-# (docs/AO_INGEST.md, "Going live"). From a clean main.
-#   ./deploy/ao_ingest/deploy.sh             build, deploy, create the table and view
-#   ./deploy/ao_ingest/deploy.sh --new-key   also add a new key version to secret ao-ingest-keys
-# Two secrets: ao-ingest-keys (what A&O sends) and ao-ingest-admin-keys (the /admin settings page).
+# Deploy the A&O ingest endpoint (Cloud Run). docs/AO_INGEST.md, "Going live" and "Test service".
+#   ./deploy/ao_ingest/deploy.sh                    production: service ao-ingest, tables in PlexOps. From a clean main.
+#   ./deploy/ao_ingest/deploy.sh --test             test copy: service ao-ingest-test, tables in voxdatalake.sandbox,
+#                                                   its own keys. Any branch (clean tree). For made-up data only.
+#   add --new-key                                   also add a new ingest key version
+# Claude runs it with CLOUDSDK_AUTH_IMPERSONATE_SERVICE_ACCOUNT=claude-operator@voxdatalake.iam.gserviceaccount.com
+# (docs/CLAUDE_CODE_IAM.md); a person runs it with their own login.
 set -euo pipefail
 PROJECT=voxdatalake
 REGION=us-central1
-SERVICE=ao-ingest
 SA=${AO_INGEST_SA:-plex-etl-sa@${PROJECT}.iam.gserviceaccount.com}
+MODE=prod NEWKEY=
+for a in "$@"; do
+  case "$a" in --test) MODE=test ;; --new-key) NEWKEY=1 ;; *) echo "unknown option $a" >&2; exit 1 ;; esac
+done
+if [ "$MODE" = test ]; then
+  SERVICE=ao-ingest-test DATASET=sandbox KEYS=ao-ingest-test-keys ADMIN=ao-ingest-test-admin-keys
+else
+  SERVICE=ao-ingest DATASET=PlexOps KEYS=ao-ingest-keys ADMIN=ao-ingest-admin-keys
+fi
 cd "$(git rev-parse --show-toplevel)"
-if [ -n "$(git status --porcelain)" ] || [ "$(git rev-parse --abbrev-ref HEAD)" != "main" ]; then
-  echo "Run from a clean main." >&2; exit 1
+if [ -n "$(git status --porcelain)" ]; then echo "Commit or set aside your changes first." >&2; exit 1; fi
+if [ "$MODE" = prod ] && [ "$(git rev-parse --abbrev-ref HEAD)" != main ]; then
+  echo "Production deploys run from main (use --test for a test copy)." >&2; exit 1
 fi
-bq query --use_legacy_sql=false --project_id="$PROJECT" < deploy/ao_ingest/schema.sql
-if ! gcloud secrets describe ao-ingest-keys --project="$PROJECT" >/dev/null 2>&1; then
-  gcloud secrets create ao-ingest-keys --project="$PROJECT" --replication-policy=automatic
-  set -- --new-key
+sed "s/\`voxdatalake\.PlexOps\./\`voxdatalake.${DATASET}./g" deploy/ao_ingest/schema.sql | \
+  bq query --use_legacy_sql=false --project_id="$PROJECT"
+if ! gcloud secrets describe "$KEYS" --project="$PROJECT" >/dev/null 2>&1; then
+  gcloud secrets create "$KEYS" --project="$PROJECT" --replication-policy=automatic --labels="app=ao-ingest,mode=$MODE"
+  NEWKEY=1
 fi
-if [ "${1:-}" = --new-key ]; then
+if [ -n "$NEWKEY" ]; then
   python3 -c "import secrets;print(secrets.token_urlsafe(32),end='')" | \
-    gcloud secrets versions add ao-ingest-keys --project="$PROJECT" --data-file=-
-  echo "New key stored in secret ao-ingest-keys (latest). Send it to Conperio by a private channel."
+    gcloud secrets versions add "$KEYS" --project="$PROJECT" --data-file=-
+  echo "New ingest key in secret $KEYS (latest).$([ "$MODE" = prod ] && echo ' Send it to Conperio by a private channel.')"
 fi
-if ! gcloud secrets describe ao-ingest-admin-keys --project="$PROJECT" >/dev/null 2>&1; then
-  gcloud secrets create ao-ingest-admin-keys --project="$PROJECT" --replication-policy=automatic
+if ! gcloud secrets describe "$ADMIN" --project="$PROJECT" >/dev/null 2>&1; then
+  gcloud secrets create "$ADMIN" --project="$PROJECT" --replication-policy=automatic --labels="app=ao-ingest,mode=$MODE"
   python3 -c "import secrets;print(secrets.token_urlsafe(24),end='')" | \
-    gcloud secrets versions add ao-ingest-admin-keys --project="$PROJECT" --data-file=-
-  echo "Admin key stored in secret ao-ingest-admin-keys. Read it with: gcloud secrets versions access latest --secret=ao-ingest-admin-keys"
+    gcloud secrets versions add "$ADMIN" --project="$PROJECT" --data-file=-
+  echo "Admin key in secret $ADMIN. Read it with: gcloud secrets versions access latest --secret=$ADMIN"
 fi
+# The runtime account reads secrets through its project-level secretAccessor role.
 SHA=$(git rev-parse --short HEAD)
 gcloud run deploy "$SERVICE" --project="$PROJECT" --region="$REGION" --source=deploy/ao_ingest \
   --service-account="$SA" --allow-unauthenticated \
   --cpu=1 --memory=256Mi --concurrency=40 --min-instances=0 --max-instances=2 --timeout=60 \
-  --set-env-vars="GCP_PROJECT=${PROJECT}" \
-  --set-secrets="AO_INGEST_KEYS=ao-ingest-keys:latest,AO_ADMIN_KEYS=ao-ingest-admin-keys:latest" \
-  --labels="app=ao-ingest,build=${SHA}"
-# The service checks X-Api-Key itself (A&O cannot sign Google ID tokens), hence --allow-unauthenticated.
-echo "Settings page: <url>/admin"
-echo "Health: curl -s \$(gcloud run services describe $SERVICE --project=$PROJECT --region=$REGION --format='value(status.url)')/health"
+  --set-env-vars="GCP_PROJECT=${PROJECT},AO_DATASET=${PROJECT}.${DATASET}" \
+  --set-secrets="AO_INGEST_KEYS=${KEYS}:latest,AO_ADMIN_KEYS=${ADMIN}:latest" \
+  --labels="app=ao-ingest,mode=${MODE},build=${SHA}"
+# The service checks the key itself (A&O cannot sign Google ID tokens), hence --allow-unauthenticated.
+URL=$(gcloud run services describe "$SERVICE" --project="$PROJECT" --region="$REGION" --format='value(status.url)')
+echo "Endpoint: $URL/v1/messages   Settings page: $URL/admin   Health: curl -s $URL/health"

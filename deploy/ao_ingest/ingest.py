@@ -165,8 +165,17 @@ def metric_rows(m, s, names, base):
                 if v is not None or k not in out[key]:
                     out[key][k] = v
     rows = [out[k] for k in order]
+    src = s["metrics"]["oee_source"]
     for r in rows:
         r["metric_id"] = f"{r['message_id']}:{r['scope']}:{r['period_start'] or r['job_no'] or '-'}"
+        has_counts = any(r.get(f) is not None for f in ("good_qty", "scrap_qty", "total_qty"))
+        r["count_mode"] = s["metrics"]["count_mode"] if has_counts else None
+        parts = [r.get(f) for f in ("availability", "performance", "quality")]
+        computed = round(parts[0] * parts[1] * parts[2], 6) if all(x is not None for x in parts) else None
+        if src == "computed" or (src == "sender_else_computed" and r.get("oee") is None):
+            r["oee"], r["oee_source"] = computed, ("computed" if computed is not None else None)
+        else:
+            r["oee_source"] = "sender" if r.get("oee") is not None else None
     return rows
 
 
@@ -217,7 +226,14 @@ def normalize(m, s, now):
                 errors.append(f"{names['workcenter']}: '{wc_raw}' is not in our work center list")
             wc = wc_raw
 
-    st_raw = attempt(lambda: text(pick(m, names, "status"), names["status"], 60))
+    st_raw = attempt(lambda: text(pick(m, names, "status"), names["status"], 120))
+    rs = s["reasons"]
+    reason_raw = attempt(lambda: text(pick(m, names, "reason"), names["reason"]))
+    sep = rs["status_separator"]
+    if st_raw and sep and sep in st_raw:
+        st_raw, _, embedded = (x.strip() for x in st_raw.partition(sep))
+        reason_raw = reason_raw or embedded or None
+    st_raw = st_raw[:60] if st_raw else st_raw
     status = None
     if st_raw:
         smap = {k.lower(): v for k, v in s["statuses"]["map"].items()}
@@ -226,6 +242,17 @@ def normalize(m, s, now):
             if s["statuses"]["unknown"] == "reject":
                 errors.append(f"{names['status']}: '{st_raw}' is not a status we know")
             status = "unknown"
+
+    reason = None
+    if reason_raw:
+        rmap = {k.lower(): v for k, v in rs["map"].items()}
+        reason = rmap.get(reason_raw.lower())
+        if reason is None:
+            if rs["unknown"] == "reject" and rmap:
+                errors.append(f"{names['reason']}: '{reason_raw}' is not a reason code we know")
+            reason = reason_raw
+    elif status and status in rs["required_for"]:
+        errors.append(f"{names['reason']}: required when the status is {status}")
 
     row = {
         "message_id": mid,
@@ -236,7 +263,8 @@ def normalize(m, s, now):
         "workcenter_raw": wc_raw,
         "status": status,
         "status_raw": st_raw,
-        "reason": attempt(lambda: text(pick(m, names, "reason"), names["reason"])),
+        "reason": reason,
+        "reason_code": reason_raw,
         "job_no": attempt(lambda: text(pick(m, names, "job_no"), names["job_no"], 50)),
         "part_no": attempt(lambda: text(pick(m, names, "part_no"), names["part_no"], 100)),
         "sender": attempt(lambda: text(pick(m, names, "sender"), names["sender"], 100)),

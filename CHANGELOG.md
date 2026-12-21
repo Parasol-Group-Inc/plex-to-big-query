@@ -14,6 +14,22 @@ infrastructure, or a deployed report gets a matching entry here, added in
 the same commit. Pure doc-typo fixes and this file's own housekeeping
 don't need an entry.
 
+## 2026-12-21 - A&O ingest: a setting for every open question to Conperio, and a test service with made-up data
+
+**Added**
+- `deploy/ao_ingest/settings.py`, `ingest.py`, `admin.html`: settings for the answers Gerard still owes.
+  - `reasons.*` (question 1): reason code map, refuse unknown codes, statuses that need a reason, reason inside the status word.
+  - `metrics.count_mode` (question 3): running totals or deltas.
+  - `metrics.oee_source` (question 4): A&O's OEE, ours (A x P x Q), or A&O's else ours.
+  - The admin page and the "Spec for Conperio" text follow them. Questions 2, 5 and 6 already had settings; 7 is Plex-side.
+- `schema.sql`: columns `ao_messages.reason_code`, `ao_metrics.count_mode` and `oee_source` (with ALTER ... IF NOT EXISTS).
+  `ao_status_periods` also splits on a reason change. `ao_metrics_latest` now handles both count modes: it sums deltas
+  after a dedupe by `metric_id`, and gives each OEE part's newest value. It was checked in BigQuery on made-up rows.
+- `deploy.sh --test`: service `ao-ingest-test`, tables in `voxdatalake.sandbox`, own keys, any branch. The production
+  deploy is unchanged and still waits for Gerard.
+- `scripts/ao_fake_sender.py`: a simulated shift of A&O traffic for four `SIM` machines, with switches for each setting.
+- `tests/test_ao_ingest.py`: 4 tests for the new settings (30 in all).
+
 ## 2026-12-17 - Docs: picking tracker in the DR runbook, BigQuery writes as claude-operator, three empty views explained
 
 Docs only; nothing deployed changes.

@@ -33,6 +33,8 @@ don't need an entry.
   Made-up runs for 5 days, one per settings choice: all 898 messages were stored, and delta sums equal the simulator's
   totals. Results are in `docs/AO_INGEST.md`, "Test service". The sender also takes `AO_ID_TOKEN`, and its deltas
   now come from whole-unit totals.
+- `deploy.sh --test` puts the test copy behind IAP (Google sign-in) for Emilio and Jennilyn (`AO_TEST_ACCESS`), so
+  `/admin` opens in a browser; it still sleeps at zero instances. Production keeps the key check alone.
 
 ## 2026-12-17 - Docs: picking tracker in the DR runbook, BigQuery writes as claude-operator, three empty views explained
 

@@ -160,12 +160,16 @@ AO_KEY=$(gcloud secrets versions access latest --secret=ao-ingest-test-keys) \
   python scripts/ao_fake_sender.py --url "$URL" --date 2026-12-18
 ```
 
-**Deployed 12-21** (as claude-operator, from `dev` 8550ae7): `https://ao-ingest-test-ejmfpdpiga-uc.a.run.app`.
-It is **not public**: claude-operator cannot grant `allUsers` the invoker role, so callers need a Google identity
-token in `X-Serverless-Authorization` (the sender reads `AO_ID_TOKEN`), and the `/admin` page opens through
-`gcloud run services proxy ao-ingest-test --region=us-central1`. To let Conperio or a plain browser reach it, an
-owner runs `gcloud run services add-iam-policy-binding ao-ingest-test --region=us-central1 --member=allUsers
---role=roles/run.invoker` (the key check still applies).
+**Deployed 12-21** (as claude-operator): `https://ao-ingest-test-ejmfpdpiga-uc.a.run.app`, **behind Google sign-in
+(IAP), like the picking app**: Emilio and Jennilyn open `/admin` in a normal browser (then type the admin key from
+secret `ao-ingest-test-admin-keys`). Nobody else gets in; `AO_TEST_ACCESS` changes the list. It **sleeps** when unused
+(min instances 0): the first visit after a quiet spell takes a few seconds. claude-operator cannot set IAM, so the
+IAP grants are printed by `deploy.sh` for Emilio to paste once.
+
+With IAP on, scripted senders (`scripts/ao_fake_sender.py`) are stopped at the door: a service-account token is not
+accepted by the Google-managed IAP client (the same limit as the picking app's keep-warm ping). The made-up days below
+were sent before IAP; to send more, use the page's "Try a message" tab (stores nothing), or redeploy without IAP for a
+moment. The production service will not use IAP: A&O cannot sign in with Google, so it relies on its key.
 
 **Made-up runs, 12-21** (settings v1-v8 on the test service, then back to defaults):
 

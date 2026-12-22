@@ -1,6 +1,6 @@
 # A&O ingest endpoint: machine data from Conperio into BigQuery
 
-*v2, 2026-12-16. Built and tested; **not deployed** until it is approved for the Conperio demo.* Code:
+*v2, 2026-12-16. Built and tested; merged to `main` 12-17 (PR #220), **not deployed**: we deploy once Gerard answers the open questions below.* Code:
 `deploy/ao_ingest/` (`app.py` routes, `ingest.py` parsing, `settings.py` settings, `admin.html` settings page,
 `schema.sql` tables). Tests: `tests/test_ao_ingest.py` (26).
 
@@ -15,6 +15,19 @@
   - **Outbound HTTPS:** yes, once we give them the exact request, including the auth method.
   - **Retry:** not built in, but "could be built fairly simply" with A&O's custom logic.
   - **Plex alternative:** A&O can update Plex equipment line logs (Plex report server, up to 4 h old).
+- **What we sent back (Emilio to Gerard and Niklas, cc Jennilyn and Amber, 12-17):** the endpoint is *scoped* around
+  that shape (current-state messages on change + timer, optional counts/OEE, periods rebuilt in BigQuery, `X-Api-Key`
+  over HTTPS with the key sent privately, resends counted once, a test mode that stores nothing). We promised the
+  address and written spec **once the decisions below are made**, then a call with the endpoint built. No call date and
+  no billing ask went out (the quote stays with Ron Harrison / ControlM).
+- **Open questions we asked Conperio (12-17), waiting on Gerard:**
+  1. Reason codes: can A&O send a downtime/status reason with the status?
+  2. Timestamps: does each message carry the event time, and in which time zone?
+  3. Counts: running totals for the period, or the change since the last message?
+  4. OEE: how A&O calculates availability, performance and quality, and over which period.
+  5. Machines: the list of A&O machine names, to map to Plex work centers.
+  6. The A&O server's outgoing IP, if fixed, for the IP allowlist.
+  7. Equipment line logs: which fields they hold (the endpoint stays the main route, being near real time).
 
 So v2 takes **one message per work center per moment** (its current state) and rebuilds status periods in
 BigQuery. Everything we could not be sure of before the demo is a **setting**, changed on `/admin` without a redeploy.
@@ -100,6 +113,9 @@ applied within 30 s, with who saved it and why. Every stored message records the
 | Field names | ours (above) | | rename any field to A&O's name |
 | Periods | hour, shift, day, setup | Gerard's list | any subset |
 | OEE scale | auto (above 2 = percent) | Takes both | fraction only, percent only |
+| Reason codes (Q1) | kept as sent | Codes not known yet | map code → text; refuse unknown codes; require a reason for chosen statuses (e.g. down); split a reason out of the status word ("Down - M01") |
+| Counts (Q3) | running totals (newest wins) | Gerard's "counts per hour/shift/day" read as totals | deltas: the change since the last message, summed by `ao_metrics_latest` (each row keeps its mode, so a switch mid-period still adds up) |
+| OEE figure (Q4) | A&O's own number | They compute it | ours, availability × performance × quality; or A&O's, else ours |
 | Accepting | on | | off = 503 "retry later" |
 | Late after | 15 min | Matches the suggested timer | 1-1440 min |
 
@@ -111,6 +127,64 @@ applied within 30 s, with who saved it and why. Every stored message records the
 - **What arrived:** every call, refused ones included (with why), each work center's last message, on time or late.
 - **Versions:** load an older version, then save it to roll back.
 
+### Each of Gerard's 7 questions, and the setting that takes his answer (12-21)
+
+| # | Question | Where the answer goes |
+|---|---|---|
+| 1 | Reason codes | `reasons.*` (map, unknown, required for, inside the status). `ao_status_periods` also starts a new period when the reason changes; a message without a reason does not split one |
+| 2 | Timestamps and zone | `time.*` (offset required or not, zone for times without one, epoch, missing time → received time) |
+| 3 | Totals or deltas | `metrics.count_mode` |
+| 4 | OEE method and period | `metrics.oee_source`, `metrics.percent_scale`, `metrics.scopes` |
+| 5 | Machine names | `workcenters.map` (and refuse unknown names) |
+| 6 | Outgoing IP | `ip_allowlist` |
+| 7 | Equipment line logs | not the endpoint: they live in Plex, so the Plex extraction would read them if needed |
+
+So whatever Gerard answers is a save on `/admin`, not a code change.
+
+### Test service (12-21): made-up data only
+
+`./deploy/ao_ingest/deploy.sh --test` deploys **`ao-ingest-test`**, a second copy of the same code with its own keys
+(`ao-ingest-test-keys`, `ao-ingest-test-admin-keys`) and its own tables in **`voxdatalake.sandbox`** (`ao_messages`,
+`ao_metrics`, the views...). It may run from any branch. Nothing in PlexOps is touched, and the real `ao-ingest` stays
+undeployed until Gerard answers.
+
+`scripts/ao_fake_sender.py` sends a simulated shift for four made-up machines, all named `SIM ...`: status changes
+with reasons, a 15-minute timer, counts per hour/shift/day/setup and OEE per shift. Its switches match the settings, so
+each possible answer can be tried: `--count-mode delta`, `--oee-mode parts`, `--reasons in-status|text|none`,
+`--times naive|utc|epoch`, `--percent`, `--batch 1`. Message ids are fixed per date, so a rerun of the same date
+is deduplicated. Change the setting on the test `/admin` first, then send.
+
+```
+URL=$(gcloud run services describe ao-ingest-test --region=us-central1 --format='value(status.url)')
+AO_KEY=$(gcloud secrets versions access latest --secret=ao-ingest-test-keys) \
+  python scripts/ao_fake_sender.py --url "$URL" --date 2026-12-18
+```
+
+**Deployed 12-21** (as claude-operator): `https://ao-ingest-test-ejmfpdpiga-uc.a.run.app`, **behind Google sign-in
+(IAP), like the picking app**: Emilio and Jennilyn open `/admin` in a normal browser (then type the admin key from
+secret `ao-ingest-test-admin-keys`). Nobody else gets in; `AO_TEST_ACCESS` changes the list. It **sleeps** when unused
+(min instances 0): the first visit after a quiet spell takes a few seconds. claude-operator cannot set IAM, so the
+IAP grants are printed by `deploy.sh` for Emilio to paste once.
+
+With IAP on, scripted senders (`scripts/ao_fake_sender.py`) are stopped at the door: a service-account token is not
+accepted by the Google-managed IAP client (the same limit as the picking app's keep-warm ping). The made-up days below
+were sent before IAP; to send more, use the page's "Try a message" tab (stores nothing), or redeploy without IAP for a
+moment. The production service will not use IAP: A&O cannot sign in with Google, so it relies on its key.
+
+**Made-up runs, 12-21** (settings v1-v8 on the test service, then back to defaults):
+
+| Date simulated | What was tried | Result |
+|---|---|---|
+| 12-14 | Defaults: running totals, A&O's OEE, reason codes | 186 of 186 stored |
+| 12-15 | Q3 deltas (`count_mode` delta) | 180 of 180; shift sums in `ao_metrics_latest` equal the simulator's running totals exactly; a full resend of the day left the figures unchanged (768 raw rows, 384 ids) |
+| 12-16 | Q4 only A, P, Q sent, `oee_source` computed | 173 of 173; OEE = A × P × Q, `oee_source` computed |
+| 12-17 | Q1 reason inside the status ("Down - M01"), code map, refuse unknown, Down needs a reason | 185 of 185; status split and reasons stored as text, code kept in `reason_code` |
+| 12-18 | Q2 local times without offset, OEE in percents, one message per call | 174 of 174 calls; read as Mountain, OEE scaled to fractions |
+
+Seen: the last status of a day stays open until the next message, so with one shift a day it runs overnight
+(a 22 h "running"). Real A&O sends on a timer all day, so a period only stretches when A&O or the line is down. If
+that matters, the view could close a period after N missed timer ticks (not built).
+
 ## For us
 
 - **Tables (PlexOps):**
@@ -121,7 +195,8 @@ applied within 30 s, with who saved it and why. Every stored message records the
 - **Views:**
   - `ao_messages_dedup`: the newest copy per message id.
   - `ao_status_periods`: a period starts when the status or job changes and ends at the next change. Checked on sample rows 12-16. A gap in sending stretches the period before it.
-  - `ao_metrics_latest`: the newest figures per work center, scope and period. Counts and OEE are running totals.
+  - `ao_status_periods` also splits on a reason change (12-21).
+  - `ao_metrics_latest`: the figures per work center, scope and period. Running totals: the newest; deltas: the sum (after dedupe by `metric_id`, so a resend never adds twice); OEE parts: the newest sent. Checked on made-up rows 12-21.
 - **Security:**
   - The service checks the key itself (A&O cannot sign Google ID tokens), so Cloud Run allows unauthenticated calls.
   - The ingest key can only add validated rows.
@@ -132,8 +207,8 @@ applied within 30 s, with who saved it and why. Every stored message records the
 
 ### Going live
 
-1. **Demo deploy** (needs approval): merge to `main`, then `./deploy/ao_ingest/deploy.sh` from a clean `main`. It creates the tables, the views, both secrets and Cloud Run `ao-ingest`.
-2. Send Gerard the URL and the **Spec for Conperio** text, and send the key by a private channel. With the URL they can test with `?dry_run=1`.
-3. After the demo, change the settings to whatever they ask for, then copy the spec again.
-4. **Conperio builds** the sender and the retry. Their scope and billing go through ControlM; Ron Harrison leads the open quote.
+1. **Wait for Gerard's answers** to the 7 questions above, and set them on `/admin` (or in `settings.DEFAULTS` before the first deploy): status/reason words, time zone, counts as totals or deltas, OEE scale, machine-to-work-center map, IP allowlist.
+2. **Deploy:** `main` already has v2 (PR #220). From a clean `main` in the primary folder, `./deploy/ao_ingest/deploy.sh`. It creates the tables, the views, both secrets and Cloud Run `ao-ingest`. It needs an account that can create BigQuery tables, secrets and Cloud Run services: the default `claude-readonly@voxdatalake` cannot (the 12-17 attempt stopped at the first table, nothing was created). Claude runs it with `CLOUDSDK_AUTH_IMPERSONATE_SERVICE_ACCOUNT=claude-operator@voxdatalake.iam.gserviceaccount.com` (docs/CLAUDE_CODE_IAM.md), as it did for the test service on 12-21.
+3. Send Gerard the URL and the **Spec for Conperio** text, and the key by a private channel. With the URL they can test with `?dry_run=1`. Then schedule the call, with the endpoint built.
+4. **Conperio builds** the sender and the retry (not yet asked for or quoted). Their scope and billing go through ControlM; Ron Harrison leads the open quote.
 5. After the first real messages: map the work centers to Plex, compare with `workcenter_oee_daily_report`, and add a watchdog check (no messages in N working hours).

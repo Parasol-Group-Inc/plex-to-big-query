@@ -141,6 +141,26 @@
       <div><label>OEE numbers come as</label><select data-k="metrics.percent_scale">
         <option value="auto">Auto (above 2 means percent)</option><option value="fraction">Fractions (0.85)</option>
         <option value="percent">Percents (85)</option></select></div>
+      <div><label>Counts come as (question 3)</label><select data-k="metrics.count_mode">
+        <option value="running_total">Running totals for the period (newest wins)</option>
+        <option value="delta">Change since the last message (we add them up)</option></select></div>
+      <div><label>OEE figure (question 4)</label><select data-k="metrics.oee_source">
+        <option value="sender">A&amp;O's own OEE number</option>
+        <option value="computed">Ours: availability × performance × quality</option>
+        <option value="sender_else_computed">A&amp;O's, else ours when it is missing</option></select></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Downtime reasons (question 1)</h2>
+    <p class="why">A&amp;O's reason code or word and the text we store. Empty: reasons are kept as sent. The code sent is always kept too.</p>
+    <table id="reasonMap"><thead><tr><th>A&amp;O sends</th><th>We store</th><th></th></tr></thead><tbody></tbody></table>
+    <div class="grid" style="margin-top:8px">
+      <div><button class="btn" data-add="reasonMap">Add a reason</button></div>
+      <div><label>A code not listed (only when the list has codes)</label><select data-k="reasons.unknown">
+        <option value="keep">keep as sent</option><option value="reject">refuse</option></select></div>
+      <div><label>Statuses that must carry a reason</label><div id="reasonReq" class="row"></div></div>
+      <div><label>Reason inside the status word, split at (e.g. " - "; empty = off)</label><input type="text" data-k="reasons.status_separator" data-raw></div>
     </div>
   </div>
 
@@ -271,6 +291,9 @@ function fill() {
     `<label class="check"><input type="checkbox" data-scope="${sc}" ${DRAFT.metrics.scopes.includes(sc) ? "checked" : ""}> ${sc}</label>`).join("");
   mapTable("statusMap", DRAFT.statuses.map, true);
   mapTable("wcMap", DRAFT.workcenters.map, false);
+  mapTable("reasonMap", DRAFT.reasons.map, false);
+  $("#reasonReq").innerHTML = STATE.statuses.map(sc =>
+    `<label class="check"><input type="checkbox" data-reasonreq="${sc}" ${DRAFT.reasons.required_for.includes(sc) ? "checked" : ""}> ${sc}</label>`).join("");
   fnTable("fnMessage", "message", STATE.message_fields);
   fnTable("fnMetric", "metric", STATE.metric_fields);
   shows(); markDirty();
@@ -301,6 +324,8 @@ function readForm() {
   d.metrics.scopes = $$("[data-scope]").filter(x => x.checked).map(x => x.dataset.scope);
   d.statuses.map = readMap("statusMap");
   d.workcenters.map = readMap("wcMap");
+  d.reasons.map = readMap("reasonMap");
+  d.reasons.required_for = $$("[data-reasonreq]").filter(x => x.checked).map(x => x.dataset.reasonreq);
   $$("[data-fn]").forEach(el => { const [g, f] = el.dataset.fn.split("."); d.field_names[g][f] = el.value.trim() || f; });
   return d;
 }
@@ -422,10 +447,11 @@ function renderSpec() {
     [f.trigger, "recommended", "status_change, job_change or periodic."],
     [f.workcenter, "yes", "The machine / work center."],
     [f.status, "one of status, counts, oee", "The current status, in A&O's own words (listed below)."],
-    [f.reason, "no", "The downtime or stop reason, if any."],
+    [f.reason, d.reasons.required_for.length ? `when the status is ${d.reasons.required_for.join(" or ")}` : "no",
+      `The downtime or stop reason${Object.keys(d.reasons.map).length ? (d.reasons.unknown === "reject" ? ", one of the codes listed below" : ", ideally one of the codes listed below") : ", as a code or text"}.${d.reasons.status_separator ? ` It may also come inside the status, as "Down${d.reasons.status_separator}Reason".` : ""}`],
     [f.job_no + ", " + f.part_no, "recommended", "The loaded job and part."],
-    [f.counts, "no", `List of {${g.scope}, ${g.period_start}, ${g.shift}, ${g.good_qty}, ${g.scrap_qty}, ${g.total_qty}}. ${g.scope}: ${d.metrics.scopes.join(", ")}. Running totals for the period; resend as it grows.`],
-    [f.oee, "no", `List of {${g.scope}, ${g.period_start}, ${g.shift}, ${g.availability}, ${g.performance}, ${g.quality}, ${g.oee}}, ${d.metrics.percent_scale === "percent" ? "as percents (85)" : d.metrics.percent_scale === "fraction" ? "as fractions (0.85)" : "as fractions (0.85) or percents (85)"}.`],
+    [f.counts, "no", `List of {${g.scope}, ${g.period_start}, ${g.shift}, ${g.good_qty}, ${g.scrap_qty}, ${g.total_qty}}. ${g.scope}: ${d.metrics.scopes.join(", ")}. ${d.metrics.count_mode === "delta" ? "The change since your last message for that period (we add them up); never resend a change under a new id." : "Running totals for the period; resend as it grows."}`],
+    [f.oee, "no", `List of {${g.scope}, ${g.period_start}, ${g.shift}, ${g.availability}, ${g.performance}, ${g.quality}, ${g.oee}}, ${d.metrics.percent_scale === "percent" ? "as percents (85)" : d.metrics.percent_scale === "fraction" ? "as fractions (0.85)" : "as fractions (0.85) or percents (85)"}.${d.metrics.oee_source === "computed" ? ` We compute OEE as ${g.availability} × ${g.performance} × ${g.quality}; ${g.oee} is not needed.` : d.metrics.oee_source === "sender_else_computed" ? ` If ${g.oee} is missing we compute it from the three parts.` : ""}`],
   ];
   $("#spec").innerHTML = `
     <p><b>Address:</b> <code>POST ${esc(target)}</code><br><b>Headers:</b> <code>Content-Type: application/json</code>${d.auth.mode !== "query_param" ? `, <code>${esc(auth)}</code>` : ""}
@@ -435,6 +461,7 @@ function renderSpec() {
     <table><tr><th>Field</th><th>Required</th><th>Meaning</th></tr>${rows.map(r => `<tr><td><code>${esc(r[0])}</code></td><td>${esc(r[1])}</td><td>${esc(r[2])}</td></tr>`).join("")}</table>
     <p style="margin-top:12px"><b>Status words we understand</b> (case ignored; ${d.statuses.unknown === "keep" ? "others are kept as unknown" : "others are refused"}):<br>
     ${Object.entries(words).map(([v, ks]) => `<b>${esc(v)}</b>: ${ks.map(esc).join(", ")}`).join("<br>")}</p>
+    ${Object.keys(d.reasons.map).length ? `<p><b>Reason codes</b>: ${Object.entries(d.reasons.map).map(([k, v]) => `<b>${esc(k)}</b> ${esc(v)}`).join("; ")}</p>` : ""}
     <p><b>Example:</b></p><pre>${esc(JSON.stringify(body, null, 2))}</pre>
     <table><tr><th>Answer</th><th>Meaning</th><th>What A&amp;O does</th></tr>
       <tr><td>200</td><td>Stored${d.body.partial_accept ? ' (any refused messages are listed under "rejected")' : ""}</td><td>Nothing${d.body.partial_accept ? "; fix and resend only the rejected ones" : ""}</td></tr>

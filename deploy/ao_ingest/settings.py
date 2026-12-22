@@ -68,15 +68,25 @@ DEFAULTS = {
         "map": {},                        # A&O's machine name -> Plex work center name
         "unknown": "keep",                # keep | reject (only names in the map are accepted)
     },
+    "reasons": {                          # Gerard question 1: downtime / stop reasons
+        "map": {},                        # A&O's reason code or word (case ignored) -> our reason text
+        "unknown": "keep",                # keep (store as sent) | reject (only codes in the map)
+        "required_for": [],               # canonical statuses that must carry a reason, e.g. ["down"]
+        "status_separator": "",           # e.g. " - ": "Down - Material" -> status Down, reason Material
+    },
     "metrics": {
         "scopes": list(SCOPES),
         "percent_scale": "auto",          # auto (above 2 means percent) | fraction (0.85) | percent (85)
+        "count_mode": "running_total",    # question 3: running_total (newest wins) | delta (summed)
+        "oee_source": "sender",           # question 4: sender | computed (A x P x Q) | sender_else_computed
     },
     "expected_every_minutes": 15,         # a work center silent for longer shows as late on /admin
 }
 
 AUTH_MODES = {"api_key_header", "bearer", "basic", "query_param"}
 ENVELOPES = {"auto", "batch", "single"}
+COUNT_MODES = {"running_total", "delta"}
+OEE_SOURCES = {"sender", "computed", "sender_else_computed"}
 
 
 def _merge(base, over):
@@ -157,10 +167,20 @@ def validate(s):
     need(isinstance(w.get("map"), dict) and all(isinstance(v, str) and v.strip() for v in w.get("map", {}).values()),
          "workcenters.map: an object of names")
     need(w.get("unknown") in {"keep", "reject"}, "workcenters.unknown: keep or reject")
+    r = s.get("reasons", {})
+    need(isinstance(r.get("map"), dict) and all(isinstance(k, str) and k.strip() and isinstance(v, str) and v.strip()
+                                                for k, v in r.get("map", {}).items()), "reasons.map: an object of names")
+    need(r.get("unknown") in {"keep", "reject"}, "reasons.unknown: keep or reject")
+    need(isinstance(r.get("required_for"), list) and set(r.get("required_for") or []) <= set(CANONICAL_STATUSES),
+         f"reasons.required_for: some of {CANONICAL_STATUSES}")
+    need(isinstance(r.get("status_separator"), str) and len(r.get("status_separator", "")) <= 5,
+         "reasons.status_separator: up to 5 characters, or empty")
     m = s.get("metrics", {})
     need(isinstance(m.get("scopes"), list) and m["scopes"] and set(m["scopes"]) <= set(SCOPES),
          f"metrics.scopes: some of {SCOPES}")
     need(m.get("percent_scale") in {"auto", "fraction", "percent"}, "metrics.percent_scale: auto, fraction or percent")
+    need(m.get("count_mode") in COUNT_MODES, f"metrics.count_mode: one of {sorted(COUNT_MODES)}")
+    need(m.get("oee_source") in OEE_SOURCES, f"metrics.oee_source: one of {sorted(OEE_SOURCES)}")
     need(isinstance(s.get("expected_every_minutes"), int) and 1 <= s["expected_every_minutes"] <= 1440,
          "expected_every_minutes: 1-1440")
     extra = set(s) - set(DEFAULTS)

@@ -266,3 +266,49 @@ def test_recent_lists_calls_and_workcenters(ao):
     r = ao.client.get("/admin/api/recent", headers={"X-Admin-Key": ADMIN}).get_json()
     assert [c["status_code"] for c in r["calls"]] == [401, 200]
     assert r["workcenters"][0]["workcenter"] == "Preweigh 1"
+
+
+# ------------------------------------------------- 12-21: settings for Gerard's open questions
+
+def test_reason_codes_map_required_and_embedded_in_status(ao):
+    save(ao, reasons__map={"M01": "Material shortage"}, reasons__unknown="reject",
+         reasons__required_for=["down"], reasons__status_separator=" - ")
+    assert post(ao, msg(reason="M01")).status_code == 200
+    m = rows(ao, "ao_messages")[0]
+    assert m["reason"] == "Material shortage" and m["reason_code"] == "M01"
+    r = post(ao, msg(message_id="x2", reason=None, status="Down - m01"))
+    assert r.status_code == 200, r.get_json()
+    m = rows(ao, "ao_messages")[1]
+    assert m["status"] == "down" and m["status_raw"] == "Down" and m["reason"] == "Material shortage"
+    assert post(ao, msg(message_id="x3", reason=None)).status_code == 422      # down needs a reason
+    assert post(ao, msg(message_id="x4", reason="Z99")).status_code == 422     # unknown code refused
+    assert post(ao, msg(message_id="x5", reason=None, status="Running")).status_code == 200
+
+
+def test_count_mode_is_stored_per_metric_row(ao):
+    c = [{"scope": "hour", "period_start": "2026-12-16T08:00:00-07:00", "good_qty": 10}]
+    o = [{"scope": "day", "period_start": "2026-12-16T00:00:00-07:00", "oee": 0.5}]
+    post(ao, msg(counts=c, oee=o))
+    save(ao, metrics__count_mode="delta")
+    post(ao, msg(message_id="d1", counts=c))
+    mets = rows(ao, "ao_metrics")
+    assert [x["count_mode"] for x in mets] == ["running_total", None, "delta"]
+
+
+def test_oee_source_sender_computed_and_fallback(ao):
+    apq = {"scope": "shift", "period_start": "2026-12-16T06:00:00-07:00",
+           "availability": 0.8, "performance": 0.9, "quality": 0.5}
+    post(ao, msg(oee=[dict(apq, oee=0.7)]))
+    save(ao, metrics__oee_source="computed")
+    post(ao, msg(message_id="c1", oee=[dict(apq, oee=0.7)]))
+    save(ao, metrics__oee_source="sender_else_computed")
+    post(ao, msg(message_id="c2", oee=[apq]))
+    post(ao, msg(message_id="c3", oee=[dict(apq, oee=0.66)]))
+    got = [(x["oee"], x["oee_source"]) for x in rows(ao, "ao_metrics")]
+    assert got == [(0.7, "sender"), (0.36, "computed"), (0.36, "computed"), (0.66, "sender")]
+
+
+def test_new_settings_are_validated(ao):
+    for bad in ({"metrics": {"count_mode": "sum"}}, {"metrics": {"oee_source": "plex"}},
+                {"reasons": {"required_for": ["broken"]}}, {"reasons": {"unknown": "maybe"}}):
+        assert ao.cfg.validate(ao.cfg.with_defaults(bad)), bad

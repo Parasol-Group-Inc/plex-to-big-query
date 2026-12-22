@@ -14,6 +14,54 @@ infrastructure, or a deployed report gets a matching entry here, added in
 the same commit. Pure doc-typo fixes and this file's own housekeeping
 don't need an entry.
 
+## 2026-12-21 - A&O ingest: a setting for every open question to Conperio, and a test service with made-up data
+
+**Added**
+- `deploy/ao_ingest/settings.py`, `ingest.py`, `admin.html`: settings for the answers Gerard still owes.
+  - `reasons.*` (question 1): reason code map, refuse unknown codes, statuses that need a reason, reason inside the status word.
+  - `metrics.count_mode` (question 3): running totals or deltas.
+  - `metrics.oee_source` (question 4): A&O's OEE, ours (A x P x Q), or A&O's else ours.
+  - The admin page and the "Spec for Conperio" text follow them. Questions 2, 5 and 6 already had settings; 7 is Plex-side.
+- `schema.sql`: columns `ao_messages.reason_code`, `ao_metrics.count_mode` and `oee_source` (with ALTER ... IF NOT EXISTS).
+  `ao_status_periods` also splits on a reason change. `ao_metrics_latest` now handles both count modes: it sums deltas
+  after a dedupe by `metric_id`, and gives each OEE part's newest value. It was checked in BigQuery on made-up rows.
+- `deploy.sh --test`: service `ao-ingest-test`, tables in `voxdatalake.sandbox`, own keys, any branch. The production
+  deploy is unchanged and still waits for Gerard.
+- `scripts/ao_fake_sender.py`: a simulated shift of A&O traffic for four `SIM` machines, with switches for each setting.
+- `tests/test_ao_ingest.py`: 4 tests for the new settings (30 in all).
+- **Deployed `ao-ingest-test`** (claude-operator, 12-21), not public (claude-operator cannot grant allUsers).
+  Made-up runs for 5 days, one per settings choice: all 898 messages were stored, and delta sums equal the simulator's
+  totals. Results are in `docs/AO_INGEST.md`, "Test service". The sender also takes `AO_ID_TOKEN`, and its deltas
+  now come from whole-unit totals.
+- `deploy.sh --test` puts the test copy behind IAP (Google sign-in) for Emilio and Jennilyn (`AO_TEST_ACCESS`), so
+  `/admin` opens in a browser; it still sleeps at zero instances. Production keeps the key check alone.
+
+## 2026-12-17 - Docs: picking tracker in the DR runbook, BigQuery writes as claude-operator, three empty views explained
+
+Docs only; nothing deployed changes.
+
+**Changed**
+- `docs/DISASTER_RECOVERY.md`: the picking app row described the retired move app. It now covers the two picking
+  tracker services (`picking-app-prod`, `picking-app`), `PlexOps.pick_events` and its daily snapshot, the
+  `PLEX_ENV_FOR_APP=both` deploy and `scripts/picking_admin.py`.
+- `docs/ONBOARDING.md`: the folder table lists `ptbq-picking-tracker`.
+- `docs/CLAUDE_CODE_IAM.md`: BigQuery writes as `claude-operator` work through
+  `CLOUDSDK_AUTH_IMPERSONATE_SERVICE_ACCOUNT` (bq has no impersonation flag).
+- `docs/OPEN_ITEMS.md`: D32's three empty views explained (Vox does not use Plex cell genealogy; every PlexProd
+  checksheet has no status, so the gate stats never get a month). D22 (1) checked: 47 releases sit on 2-3 jobs but
+  no row of `sales_order_allocation_report` repeats today. D37 closed: order 1042's item, created from the
+  12-16 13:21 screen read, was filled at 17:08 with Data Source "...; confirmed by ODBC 12-16 17:08 MT".
+
+## 2026-12-17 - A&O ingest: merged to main, reply sent to Conperio, deploy waits on their answers
+
+### Changed
+- **`deploy/ao_ingest/` v2 merged to `main` (PR #220); not deployed.** `deploy.sh` stopped at its first step
+  (BigQuery `PlexOps` table create denied for `claude-readonly@voxdatalake`), so nothing was created.
+- **Reply to Gerard Lucas and Niklas Ahlgren (Conperio), 12-17:** the endpoint shape as scoped, and 7 open questions
+  (reason codes, event time and zone, totals vs deltas, OEE method, machine names, outgoing IP, equipment line logs).
+  Address and spec go out after the answers; the call follows with the endpoint deployed. `docs/AO_INGEST.md`,
+  `docs/OPEN_ITEMS.md` D50.
+
 ## 2026-12-16 - A&O ingest endpoint v2: Conperio's real shape, and a settings page (built, not deployed)
 
 ### Changed

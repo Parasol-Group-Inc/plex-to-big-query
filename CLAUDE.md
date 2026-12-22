@@ -643,7 +643,8 @@ off, so it never reaches Plex. Two pieces, OPEN_ITEMS D50:
   change it there, not in `settings.DEFAULTS`, once deployed. Built, tested and merged to `main` (PR #220, 12-17), **not
   deployed**: we wait for Gerard's answers to the 7 questions sent 12-17, then deploy, then send the URL and spec.
   The deploy needs a non-read-only gcloud account (claude-operator). Since 12-21 every open question has a setting, and
-  `deploy.sh --test` runs a test copy (`ao-ingest-test`, tables in `voxdatalake.sandbox`) fed by `scripts/ao_fake_sender.py`. `docs/AO_INGEST.md`.
+  `deploy.sh --test` runs a test copy (`ao-ingest-test`, tables in `voxdatalake.sandbox`, behind IAP for Emilio and Jennilyn,
+  scaled to zero) fed by `scripts/ao_fake_sender.py` (blocked once IAP is on). Production stays without IAP. `docs/AO_INGEST.md`.
 
 ## Job naming
 

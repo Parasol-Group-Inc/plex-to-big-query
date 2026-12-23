@@ -338,7 +338,7 @@ function markDirty() {
     const diff = JSON.stringify(get(DRAFT, el.dataset.k)) !== JSON.stringify(get(SAVED, el.dataset.k));
     el.classList.toggle("changed", diff); n += diff;
   });
-  ["statuses.map", "workcenters.map", "field_names", "metrics.scopes"].forEach(k => {
+  ["statuses.map", "workcenters.map", "reasons.map", "reasons.required_for", "field_names", "metrics.scopes"].forEach(k => {
     n += JSON.stringify(get(DRAFT, k)) !== JSON.stringify(get(SAVED, k)); });
   $("#dirty").textContent = n ? `${n} change${n > 1 ? "s" : ""} not saved` : "No changes";
   $("#dirty").className = n ? "warn" : "small";

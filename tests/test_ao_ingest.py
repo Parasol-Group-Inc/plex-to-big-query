@@ -3,6 +3,7 @@ import base64
 import datetime as dt
 import importlib
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -312,3 +313,21 @@ def test_new_settings_are_validated(ao):
     for bad in ({"metrics": {"count_mode": "sum"}}, {"metrics": {"oee_source": "plex"}},
                 {"reasons": {"required_for": ["broken"]}}, {"reasons": {"unknown": "maybe"}}):
         assert ao.cfg.validate(ao.cfg.with_defaults(bad)), bad
+
+
+def test_admin_form_notices_a_change_to_every_setting(ao):
+    """Save is enabled only for settings the page compares: a data-k field, or a key in markDirty's list.
+    12-23: reasons.map and reasons.required_for were in neither, so a new reason code could not be saved."""
+    page = (Path(ao.cfg.__file__).parent / "admin.html").read_text(encoding="utf-8")
+    fields = set(re.findall(r'data-k="([^"]+)"', page))
+    listed = set(json.loads(re.search(r'(\["statuses\.map"[^\]]*\])\.forEach', page).group(1)))
+
+    def leaves(d, prefix=""):
+        for k, v in d.items():
+            path = prefix + k
+            if isinstance(v, dict) and k != "map" and path != "field_names":
+                yield from leaves(v, path + ".")
+            else:
+                yield path
+    missing = set(leaves(ao.cfg.DEFAULTS)) - fields - listed
+    assert not missing, missing

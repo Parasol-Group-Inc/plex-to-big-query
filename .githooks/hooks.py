@@ -35,6 +35,8 @@ SCORECARD = re.compile(
     r"|scripts/scorecard_sandbox/|docs/SCORECARD_SANDBOX_FINDINGS\.md$)")
 PICKING = re.compile(  # 2026-11-20: picking & staging app (docs/PICKING_STAGING_APP.md)
     r"^(deploy/picking_app/|deploy/picking_tracker/|tests/test_picking_(app|tracker)\.py$|docs/PICKING_(STAGING_APP|TRACKER)\.md$|scripts/hub/picking_tab\.py$)")
+AO = re.compile(  # 2026-12-23: A&O (Conperio) machine data ingest, OEE (docs/AO_INGEST.md, OPEN_ITEMS D50)
+    r"^(deploy/ao_ingest/|tests/test_ao_ingest\.py$|scripts/ao_fake_sender\.py$|docs/AO_(INGEST|HANDOFF)\.md$|docs/ao_guides/)")
 PART_LOT = re.compile(
     r"^(reports/(test/)?part_lot\.yaml$|reports/sql/part_lot_[a-z_]+_view\.sql$"
     r"|docs/reports/part_lot_[a-z_]+\.md$)")
@@ -50,10 +52,12 @@ FOLDER_BRANCH = {
     "ptbq-picking": "dev-picking",
     "ptbq-picking-tracker": "dev-picking-tracker",
     "ptbq-dev": "dev",
+    "ptbq-ao": "dev-ao",
 }
 PROJECT_OF_BRANCH = {"dev-label-design": "label-design", "dev-scorecard": "scorecard",
                      "dev-sandbox": "scorecard", "dev-part-lot": "part-lot",
-                     "dev-picking": "picking", "dev-picking-tracker": "picking"}
+                     "dev-picking": "picking", "dev-picking-tracker": "picking",
+                     "dev-ao": "ao"}
 
 
 def project(path):
@@ -65,6 +69,8 @@ def project(path):
         return "part-lot"
     if PICKING.match(path):
         return "picking"
+    if AO.match(path):
+        return "ao"
     return "shared"
 
 

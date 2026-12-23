@@ -66,6 +66,7 @@ or `sql/` paths:** that is how prod diverged and a fix got rolled back
   | `ptbq-picking` | `dev-picking` | Picking & staging app |
 | `ptbq-picking-tracker` | `dev-picking-tracker` | Picking tracker (assign and track picks, no moves) |
   | `ptbq-dev` | `dev` | shared tooling |
+  | `ptbq-ao` | `dev-ao` | A&O (Conperio) machine data ingest, OEE (since 12-23; `docs/AO_HANDOFF.md`) |
 
   Work in the folder of the project you were asked about. Never
   `git switch` a project folder onto another branch; the pre-commit hook

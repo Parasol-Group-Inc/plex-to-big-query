@@ -14,6 +14,14 @@ infrastructure, or a deployed report gets a matching entry here, added in
 the same commit. Pure doc-typo fixes and this file's own housekeeping
 don't need an entry.
 
+## 2026-12-23 — A&O gets its own worktree (`ptbq-ao`, branch `dev-ao`)
+
+- `.githooks/hooks.py`: folder `ptbq-ao` is bound to `dev-ao`; A&O files (`deploy/ao_ingest/`,
+  `tests/test_ao_ingest.py`, `scripts/ao_fake_sender.py`, `docs/AO_*.md`) are project `ao`, so a
+  `dev-ao` commit carries only A&O files plus shared ones.
+- `docs/AO_HANDOFF.md`: where A&O stands and what is next, for the session that starts in `ptbq-ao`.
+- OPEN_ITEMS D50 and CLAUDE.md updated (PR #221 merged 12-22; new folder in the table).
+
 ## 2026-12-21 - A&O ingest: a setting for every open question to Conperio, and a test service with made-up data
 
 **Added**

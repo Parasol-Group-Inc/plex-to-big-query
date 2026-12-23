@@ -83,3 +83,6 @@ etl-manual/
 
 # Customer data handed over for one-off jobs (e.g. CustomerNotesResults9.csv), never committed
 docs/reference/
+
+# A&O guides: built pages
+docs/ao_guides/build/

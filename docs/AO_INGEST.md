@@ -2,7 +2,7 @@
 
 *v2, 2026-12-16. Built and tested; merged to `main` 12-17 (PR #220), **not deployed**: we deploy once Gerard answers the open questions below.* Code:
 `deploy/ao_ingest/` (`app.py` routes, `ingest.py` parsing, `settings.py` settings, `admin.html` settings page,
-`schema.sql` tables). Tests: `tests/test_ao_ingest.py` (26).
+`schema.sql` tables). Tests: `tests/test_ao_ingest.py` (31). Guides (walkthrough for Jennilyn, study guide for the owner): [ao_guides/](ao_guides/README.md).
 
 ## Why
 
@@ -164,7 +164,7 @@ AO_KEY=$(gcloud secrets versions access latest --secret=ao-ingest-test-keys) \
 (IAP), like the picking app**: Emilio and Jennilyn open `/admin` in a normal browser (then type the admin key from
 secret `ao-ingest-test-admin-keys`). Nobody else gets in; `AO_TEST_ACCESS` changes the list. It **sleeps** when unused
 (min instances 0): the first visit after a quiet spell takes a few seconds. claude-operator cannot set IAM, so the
-IAP grants are printed by `deploy.sh` for Emilio to paste once.
+IAP grants are printed by `deploy.sh` for Emilio to paste once (done; live policies checked 12-23).
 
 With IAP on, scripted senders (`scripts/ao_fake_sender.py`) are stopped at the door: a service-account token is not
 accepted by the Google-managed IAP client (the same limit as the picking app's keep-warm ping). The made-up days below
@@ -204,6 +204,14 @@ that matters, the view could close a period after N missed timer ticks (not buil
   - Every value from A&O is escaped on the page.
 - **Cost:** pay per request, at most 2 instances: cents a month. The settings read is cached for 30 s, so BigQuery is queried at most twice a minute per instance.
 - **Local run:** `AO_STORE=file AO_LOCAL_DIR=/tmp/ao AO_INGEST_KEYS=k AO_ADMIN_KEYS=a gunicorn app:app` from `deploy/ao_ingest/`.
+
+### Known limits
+
+- Two runs of the same job on one machine share one `setup` row in `ao_metrics_latest` (keyed by work center and job):
+  with running totals the second run replaces the first one's count.
+- `deploy.sh --new-key` stores only the new key and deploys it, so the old key stops at once. For a change without a gap
+  store `old,new` first (study guide, "Change the key A&O uses").
+- Settings are per service: answers saved on the test `/admin` must be saved again on production.
 
 ### Going live
 

@@ -14,6 +14,15 @@ infrastructure, or a deployed report gets a matching entry here, added in
 the same commit. Pure doc-typo fixes and this file's own housekeeping
 don't need an entry.
 
+## 2026-12-23 — A&O settings page: downtime reasons can be saved; two guides
+
+- **Fixed** (`deploy/ao_ingest/admin.html`): editing only the reason codes or "statuses that must carry a reason"
+  left the page at "No changes" with Save disabled, so an answer to Conperio question 1 could not be saved by itself. A new test
+  checks that the page compares every setting (31 tests). The test copy still runs the old page until it is redeployed.
+- **Added** `docs/ao_guides/`: a plain-words walkthrough for Jennilyn and a study guide for the owner, built into two
+  Claude artifacts by `build.py`. `.githooks/hooks.py` counts the folder as project `ao`.
+- `docs/AO_INGEST.md`: known limits (same job loaded twice, `--new-key`, settings per service).
+
 ## 2026-12-23 — A&O gets its own worktree (`ptbq-ao`, branch `dev-ao`)
 
 - `.githooks/hooks.py`: folder `ptbq-ao` is bound to `dev-ao`; A&O files (`deploy/ao_ingest/`,
